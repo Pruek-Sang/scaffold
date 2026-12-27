@@ -1,11 +1,12 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-27T06:13:18+07:00",
+  "updated_at_ict": "2026-12-27T13:54:02+07:00",
   "queue": {
-    "as_of_ict": "2026-12-27T06:13:18+07:00",
+    "as_of_ict": "2026-12-27T13:54:02+07:00",
+    "snapshot_note": "ภาพสถานะ ณ 27 ธ.ค. 2026 13:54:02 ICT ไม่ใช่สถานะสด · CI ที่ระบุว่ากำลังทำงานยังไม่นับว่าผ่าน",
     "coordinator": "Codex",
     "coordinator_scope": "temporary",
-    "main": "5652d208976c14eb30687fe458b5054dda63c12a",
+    "main": "9820e784a8081b81138f525d669de09899dd4abb",
     "web_test": "5652d208976c14eb30687fe458b5054dda63c12a",
     "notice": "PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD",
     "supersedes": "Older status, queue order and coordinator entries in this file",
@@ -76,18 +77,18 @@
         "priority": "P1",
         "title": "เทียบ 124 ภาพ 30 ชุดกับไฟล์เว็บ",
         "owner": "Claude Release",
-        "state": "HOLD · VISUAL 1416/1488 · PARTIAL 1428/1488",
+        "state": "HOLD · VISUAL 1416/1488 · PARTIAL 1428/1488 · W032 FAIL",
         "waits_for": "เว็บ Q46 อีก 60 คู่ · ทวนการแสดงสมการแทนค่า 3-39 และข้อขาดจากภาพเดิม",
-        "next": "เก็บผลเดิมและคำแก้ AGY · ใช้รายการตรวจที่เตรียมไว้รอบเดียว ไม่ส่งซ้ำ"
+        "next": "เก็บชุดเทียบเดิม ทวนรายการท่อที่เปิดจริงใน W032 และ W039"
       },
       {
         "id": "Q08",
         "priority": "P1",
         "title": "CADCraft P-201, E-101 และ DWG/IFC จากไฟล์เว็บ",
         "owner": "Codex",
-        "state": "PR #216 · CI · DXF HOLD",
-        "waits_for": "ทวนภาพและหลักฐาน 25 เกณฑ์ราย Run",
-        "next": "Codex ดู CI ของ #216 แล้วเทียบภาพรุ่นใหม่ก่อนพิจารณา DXF"
+        "state": "MERGED #216 · DXF HOLD",
+        "waits_for": "Full + ROUND และหลักฐานราย Run",
+        "next": "ทวนภาพตัวเลขสเกลและป้ายช่องเปิด 25 เกณฑ์เมื่อมีเว็บรุ่นใหม่"
       },
       {
         "id": "Q09",
@@ -103,27 +104,27 @@
         "priority": "P1",
         "title": "FIND-08 เมนูชั้นงาน 2D (CP0–CP5)",
         "owner": "Claude UI",
-        "state": "MERGED · AGY 10 CAPTURES · REVIEW",
-        "waits_for": "รอผล AGY Q46",
-        "next": "AGY ตรวจเมนูชั้นงานบนเว็บทดสอบรอบ Q46"
+        "state": "REVIEW · W018 W019 W022 · BLOCKED 8",
+        "waits_for": "รอหลักฐานจอสัมผัสและ GPU จริง",
+        "next": "Claude Web วิเคราะห์อาการกลับชั้นล่างเท่านั้น กั้นไฟล์ CanvasPage ให้ #213"
       },
       {
         "id": "Q11",
         "priority": "P2",
         "title": "ภาพตัวอย่าง Docs และหน้าอื่น",
-        "owner": "Codex",
-        "state": "IMPLEMENTED · #213 · CI",
-        "waits_for": "ทวนโค้ดและ GitHub Actions",
-        "next": "ตรวจ V1 → V2 → V3 → V1 สิทธิ์ในโครงการเดียวกัน ไฟล์ตรงรุ่น และราคาแยกสถานะ"
+        "owner": "Claude Desktop",
+        "state": "REVIEW HOLD · #213 · Claude รับแล้ว",
+        "waits_for": "รอ diff แก้ข้อทวนและตรวจ CI ที่หัวใหม่",
+        "next": "กันสร้างไฟล์ด้วยข้อมูล schedule ค้าง ตรวจไฟล์ผูก Run และโครงการ"
       },
       {
         "id": "Q12",
         "priority": "P2",
         "title": "หน้ารวมสำหรับเปิดรุ่นเก่า",
-        "owner": "Codex",
-        "state": "IMPLEMENTED · #213 · CI",
-        "waits_for": "ทวนโค้ดและ GitHub Actions",
-        "next": "ตรวจ V1 → V2 → V3 → V1 สิทธิ์ในโครงการเดียวกัน ไฟล์ตรงรุ่น และราคาแยกสถานะ"
+        "owner": "Claude Desktop",
+        "state": "REVIEW HOLD · #213 · Claude รับแล้ว",
+        "waits_for": "รอ diff แก้ข้อทวนและตรวจ CI ที่หัวใหม่",
+        "next": "ตรวจ is_current ของ Run จริง สลับห้องต่อได้หลังเลือกแบบหลัก ล็อกเฉพาะรุ่นเก่า"
       },
       {
         "id": "Q13",
@@ -138,10 +139,10 @@
         "id": "Q14",
         "priority": "P2",
         "title": "เส้นชี้ชื่อห้องโถง MUJI ใน E-101 ทับแนวผนัง",
-        "owner": "Codex",
-        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED",
-        "waits_for": "เว็บ Q46 และ Q08 CADCraft",
-        "next": "Claude งดเปิด PR รวมกิ่ง สั่ง CI หรือ Deploy ซ้อน · เก็บผล 381aa99fa แยกจากเว็บ WEB_199 · ทวนเส้นชี้ E-101/E-102 ในรอบที่มีการแก้"
+        "owner": "Claude Web",
+        "state": "PR #221 · CI · AGY FAIL รุ่นเดิม",
+        "waits_for": "Fast สองฝั่งและภาพ E3 ของหัวปัจจุบัน",
+        "next": "อ่านผลสลับห้อง 12 กรณีและตรวจเส้นชี้ใน PDF ของ MUJI ซ้ายและ HIP ขวา"
       },
       {
         "id": "Q15",
@@ -174,28 +175,28 @@
         "id": "Q18",
         "priority": "P1",
         "title": "นำบอร์ดกลางและ AGENTS.md ฉบับปัจจุบันขึ้น GitHub",
-        "owner": "Claude Release",
-        "state": "PR PREP · รอ Codex รวม",
-        "waits_for": "Codex ตรวจและรวม PR",
-        "next": "หลังรวมให้เทียบฉบับ GitHub กับคิวในเครื่องครบ 53 แถว"
+        "owner": "Claude Desktop",
+        "state": "REVIEW · #217 · สำเนาล้าหลัง",
+        "waits_for": "รอปรับสำเนาหลัง #213",
+        "next": "ทวน 7 ช่องสาธารณะและรายการปกปิดก่อนรวม"
       },
       {
         "id": "Q19",
         "priority": "P3",
         "title": "กิ่งสำรอง codex/phase28-engineer-ready-cad",
         "owner": "Codex",
-        "state": "DONE · FF 5652d2089",
-        "waits_for": "ไม่มี",
-        "next": "ทวนและปรับแบบ fast-forward อีกครั้งเมื่อ main รับงานรอบใหม่"
+        "state": "WAIT · FF 5652d2089 → 9820e784a",
+        "waits_for": "Fast และ Full + ROUND รุ่น main ที่จะปล่อย",
+        "next": "fast-forward เมื่อไม่มีงานแยก ห้าม force"
       },
       {
         "id": "Q20",
         "priority": "P2",
         "title": "คลิกฐานราก 3D ไม่ตอบบน MUJI ซ้ายและ HIP ซ้าย",
-        "owner": "Antigravity",
-        "state": "OPEN · W194-03 · WEB_ACCEPTED",
-        "waits_for": "ยืนยันบนเว็บทดสอบใน Q46 ยังไม่มี DOM event และผล raycast จริง",
-        "next": "Q46 ใช้วิธีและช่องบันทึกที่ Codex เตรียมไว้ ด้วยพิกัด CSS จากกรอบ canvas จริง ไม่ใช้การหารด้วย devicePixelRatio · ถ้าคลิกกลางฐานถูกพิกัดแล้วยังไม่ตอบ เธรด UI รับกลับมาแก้ · ไม่ใช้ F9 ข้าม Run"
+        "owner": "Claude Web",
+        "state": "MERGED #219 · รอ AGY TEST รุ่นใหม่",
+        "waits_for": "Full + ROUND และ Deploy",
+        "next": "เทียบการคลิกในผลที่แยกตามรุ่น รักษา W เดิม"
       },
       {
         "id": "Q21",
@@ -219,10 +220,10 @@
         "id": "Q23",
         "priority": "P2",
         "title": "ป้ายใน CAD ทับหรืออ่านยาก 47 รายการตรวจ รวมทุกหลัง",
-        "owner": "Claude วิศวกรรม",
-        "state": "MERGED · WEB_ACCEPTED",
-        "waits_for": "Q45 ผ่าน · รอ Q08 และผลตรวจ Q46",
-        "next": "ยืนยันกับภาพจริงว่าป้ายทั้ง 47 จุดไม่ทับ · รวม Q14"
+        "owner": "Claude Web",
+        "state": "PR #221 · CI · AGY FAIL รุ่นเดิม",
+        "waits_for": "Fast สองฝั่งและภาพ E3 ของหัวปัจจุบัน",
+        "next": "อ่านผลสลับห้อง 12 กรณีและตรวจเส้นชี้ใน PDF ของ MUJI ซ้ายและ HIP ขวา"
       },
       {
         "id": "Q24",
@@ -264,10 +265,10 @@
         "id": "Q28",
         "priority": "P2",
         "title": "หัวข้องบหน้าเว็บเขียน PROVISIONAL ตายตัวแม้ราคายังไม่ครบ",
-        "owner": "Claude UI",
-        "state": "MERGED · WEB_ACCEPTED",
-        "waits_for": "รอผล AGY Q46",
-        "next": "ตรวจหัวข้องบบนเว็บทดสอบรอบ Q46"
+        "owner": "Claude Desktop",
+        "state": "AGY FAIL · W156, W191, W226",
+        "waits_for": "ทวนความหมาย PROVISIONAL กับราคาที่ยังขาด",
+        "next": "ตรวจหัวงบเว็บ BOQ-ARCH และ Owner Summary ให้ตรงกัน"
       },
       {
         "id": "Q29",
@@ -310,45 +311,45 @@
         "priority": "P3",
         "title": "เทียบฐานรากดิน 50 กับ 80 kPa โดยเปลี่ยนค่าเดียว",
         "owner": "Claude วิศวกรรม",
-        "state": "MERGED · WEB_ACCEPTED",
-        "waits_for": "รอผล AGY Q46",
-        "next": "ทวน Run คู่ที่ต่างเฉพาะค่าดิน 50 กับ 80 kPa แยกผลจากการเปลี่ยนชนิดฐาน · เก็บหลักฐานใน Q46 และรอ G01 ก่อนใช้งานจริง"
+        "state": "MERGED · Q46 BLOCKED 4",
+        "waits_for": "ขาดคู่ที่เปลี่ยนเฉพาะค่าดิน 50 กับ 80 kPa",
+        "next": "รักษาผลเดิมโดยแยก W052 W159 W194 W229"
       },
       {
         "id": "Q34",
         "priority": "P3",
         "title": "หน้าสรุปความต่าง V1 กับ V2 แยกสาขาและราคา",
-        "owner": "Codex",
-        "state": "IMPLEMENTED · #213 · CI",
-        "waits_for": "ทวนโค้ดและ GitHub Actions",
-        "next": "ตรวจ V1 → V2 → V3 → V1 สิทธิ์ในโครงการเดียวกัน ไฟล์ตรงรุ่น และราคาแยกสถานะ"
+        "owner": "Claude Desktop",
+        "state": "REVIEW HOLD · #213 · Claude รับแล้ว",
+        "waits_for": "รอ diff แก้ข้อทวนและตรวจ CI ที่หัวใหม่",
+        "next": "แยกฐาน VAT และระงับส่วนต่างเมื่อเปรียบเทียบไม่ได้"
       },
       {
         "id": "Q35",
         "priority": "P3",
         "title": "งานนอกบ้านและระบบเลือกเพิ่ม (รั้ว ประตูรั้ว ลาน ไฟภายนอก สื่อสาร กล้อง PV EV ไฟสำรอง ล่อฟ้า)",
-        "owner": "Codex",
-        "state": "IMPLEMENTED · #213 · CI",
-        "waits_for": "ตรวจส่วนเพิ่มและการคิดยอดซ้ำ",
-        "next": "รักษายอดพื้นฐานตาม Run เพิ่มเฉพาะรายการที่เลือกและตรวจแล้ว แยกรอราคา"
+        "owner": "Claude Desktop",
+        "state": "REVIEW HOLD · #213 · Claude รับแล้ว",
+        "waits_for": "รอ diff แก้ข้อทวนและตรวจ CI ที่หัวใหม่",
+        "next": "ตรวจรหัสผิวพื้นโรงรถกับ quantity_trace ก่อนคิดค่าลานเพิ่ม"
       },
       {
         "id": "Q36",
         "priority": "P3",
         "title": "จัดกลุ่มรายการท่อร้อยสายใน 3D ตามวงจร",
-        "owner": "Claude UI",
-        "state": "MERGED · WEB_ACCEPTED",
-        "waits_for": "รอผล AGY Q46 ที่รวม #205",
-        "next": "ตรวจบนเว็บใน Q46"
+        "owner": "Claude Web",
+        "state": "PR #222 · CI · W039",
+        "waits_for": "Fast สองฝั่งและทวนบนเว็บใหม่",
+        "next": "ตรวจเลือกและออกจากกลุ่มท่อแอร์ทั้งตอนเปิดและปิดวงจร เก็บข้อพบป้ายว่างรอภาพ"
       },
       {
         "id": "Q37",
         "priority": "P3",
         "title": "ทวน checklist ใน GitHub issue 17 ข้อกับงานที่เสร็จแล้ว",
         "owner": "Codex",
-        "state": "IN_PROGRESS · #212 #215 · #44 PREP · 139 OPEN",
-        "waits_for": "ผลรวมงานและหลักฐานรายข้อ",
-        "next": "17 Issues เหลือ 139 ช่องรวมรายการย่อย ตรวจ #42–43 และ #46–48 หลัง CI · Claude ทำ #44 เฉพาะ DoD §4.4 ใน PR แยก ยังไม่ปิด Issue"
+        "state": "MERGED #212 #215 #218 · 139 OPEN",
+        "waits_for": "รอ Full และหลักฐานราย Ticket",
+        "next": "ทวน #42–44 กับ #46–48 ตามใบรับของ main ที่ผ่าน"
       },
       {
         "id": "Q38",
@@ -373,7 +374,7 @@
         "priority": "P2",
         "title": "ขยายแบบบ้านให้หลากหลายตามที่เจ้าของเน้น",
         "owner": "Codex",
-        "state": "IMPLEMENTED · 10/10 STUDIES · #213 CI",
+        "state": "IMPLEMENTED · 10/10 STUDIES · REVIEW HOLD #213",
         "waits_for": "Q07 และหลักฐานรายแบบก่อนเปิดใช้",
         "next": "HIP คงกรอบเดิม 120.75 ตร.ม. ภายใน 72.89 ตร.ม. สมมติผนัง 150 มม. 3 นอน 2 น้ำ 2 จอด ตรวจ CI และภาพทั้งสองด้านก่อนพัฒนาเป็นแบบที่สร้าง Run ได้"
       },
@@ -416,20 +417,20 @@
       {
         "id": "Q45",
         "priority": "P0",
-        "title": "Full + ROUND บน main หลัง PR 204 และ 205",
-        "owner": "Claude UI",
-        "state": "DONE · FULL_ROUND_PASS",
-        "waits_for": "ไม่มี",
-        "next": "ใช้เฉพาะ 4ca2d4d43 · รุ่นถัดไปติดตามใน Q46"
+        "title": "Full + ROUND บน main รอบปัจจุบัน",
+        "owner": "Codex",
+        "state": "CI #220 · Fast main 9820e784a กำลังทำงาน",
+        "waits_for": "ผล Fast บน main และทั้งสองฝั่งของ #220 ก่อนรวม",
+        "next": "รอรวมงานแก้แล้วตรวจ main ผ่านรอบ AGY TEST เท่านั้น จับคู่ SHA และ attempt"
       },
       {
         "id": "Q46",
         "priority": "P0",
-        "title": "รวม #211 แล้ว Full + ROUND ก่อนปล่อย AGY TEST และตรวจ 23 คิว",
-        "owner": "Claude Release",
-        "state": "AGY_IN_PROGRESS · 16/442 · PASS 4 · BLOCKED 12 · NOT_RUN 426",
-        "waits_for": "ผล AGY อีก 426 จุด ยังไม่มีใบผลสรุป",
-        "next": "สถานะ 06:04 ICT · MUJI ซ้าย Spec v1 จากคลังได้เอกสาร 32/32 แต่เป็นร่างก่อน Brief ไม่นับเป็น V1 ส่วน V1 จริงคือรุ่นหลัง Brief (Spec v2) กำลังทำ · HIP ขวา V1 ค้าง 30/32 เจอ HTTP 500 แล้ว reload และ refresh ตอบ 401 ยังไม่รู้สาเหตุ แยกจาก Q52 · คงรุ่นทดสอบเดิม ไม่ส่งซ้ำ"
+        "title": "AGY TEST · Q46 ชุดเดิม 23 คิว 442 จุด",
+        "owner": "Antigravity",
+        "state": "PAUSED · 89 PASS · 11 FAIL · 33 HOLD · 24 BLOCKED · 285 NOT_RUN",
+        "waits_for": "รอตรวจการกลับมาทำงานและรวม W033 ในคิวเดิม",
+        "next": "รอกลับมาทำต่อในคิวเดิม ไม่ส่ง 442 จุดซ้ำ"
       },
       {
         "id": "Q47",
