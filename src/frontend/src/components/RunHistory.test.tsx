@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -131,3 +138,158 @@ it("prints a dash where no price difference can be worked out", async () => {
   // A room has no price, so there is no difference to report.
   expect(difference(/L1 · R1/)).not.toHaveTextContent("—");
 });
+
+/** Two pages of history per project, and comparisons that wait for the test to answer. */
+function openHistory() {
+  const revision = (project: string, version: number): history.Revision => ({
+    id: `${project}-run-${version}`,
+    project_id: project,
+    spec_id: `${project}-spec-${version}`,
+    version,
+    status: "completed",
+    created_at: "2026-12-01T00:00:00Z",
+    draft_status: null,
+    is_current: version === 4,
+  });
+  vi.spyOn(history, "fetchRevisionPage").mockImplementation(
+    async (project, _signal, options) => {
+      const first = "page" in options && options.page === 0;
+      return {
+        project_id: project,
+        runs: (first ? [4, 3] : [2, 1]).map((v) => revision(project, v)),
+        has_more: first,
+      };
+    },
+  );
+  const sent: { pair: string; signal: AbortSignal; answer: () => void }[] = [];
+  vi.spyOn(history, "fetchRevisionPair").mockImplementation(
+    (project, base, target, signal) =>
+      new Promise((resolve) => {
+        // The only line that differs names the pair it belongs to.
+        const pair = `${base}>${target}`;
+        const side = (quantity: number) =>
+          snapshot(0, [price(pair, quantity, quantity * 100)], []);
+        expect([base, target].every((id) => id.startsWith(project))).toBe(true);
+        sent.push({
+          pair,
+          signal,
+          answer: () => resolve([side(1), side(2)]),
+        });
+      }),
+  );
+  const client = new QueryClient();
+  // The workspace gives the history this key, so another project starts a new one.
+  const page = (projectId: string, projectName: string) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RunHistory
+          key={JSON.stringify([projectId, "documents", ""])}
+          projectId={projectId}
+          projectName={projectName}
+          page="documents"
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const press = (name: string) =>
+    userEvent.click(screen.getByRole("button", { name }));
+  return {
+    sent,
+    page,
+    press,
+    choose: async (side: string, version: number) =>
+      userEvent.click(
+        await screen.findByRole("radio", {
+          name: new RegExp(`${side} V${version} `),
+        }),
+      ),
+  };
+}
+
+const shown = (pair: string) =>
+  screen.queryByRole("row", { name: new RegExp(pair) });
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+it("shows only the pair chosen last, across history pages", async () => {
+  const { sent, page, press, choose } = openHistory();
+  render(page("p1", "First house"));
+  await press("ประวัติและเทียบรุ่น");
+  await choose("รุ่นฐาน", 3);
+  await choose("รุ่นเทียบ", 4);
+  await press("เปรียบเทียบ");
+  expect(await screen.findByText(/กำลังตรวจรหัสรุ่น/)).toBeInTheDocument();
+
+  // Leave while the first pair is loading, and take the base from another page.
+  await press("กลับไปเลือกรุ่น");
+  expect(sent[0]!.signal.aborted).toBe(true);
+  await press("หน้าถัดไป");
+  await choose("รุ่นฐาน", 1);
+  expect(screen.queryByRole("radio", { name: /V3 / })).toBeNull();
+  await press("เปรียบเทียบ");
+  expect(sent.map((row) => row.pair)).toEqual([
+    "p1-run-3>p1-run-4",
+    "p1-run-1>p1-run-4",
+  ]);
+  sent[0]!.answer();
+  await settle();
+  expect(shown("p1-run-3>p1-run-4")).toBeNull();
+  expect(screen.getByText(/กำลังตรวจรหัสรุ่น/)).toBeInTheDocument();
+  sent[1]!.answer();
+  await waitFor(() => expect(shown("p1-run-1>p1-run-4")).not.toBeNull());
+  expect(screen.getByTitle("p1-run-1")).toHaveTextContent("A · V1");
+
+  // A finished pair must not stand in for the next one while that one loads.
+  await press("กลับไปเลือกรุ่น");
+  await choose("รุ่นเทียบ", 2);
+  await press("เปรียบเทียบ");
+  expect(shown("p1-run-1>p1-run-4")).toBeNull();
+  expect(screen.getByText(/กำลังตรวจรหัสรุ่น/)).toBeInTheDocument();
+  expect(screen.getByTitle("p1-run-2")).toHaveTextContent("B · V2");
+  sent[2]!.answer();
+  await waitFor(() => expect(shown("p1-run-1>p1-run-2")).not.toBeNull());
+  expect(shown("p1-run-1>p1-run-4")).toBeNull();
+});
+
+it.each([["loading"], ["finished"]])(
+  "takes nothing from a %s comparison into another project",
+  async (state) => {
+    const { sent, page, press, choose } = openHistory();
+    const { rerender } = render(page("p1", "First house"));
+    await press("ประวัติและเทียบรุ่น");
+    await choose("รุ่นฐาน", 3);
+    await choose("รุ่นเทียบ", 4);
+    await press("เปรียบเทียบ");
+    if (state === "finished") {
+      sent[0]!.answer();
+      await waitFor(() => expect(shown("p1-run-3>p1-run-4")).not.toBeNull());
+    }
+
+    rerender(page("p2", "Second house"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    if (state === "loading") {
+      expect(sent[0]!.signal.aborted).toBe(true);
+      sent[0]!.answer();
+    }
+    await settle();
+    await press("ประวัติและเทียบรุ่น");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Second house")).toBeInTheDocument();
+    expect(dialog.queryByText("First house")).toBeNull();
+    expect(dialog.getByText("A · รุ่นฐาน")).toBeInTheDocument();
+    expect(dialog.getByText("B · รุ่นเทียบ")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "เปรียบเทียบ" })).toBeDisabled();
+
+    // The same version numbers now mean the runs of the second project.
+    await choose("รุ่นฐาน", 3);
+    await choose("รุ่นเทียบ", 4);
+    await press("เปรียบเทียบ");
+    expect(sent[1]!.pair).toBe("p2-run-3>p2-run-4");
+    expect(shown("p1-run-3>p1-run-4")).toBeNull();
+    sent[1]!.answer();
+    await waitFor(() => expect(shown("p2-run-3>p2-run-4")).not.toBeNull());
+    expect(shown("p1-run-3>p1-run-4")).toBeNull();
+  },
+);
