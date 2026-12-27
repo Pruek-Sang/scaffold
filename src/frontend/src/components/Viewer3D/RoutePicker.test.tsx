@@ -239,3 +239,61 @@ it("prints every name in a full HIP list and picks back by value past the 40th e
     expect(printed()).toEqual(all);
   }
 });
+
+it("prints every name after filtering a long MUJI list, going back to all and changing Run", () => {
+  // The size of the list in W395: 120 conduit legs, 4 pipes and 9 site routes.
+  // Entry 38 is C-02:10, as on the page. The split after C-02 is made up.
+  const legs = [28, 18, 9, 8, 8, 7, 7, 7, 6, 6, 6, 5, 5];
+  const before: ViewerRoute[] = [
+    ...legs.flatMap((count, i) =>
+      Array.from({ length: count }, (_, n) =>
+        leg(`C-${String(i + 1).padStart(2, "0")}`, n + 1),
+      ),
+    ),
+    ...["CU-01", "CU-02"].flatMap((unit) => [
+      { ...pipe(unit), id: `${unit}:RF` },
+      { ...pipe(unit), id: `${unit}:CD` },
+    ]),
+    ...Array.from({ length: 9 }, (_, n) => ({ ...site, id: `SW-0${n + 1}` })),
+  ];
+  // The other Run keeps the segment IDs, but its segments end somewhere else.
+  const after = before.map((route) => ({ ...route, to: `${route.to}-V2` }));
+  const names = (routes: ViewerRoute[], first = "ดูทุกช่วงท่อที่เปิด") => [
+    ["", first],
+    ...routes.map((r) => [r.id, `${r.id} · ${r.from} → ${r.to}`]),
+  ];
+  const printed = () =>
+    Array.from(segmentList().options, (o) => [o.value, o.textContent]);
+  const choose = (value: string) =>
+    fireEvent.change(circuitList(), { target: { value } });
+  const filterAndReturn = (routes: ViewerRoute[]) => {
+    expect(printed()).toEqual(names(routes));
+    for (const [group, prefix, count] of [
+      ["circuit:C-02", "C-02:", 18],
+      ["cooling:CU-01", "CU-01:", 2],
+      ["site", "SW-", 9],
+    ] as const) {
+      const own = routes.filter((route) => route.id.startsWith(prefix));
+      expect(own).toHaveLength(count);
+      choose(group);
+      expect(circuitList()).toHaveValue(group);
+      expect(printed()).toEqual(names(own, "เลือกช่วงท่อ"));
+      choose("");
+      expect(circuitList()).toHaveValue("");
+      expect(printed()).toEqual(names(routes));
+    }
+  };
+
+  // A Run has its own key, as in the viewer.
+  const { rerender } = render(<Picking key="run-1" routes={before} />);
+  expect(before).toHaveLength(133);
+  expect(ids()[38]).toBe("C-02:10");
+  filterAndReturn(before);
+  // Leave each Run with a filter on. The next one opens with its own full list.
+  choose("circuit:C-02");
+  rerender(<Picking key="run-2" routes={after} />);
+  filterAndReturn(after);
+  choose("cooling:CU-01");
+  rerender(<Picking key="run-1" routes={before} />);
+  filterAndReturn(before);
+});
