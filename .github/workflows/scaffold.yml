@@ -8,7 +8,7 @@ run-name: >-
   'fast' }} · ${{ github.ref_name }}
 on:
   push:
-    branches-ignore: ['codex/phase28-engineer-ready-cad', 'claude/project-thread-iw67xs']
+    branches-ignore: ['codex/phase28-engineer-ready-cad']
   pull_request:
     branches: [main]
   workflow_dispatch:

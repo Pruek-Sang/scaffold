@@ -1,38 +1,29 @@
-# Temporary CAD branch feedback, removed before integration.
-name: CAD block feedback
+name: CAD branch check
 on:
   push:
     branches: ['claude/project-thread-iw67xs']
 permissions:
   contents: read
-concurrency:
-  group: cad-diag
-  cancel-in-progress: true
 jobs:
-  cad:
+  q51-backend:
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+    name: Q51 · ${{ matrix.group }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        ref: ['']
-        tests:
-          - tests/services/test_phase28_drawing_set_model.py tests/services/test_phase28i_report_parking_access.py
-          - tests/services/test_phase28i_cad_truth_contracts.py
-          - tests/generators/test_batch_a_cad_foundation.py tests/semantic/test_future_document_quality.py tests/services/test_phase28i_archive_integrity.py
-          - tests/services/test_phase28i_report_architectural_source.py tests/unit/test_phase28i_power_dimension_producer.py tests/unit/test_phase28i_power_xdata.py tests/unit/test_phase28i_stair_visible_domain.py tests/unit/test_phase28i_wet_shared_opening_context.py
-          - tests/unit/test_phase28i_dxf_repeat_metadata.py tests/unit/test_phase28i_floor_plate_facade_datum.py tests/unit/test_phase28i_cad_font_adoption.py tests/unit/test_phase28i_cad_font_profile.py tests/unit/test_phase28i_cad_font_readback.py
-          - tests/services/test_phase28i_onefloor_routing_pipeline.py
-          - tests/unit/test_phase28i_actual_routing_work.py tests/unit/test_phase28i_rcp_stair_coverage.py
-          - tests/unit/test_phase28i_elevation_dimension_integration.py tests/unit/test_phase28i_elevation_pdf_dimension_ink.py tests/unit/test_phase28i_floor_plate_projection.py tests/unit/test_phase28i_floor_plate_stair_support.py tests/unit/test_phase28i_frontage_frame.py
-          - tests/golden/test_live_acceptance_test_contracts.py tests/integration/test_phase28i_ac_conditioning_source.py tests/integration/test_phase28i_site_layout_bounds.py
+        group: [cad, cad-files, documents, drawing, unit-3, floor]
     services:
       postgres:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_DB: scaffold_ci
           POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['5432:5432']
+        ports:
+          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d scaffold_ci"
           --health-interval 5s --health-timeout 5s --health-retries 15
@@ -40,22 +31,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ matrix.ref }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
-      - run: git fetch -q --depth 1 origin claude/project-thread-iw67xs && git checkout -q FETCH_HEAD -- scratch/ci/github/cad_diag.py
-      - run: mkdir -p _cad_out && python -B scratch/ci/github/cad_diag.py
-        env:
-          CAD_TESTS: ${{ matrix.tests }}
-          RF05_VIEWER_EVIDENCE: '1'
-          SCAFFOLD_TEST_BATCH: '1'
-          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src/backend
-          CAD_OUT: ${{ github.workspace }}/_cad_out
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
+          cache: pip
+          cache-dependency-path: |
+            src/backend/requirements.txt
+            scratch/ci/requirements.txt
+      - name: Install backend dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.group == 'documents'
         with:
-          name: cad-${{ strategy.job-index }}
-          path: _cad_out
-          retention-days: 3
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install the actual panel workbook reader from the frontend lockfile
+        if: matrix.group == 'documents'
+        working-directory: src/frontend
+        run: npm ci --omit=dev --ignore-scripts --no-audit --fund=false
+      - name: Install pinned PDF/A validator
+        if: contains(fromJSON('["documents","semantic","drawing","floor","conditioning","integration"]'), matrix.group)
+        run: |
+          python scratch/ci/install_verapdf.py --directory "$RUNNER_TEMP/verapdf"
+          echo "SCAFFOLD_VERAPDF=$RUNNER_TEMP/verapdf/installed/verapdf" >> "$GITHUB_ENV"
+      - name: Run each reviewed module against isolated PostgreSQL
+        env:
+          Q51_GROUP: ${{ matrix.group }}
+        run: python -B scratch/ci/q51.py "$Q51_GROUP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: q51-${{ matrix.group }}-${{ github.run_attempt }}
+          path: _q51_report
+          if-no-files-found: error
+          retention-days: 7
