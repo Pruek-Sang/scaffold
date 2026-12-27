@@ -480,6 +480,22 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             assert net < gross - bay_area - yard
         assert (await test_session.execute(query)).scalar_one() == 0
 
+    import json
+    from pathlib import Path
+
+    from shapely.geometry import box
+
+    # The recorded axes are read here directly. The expected stair is written out by hand,
+    # so a changed solver, profile or reservation cannot move both sides of the check.
+    source = Path(__file__).resolve().parents[2] / "app/assets/archetypes/floor_studies.json"
+    frames = {row["archetype_id"]: row for row in json.loads(source.read_text(encoding="utf8"))}
+    missing_upper = {"SC-2F-LOFT": (0, 0, 4.23, 3.4), "SC-2F-SPLIT": (5.8, 0, 12.5, 11.5)}
+    space_below = {"SC-2F-LOFT": "LIV-01", "SC-2F-DBLVOL": "FOY-01"}
+
+    def placed_box(hand, width, x0, y0, x1, y1):
+        """Metres from the front-left outer corner with the bay on the left, turned for the right."""
+        return box(x0, y0, x1, y1) if hand == "left" else box(width - x1, y0, width - x0, y1)
+
     for key, gross, top_area, parking_area, tall_space in (
         ("SC-2F-SHED", 104.5, 104.5, 30.25, 0),
         ("SC-2F-MODGABLE", 90, 90, 30.25, 0),
@@ -532,6 +548,68 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
                 shaft = Polygon(stair["reservation_polygon_m"])
                 for room in level["rooms"]:
                     assert Polygon(room["clear_polygon_m"]).intersection(shaft).area == 0
+
+            study, frame = review["frame_study"], frames[key]
+            assert study["status"] == "PRELIMINARY_HOLD" and study["profile"] == frame["profile"]
+            width, depth = study["width_m"], study["depth_m"]
+            assert (width * 1000, depth * 1000) == pytest.approx((frame["width_mm"], frame["depth_mm"]))
+            # Each floor shows its own recorded rooms, less half of the 150 mm walls.
+            for level, spans in ((ground, frame["spans"]), (upper, frame["upper"]["spans"])):
+                shown = {r["code"]: Polygon(r["clear_polygon_m"]) for r in level["rooms"]}
+                assert len(shown) == len(level["rooms"]) and shown.keys() == {span[0] for span in spans}
+                for code, _, x0, y0, x1, y1 in spans:
+                    room = placed_box(hand, width, x0 / 1000 + 0.15, y0 / 1000 + 0.15, x1 / 1000, y1 / 1000)
+                    assert shown[code].symmetric_difference(room).area < 1e-6, (key, hand, code)
+            # The upper floor stops where the source leaves a wing out.
+            whole = box(0, 0, width, depth)
+            assert Polygon(ground["outline_m"]).symmetric_difference(whole).area < 1e-6
+            gap = whole.difference(Polygon(upper["outline_m"]))
+            if key in missing_upper:
+                assert gap.symmetric_difference(placed_box(hand, width, *missing_upper[key])).area < 1e-6
+            else:
+                assert gap.area < 1e-6
+            # Only two houses record a tall space. It is a room of its own, not the stair opening.
+            assert [r["code"] for r in open_spaces] == (["VOID-01"] if key in space_below else [])
+            if key in space_below:
+                below, = [r for r in ground["rooms"] if r["code"] == space_below[key]]
+                assert Polygon(open_spaces[0]["clear_polygon_m"]).difference(
+                    Polygon(below["clear_polygon_m"])).area < 1e-6
+
+            shaft = placed_box(hand, width, 0.075, 5.725, 4.305, 8.225)
+            landing_top = placed_box(hand, width, 3.305, 7.025, 4.305, 8.225)
+            # Up from the hall to the outer wall, then back along the rear flight.
+            treads = [placed_box(hand, width, 3.305 - 0.26 * (i + 1), 5.825, 3.305 - 0.26 * i, 6.925)
+                      for i in range(8)]
+            treads += [placed_box(hand, width, 1.225 + 0.26 * i, 7.025, 1.225 + 0.26 * (i + 1), 8.125)
+                       for i in range(8)]
+            inside_walls = placed_box(hand, width, 0.15, 5.8, 4.23, 8.15)
+            for level, hall, front, back in ((ground, "HALL-01", 5.725, 6.925), (upper, "HALL-02", 7.025, 8.225)):
+                stair = level["stair"]
+                assert Polygon(stair["reservation_polygon_m"]).symmetric_difference(shaft).area < 1e-6
+                # Draft level and profile. Nothing above the stair is recorded, so headroom stays open.
+                assert (stair["level_mm"], stair["riser_count"], stair["rise_mm"], stair["going_mm"]) == (
+                    3150, 18, 175, 260)
+                assert stair["headroom"] == "needs_data"
+                assert len(stair["treads_m"]) == len(treads)
+                for shown_tread, tread in zip(stair["treads_m"], treads, strict=True):
+                    assert Polygon(shown_tread).symmetric_difference(tread).area < 1e-6, (key, hand)
+                    assert Polygon(shown_tread).difference(inside_walls).area < 1e-6
+                # Each floor enters from its own hall, at its own landing.
+                assert stair["access"] == [hall] and stair["access_width_mm"] == 1000
+                passage, = [o["axis_m"] for o in level["openings"] if o["subtype"] == "stair_passage"]
+                (ax, ay), (bx, by) = passage
+                assert (ax, bx) == pytest.approx((4.305, 4.305) if hand == "left" else (width - 4.305,) * 2)
+                assert abs(by - ay) == pytest.approx(1)
+                assert front - 1e-6 <= min(ay, by) and max(ay, by) <= back + 1e-6
+            # The slab is open over both flights and closed at the upper landing.
+            assert ground["stair"]["slab_opening_polygon_m"] == []
+            opening = Polygon(upper["stair"]["slab_opening_polygon_m"])
+            assert opening.symmetric_difference(shaft.difference(landing_top)).area < 1e-6
+            for tread in upper["stair"]["treads_m"]:
+                assert Polygon(tread).difference(opening).area < 1e-6
+            assert upper["areas_m2"]["void"] - tall_space == pytest.approx(8.547375)
+            assert upper["areas_m2"]["stairs"] == pytest.approx(1.040625)
+            assert ground["areas_m2"]["stairs"] == pytest.approx(9.588)
         assert (await test_session.execute(query)).scalar_one() == 0
 
     for intent in ("installed", "none"):

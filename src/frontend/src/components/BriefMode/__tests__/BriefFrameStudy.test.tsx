@@ -118,6 +118,138 @@ it("separates the selected floor from the two-floor total", () => {
   ).toContain("3,5");
 });
 
+const quad = (
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): [number, number][] => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+  [x0, y0],
+];
+
+// Display input on the 7 × 6 m test frame, not the stair of any house.
+function stairAt(hand: "left" | "right") {
+  const place = (x0: number, y0: number, x1: number, y1: number) =>
+    hand === "left" ? quad(x0, y0, x1, y1) : quad(7 - x1, y0, 7 - x0, y1);
+  return {
+    level_mm: 3150,
+    riser_count: 18,
+    rise_mm: 175,
+    going_mm: 260,
+    access_width_mm: 1000,
+    headroom: "needs_data",
+    reservation_polygon_m: place(0, 4, 4, 6),
+    slab_opening_polygon_m: place(0, 4, 3, 6),
+    treads_m: [place(1, 4, 1.5, 5), place(1.5, 4, 2, 5)],
+  };
+}
+
+function twoFloors(
+  profile: FrameStudy["profile"],
+  stairOf: (hand: "left" | "right") => FrameStudy["sides"]["left"]["stair"],
+): FrameStudy {
+  const tall = profile === "loft" || profile === "double_height";
+  const plan = (hand: "left" | "right"): FrameStudy["sides"]["left"] => {
+    const stair = stairOf(hand)!;
+    const upper = side(3);
+    if (tall)
+      upper.rooms.push({
+        code: "VOID-01",
+        type: "void",
+        category: "void",
+        clear_polygon_m: quad(1, 0, 3, 1),
+        net_m2: 2,
+      });
+    return {
+      ...side(1),
+      // The API leaves the slab opening of the lower floor empty.
+      stair: { ...stair, slab_opening_polygon_m: [] },
+      upper: { ...upper, stair },
+    };
+  };
+  return {
+    archetype_id: "TEST-2F",
+    profile,
+    primary_hand: profile === "split_wings" ? "right" : "left",
+    catalog_version: "1.0.1",
+    status: "PRELIMINARY_HOLD",
+    parking_count: 2,
+    width_m: 7,
+    depth_m: 6,
+    wall_mm: 150,
+    required_width_m: 11,
+    required_depth_m: 13,
+    lot: "NEEDS_REVIEW",
+    sides: { left: plan("left"), right: plan("right") },
+  };
+}
+
+it.each([
+  ["two_storey", false],
+  ["split_wings", false],
+  ["loft", true],
+  ["double_height", true],
+] as const)(
+  "explains the dashed lines of a %s house on the floor that has them",
+  (profile, tall) => {
+    const { container } = render(
+      <BriefFrameStudy study={twoFloors(profile, stairAt)} />,
+    );
+    const pressed = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    const opening = () =>
+      container
+        .querySelector('polygon[stroke="#bf8535"]')
+        ?.getAttribute("points");
+    const first = profile === "split_wings" ? "จอดขวา" : "จอดซ้าย";
+    expect(pressed(first)).toBe("true");
+    for (const [hand, points] of [
+      ["จอดซ้าย", "0,2 3,2 3,0 0,0 0,2"],
+      ["จอดขวา", "4,2 7,2 7,0 4,0 4,2"],
+    ] as const) {
+      fireEvent.click(screen.getByRole("button", { name: hand }));
+      fireEvent.click(screen.getByRole("button", { name: "ชั้น 1" }));
+      const treads = () =>
+        container.querySelectorAll('polygon[stroke-width="0.035"]').length;
+      expect(treads()).toBe(2);
+      expect(opening()).toBeUndefined();
+      expect(screen.queryByText(/เส้นประ/)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "ชั้น 2" }));
+      expect(treads()).toBe(2);
+      expect(opening()).toBe(points);
+      expect(screen.getByText(/เส้นประในกรอบบันได/)).toBeTruthy();
+      // The tall space keeps its own number and its own line.
+      const hall = screen.queryByText(/ช่องโถงสูง/)?.textContent;
+      if (tall) expect(hall).toContain("เส้นประที่หมายเลข 2");
+      else expect(hall).toBeUndefined();
+      expect(screen.queryByText(/ความสูงใต้จั่ว/) !== null).toBe(
+        profile === "loft",
+      );
+      expect(screen.queryByText(/ต้องทวนพื้นต่างระดับ/) !== null).toBe(
+        profile === "split_wings",
+      );
+      expect(screen.getByText(/ยังวัดระยะเหนือศีรษะไม่ได้/)).toBeTruthy();
+      expect(screen.getByText(/^HOLD/)).toBeTruthy();
+      expect(
+        screen.getByText(/PRELIMINARY \/ NOT FOR CONSTRUCTION/),
+      ).toBeTruthy();
+    }
+  },
+);
+
+it("says headroom data is missing only when the server says so", () => {
+  const { headroom: _, ...unstated } = stairAt("left");
+  render(<BriefFrameStudy study={twoFloors("two_storey", () => unstated)} />);
+  expect(screen.queryByText(/ยังวัดระยะเหนือศีรษะไม่ได้/)).toBeNull();
+  // The stair itself still has to be reviewed.
+  expect(screen.getByText(/ยังต้องตรวจระยะเหนือศีรษะ/)).toBeTruthy();
+});
+
 // Display input for the 11.50 × 10.50 m frame, not a recorded API response.
 // test_brief_configuration.py checks the same figures on the API itself.
 // Code, use and clear left, front, right and back faces with the bay on the left.
@@ -234,6 +366,8 @@ it("shows the whole 11.50 × 10.50 m frame with its two-car bay on either hand",
       expect(text()).toContain(shown);
     expect(screen.getAllByRole("button", { name: /ห้องนอน/ })).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: /ห้องน้ำ/ })).toHaveLength(2);
+    // One floor has no stair, so nothing here may speak of one.
+    expect(text()).not.toMatch(/เส้นประ|บันได|เหนือศีรษะ|ช่องโถงสูง/);
   }
 });
 

@@ -60,6 +60,20 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
   const width = study.width_m;
   const depth = study.depth_m;
   const orientation = hand === "left" ? "จอดซ้าย" : "จอดขวา";
+  const opening = floor === 2 && stair ? stair.slab_opening_polygon_m : [];
+  const tall = side.rooms.findIndex((room) => room.category === "void") + 1;
+  const noHeadroomData =
+    stair && "headroom" in stair && stair.headroom === "needs_data";
+  // Each dashed line is explained only on the floor where it is drawn.
+  const notes = [
+    opening.length > 0 &&
+      "เส้นประในกรอบบันไดคือช่องเปิดพื้นชั้นบน หักออกจากพื้นที่ภายในแล้ว",
+    tall > 0 &&
+      `เส้นประที่หมายเลข ${tall} คือช่องโถงสูง แยกจากช่องบันได หักออกจากพื้นที่ภายในแล้ว`,
+    study.profile === "loft" && "ชั้นลอยยังต้องตรวจความสูงใต้จั่ว",
+    noHeadroomData &&
+      "ยังไม่มีข้อมูลพื้น คาน และหลังคาเหนือบันได จึงยังวัดระยะเหนือศีรษะไม่ได้",
+  ];
   return (
     <details className="brief-study" open>
       <summary>
@@ -124,9 +138,9 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
                   stroke="var(--ink)"
                   strokeWidth={study.wall_mm / 1000}
                 />
-                {floor === 2 && (
+                {opening.length > 0 && (
                   <polygon
-                    points={points(stair.slab_opening_polygon_m)}
+                    points={points(opening)}
                     fill="var(--paper)"
                     stroke="#bf8535"
                     strokeDasharray="0.14 0.08"
@@ -264,12 +278,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
           ราวกันตกและโครงสร้าง
         </p>
       )}
-      {(study.profile === "loft" || study.profile === "double_height") && (
-        <p>
-          เส้นประแสดงช่องโถงสูงและช่องบันไดชั้นบน หักออกจากพื้นที่ภายในแล้ว
-          {study.profile === "loft" && " ชั้นลอยยังต้องตรวจความสูงใต้จั่ว"}
-        </p>
-      )}
+      {notes.map((note) => note && <p key={note}>{note}</p>)}
       {study.profile === "split_wings" && (
         <p>
           ชั้นบนอยู่เฉพาะปีกโรงรถ สมมติพื้นชั้นล่างสองปีกเสมอกัน
