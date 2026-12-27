@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import math
+import re
 from types import SimpleNamespace
+from uuid import UUID
 from zipfile import ZipFile
 
 import pymupdf
 import pytest
+from openpyxl import Workbook
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from app.services.exports import DOCUMENT_GENERATORS
+from app.services.generators.base import GeneratorInput
+from app.services.generators.cover_index_generator import CoverIndexGenerator
 from app.services.generators.cover_sheet_content import (
     DOCUMENTS,
     SYMBOLS,
+    WORKBOOK_SHEETS_NOTE,
     discipline_rows,
     draw_symbols,
     index_layout,
@@ -27,6 +34,10 @@ from app.services.generators.cover_sheet_content import (
     view_angles,
     view_bounds,
 )
+
+
+WORKBOOKS = {"A3", "A4", "BOQ-ARCH", "BOQ-DW", "BOQ-CONC", "BOQ-ELEC", "BOQ-SAN", "REBAR-SCHEDULE",
+             "LOAD-SCHEDULE", "FIXTURE-SCHEDULE"}
 
 
 def _archive(*names: str) -> bytes:
@@ -88,6 +99,41 @@ def test_package_keeps_whole_paths_and_counts_each_dxf_once():
     assert [(row[3], row[4]) for row in rows] == [("1", "engineer/A-ARCH.dxf"), ("1", "engineer/dxf/floor-1.dxf")]
     shown, widths = index_layout(files)
     assert 4 in shown and 1 not in shown and sum(widths) == pytest.approx(1) and len(widths) == len(shown)
+
+    # The printed index of a package names the files of the ZIP and explains the workbook counts.
+    book = Workbook()
+    book.create_sheet("metadata").sheet_state = "hidden"
+    out = io.BytesIO()
+    book.save(out)
+    assert issued_sheets(out.getvalue(), "xlsx") == 2
+    formats = {"BIM-MODEL": "ifc", "FLR-PLAN-DXF": "zip", "AUTOLISP": "lsp"} | dict.fromkeys(WORKBOOKS, "xlsx")
+    for codes in (tuple(DOCUMENTS), tuple(code for code in DOCUMENTS if code not in WORKBOOKS)):
+        files = tuple((code, f"preview/PRELIMINARY_{at:02d}_{code}.{formats.get(code, 'pdf')}")
+                      for at, code in enumerate(codes, 1))
+        sheets = {code: issued_sheets(out.getvalue(), "xlsx") if code in WORKBOOKS else at + 10
+                  for at, code in enumerate(codes) if code not in {"BIM-MODEL", "AUTOLISP"}}
+        content = asyncio.run(CoverIndexGenerator().generate(GeneratorInput(
+            project_id=UUID(int=1), project_name="Example", project_code="DRAFT", design_run_id=UUID(int=2),
+            spec_version=1, drawing_index_files=files, drawing_index_sheets=sheets))).content
+        with ZipFile(io.BytesIO(_archive(*(name for _code, name in files)))) as archive:
+            members = archive.namelist()
+        with pymupdf.open(stream=content, filetype="pdf") as pdf:
+            pages = [page.get_text() for page in pdf]
+            lines = [(pymupdf.Rect(line["bbox"]), "".join(span["text"] for span in line["spans"]), line["spans"][0]["size"])
+                     for block in pdf[1].get_text("dict")["blocks"] for line in block.get("lines", [])]
+        assert len(pages) == 2
+        assert all("PRELIMINARY" in text and "NOT FOR CONSTRUCTION" in text for text in pages)
+        assert sorted(re.findall(r"preview/[\w-]+\.\w+", pages[1])) == sorted(members)
+        counts = {name: int(count) for count, name in re.findall(r"^(\d+)\n(preview/\S+)$", pages[1], re.MULTILINE)}
+        assert counts == {name: sheets[code] for code, name in files if code in sheets} | {files[0][1]: len(pages)}
+        notes = [(box, size) for box, text, size in lines if text == WORKBOOK_SHEETS_NOTE]
+        assert len(notes) == ("BOQ-ARCH" in codes) == "".join(pages).count(WORKBOOK_SHEETS_NOTE)
+        for note, size in notes:
+            assert size == pytest.approx(10.5)
+            assert [text for box, text, _size in lines if box.intersects(note)] == [WORKBOOK_SHEETS_NOTE]
+            title, symbols = (next(box for box, text, _size in lines if part in text)
+                              for part in ("MASTER DRAWING LIST", "(SYMBOLS)"))
+            assert title.x1 < note.x0 and note.x1 < symbols.x0
 
 
 def test_cover_says_what_the_set_does_not_carry():

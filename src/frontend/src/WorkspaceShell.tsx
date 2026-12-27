@@ -30,6 +30,7 @@ import {
   useState,
 } from "react";
 import { GENERATE_ALL_CODES } from "./components/documentsCatalog";
+import RunHistory from "./components/RunHistory";
 import { NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   fetchProject,
@@ -458,6 +459,7 @@ function PageHeader({
   activePage: ShellPage;
   projectId?: string;
 }) {
+  const { search } = useLocation();
   const projectQuery = useQuery({
     enabled: Boolean(projectId),
     queryFn: ({ signal }) => fetchProject(projectId!, signal),
@@ -548,6 +550,16 @@ function PageHeader({
         <p className="eyebrow">{copy[activePage].eyebrow}</p>
         <h1 id="page-title">{copy[activePage].title}</h1>
         <p>{copy[activePage].body}</p>
+        {projectId &&
+          (activePage === "canvas" || activePage === "documents") && (
+            <RunHistory
+              key={JSON.stringify([projectId, activePage, search])}
+              projectId={projectId}
+              projectName={activeProject?.name ?? projectId}
+              page={activePage}
+              openRun={new URLSearchParams(search).get("run_id") ?? undefined}
+            />
+          )}
       </div>
       <div className="project-pill" aria-label="Project summary">
         <span>{activeProject ? "โปรเจกต์ที่กำลังเปิด" : "พื้นที่ทำงาน"}</span>
@@ -604,7 +616,10 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
       return (
         <CanvasErrorBoundary>
           <Suspense fallback={<FullPageStatus label="กำลังโหลด Canvas" />}>
-            <LazyCanvasPage projectId={projectId} />
+            <LazyCanvasPage
+              key={JSON.stringify([projectId, runs[0]])}
+              projectId={projectId}
+            />
           </Suspense>
         </CanvasErrorBoundary>
       );

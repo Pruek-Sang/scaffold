@@ -1,10 +1,16 @@
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Box, Layers } from "lucide-react";
 import { fetchScene } from "../Viewer3D/scene";
-import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 
+import {
+  canvasDataKey,
+  currentRunKey,
+  scheduleKey,
+} from "../../services/projectQueryKeys";
 import { fetchCanvasData } from "../../services/scaffoldApi";
+import { revisionText } from "../revisionLabels";
 import CanvasViewport from "./CanvasViewport";
 import FixtureList from "./FixtureList";
 import FloorTabBar from "./FloorTabBar";
@@ -13,14 +19,16 @@ import PropertyPanel from "./PropertyPanel";
 import LayoutDraftLinks from "./LayoutDraftLinks";
 import LayoutGateNotice from "./LayoutGateNotice";
 import RoomSwapPanel from "./RoomSwapPanel";
+import { useCurrentRun } from "./useCurrentRun";
 import { usePlanLayers } from "./usePlanLayers";
 import type { CanvasDataDTO, FloorLayoutDTO, RoomLayoutDTO } from "./types";
 
 const Viewer = lazy(() => import("../Viewer3D/Viewer"));
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [previousRun, setPreviousRun] = useState<string | null>(null);
+  const previousRun: unknown = useLocation().state?.previousRun;
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
@@ -33,10 +41,18 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
       activeProjectId
         ? fetchCanvasData(activeProjectId, requestedRunId, signal)
         : null,
-    queryKey: ["canvas-data", activeProjectId, requestedRunId],
+    queryKey: [...canvasDataKey(activeProjectId), requestedRunId],
+    // This address means "the main design", and another tab may have replaced it.
+    ...(requestedRunId ? {} : { staleTime: 0 }),
   });
 
-  const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
+  const mismatch =
+    canvasQuery.data &&
+    (canvasQuery.data.project_id !== projectId ||
+      (requestedRunId && requestedRunId !== canvasQuery.data.run_id));
+  const canvasData: CanvasDataDTO | null = mismatch
+    ? null
+    : (canvasQuery.data ?? null);
   const [show3d, setShow3d] = useState(false);
   const run = canvasData?.run_id;
   // Never read another run than the one that the address names.
@@ -63,6 +79,11 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
   const activeFloor: FloorLayoutDTO | null = geometryIncomplete
     ? null
     : (floors[activeFloorIndex] ?? null);
+  const swappable =
+    activeFloor?.rooms[0]?.source_spec_id &&
+    activeFloor.rooms.filter((room) => room.room_code).length > 1;
+  // Neither the address nor a cached plan proves that this run is still current.
+  const currentRun = useCurrentRun(projectId, swappable ? openRun : undefined);
   const plan = usePlanLayers(projectId, openRun, activeFloor?.floor_id);
   const selectedRoom: RoomLayoutDTO | null =
     activeFloor?.rooms.find((room) => room.room_id === selectedRoomId) ?? null;
@@ -91,6 +112,20 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
     );
   }
 
+  if (mismatch || (requestedRunId && canvasQuery.isError)) {
+    return <p role="alert">{revisionText.invalidRun}</p>;
+  }
+  if (canvasQuery.isError && canvasData) {
+    // The plan in the cache may be an earlier version, so do not offer it as the main design.
+    return (
+      <p role="alert">
+        {revisionText.staleMain}{" "}
+        <button type="button" onClick={() => void canvasQuery.refetch()}>
+          {revisionText.retry}
+        </button>
+      </p>
+    );
+  }
   if (geometryIncomplete) {
     return (
       <section
@@ -205,23 +240,45 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             specId={activeFloor.rooms[0].source_spec_id}
           />
         )}
-        {run && (!requestedRunId || requestedRunId === run) && activeFloor && (
+        {openRun && activeFloor && (
           <RoomSwapPanel
-            key={`${run}:${activeFloor.floor_id}`}
+            key={`${openRun}:${activeFloor.floor_id}`}
             projectId={activeProjectId}
-            runId={run}
+            runId={openRun}
             rooms={activeFloor.rooms}
-            current={canvasData.is_latest !== false}
+            current={canvasData.is_latest !== false && currentRun.isCurrent}
+            check={currentRun.check}
+            onRecheck={currentRun.recheck}
+            onOpenCurrent={() => {
+              // The link leads to this same address, so the router would load nothing.
+              if (!requestedRunId) void canvasQuery.refetch();
+            }}
             onCommitted={(next) => {
-              setPreviousRun(run);
               setSelectedRoomId(null);
-              setSearchParams({ run_id: next });
+              // Every page cached before the swap still names the old run.
+              for (const queryKey of [
+                canvasDataKey(activeProjectId),
+                scheduleKey(activeProjectId),
+                currentRunKey(activeProjectId),
+              ])
+                void queryClient.invalidateQueries({
+                  queryKey,
+                  refetchType: "none",
+                });
+              setSearchParams(
+                { run_id: next },
+                { state: { previousRun: run } },
+              );
             }}
           />
         )}
-        {previousRun && previousRun !== run && (
-          <Link to={`?run_id=${previousRun}`}>เปิดผังก่อนสลับ</Link>
-        )}
+        {typeof previousRun === "string" &&
+          previousRun &&
+          previousRun !== run && (
+            <Link to={`?run_id=${encodeURIComponent(previousRun)}`}>
+              เปิดผังก่อนสลับ
+            </Link>
+          )}
         <LayoutDraftLinks
           projectId={activeProjectId}
           page="canvas"

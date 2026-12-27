@@ -30,7 +30,8 @@ export default function PdfCompare({
   const file = useQuery({
     enabled: Boolean(other),
     gcTime: 0,
-    queryFn: () => downloadExportFile(other!.export!.id),
+    // Reading the signal cancels the request once no sheet waits for this file.
+    queryFn: ({ signal }) => downloadExportFile(other!.export!.id, signal),
     queryKey: ["compare-export", other?.export?.id],
     retry: false,
     staleTime: Infinity,

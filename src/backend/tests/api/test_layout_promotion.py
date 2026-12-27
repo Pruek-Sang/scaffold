@@ -167,6 +167,21 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
 
 async def _open_draft_by_run(house, draft_run):
     """Every page and file of an open draft must come from its own run."""
+    history = house.base + "/run-history"
+    first = (await house.call("GET", history, params={"limit": 1})).json()
+    assert first["has_more"]
+    assert "input_snapshot" not in first["runs"][0]
+    second = (await house.call("GET", history, params={"limit": 1, "offset": 1})).json()
+    by_run = {item["id"]: item for item in first["runs"] + second["runs"]}
+    assert by_run[draft_run]["draft_status"] == "held"
+    assert not by_run[draft_run]["is_current"]
+    assert by_run[house.run["id"]]["is_current"]
+    pair = {"run_id": house.run["id"], "compare_id": draft_run}
+    entries = (await house.call("GET", history, params=pair)).json()["runs"]
+    assert {row["version"] for row in entries} == {1, 2}
+    invalid = await house.call("GET", history, params={**pair, "compare_id": str(uuid4())})
+    assert invalid.status_code == 404
+
     async def package(audience, run_id=None):
         return await house.call(
             "GET", f"{house.base}/packages/{audience}.zip", params={"run_id": run_id} if run_id else None)
@@ -283,6 +298,96 @@ async def test_late_result_does_not_replace_newer_work(house, monkeypatch):
     assert state["status"] == "superseded", state
     refused = await house.commit(body)
     assert refused.status_code == 409, refused.text
+
+
+async def _run_again(house, spec_id=None):
+    """Calculate a revision again without editing it."""
+    response = await house.call("POST", house.base + "/design-runs", json={"spec_id": spec_id or house.spec_id})
+    assert response.status_code == 201 and response.json()["status"] == "completed", response.text
+    return response.json()["id"]
+
+
+async def _current_run(house):
+    listed = (await house.call("GET", house.base + "/run-history")).json()["runs"]
+    current, = [row["id"] for row in listed if row["is_current"]]
+    return current
+
+
+@pytest.mark.asyncio
+async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(house, monkeypatch):
+    from app.services.calculators import orchestrator
+
+    old = await house.draft()
+    # A calculation that fails does not replace the run that finished.
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator, "calculate_house", _raise)
+        failed = await house.call("POST", house.base + "/design-runs", json={"spec_id": house.spec_id})
+    assert failed.status_code == 500, failed.text
+    assert await _current_run(house) == house.run["id"]
+    assert await house.draft() == old
+
+    newer = await _run_again(house)
+    assert await _current_run(house) == newer
+    before = await house.revisions(), await house.active()
+    shown = await house.call("POST", house.path + "/layout-preview", json={
+        "swap": list(PAIR), "source_run_id": house.run["id"]})
+    for refused in (shown, await house.commit(old)):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "LAYOUT_RUN_SUPERSEDED"
+    assert (await house.revisions(), await house.active()) == before
+
+    shown = await house.call("POST", house.path + "/layout-preview", json={
+        "swap": list(PAIR), "source_run_id": newer})
+    assert shown.status_code == 200 and shown.json()["status"] == "FEASIBLE", shown.text
+    body = {"swap": list(PAIR), "source_run_id": newer,
+            **{key: shown.json()[key] for key in ("draft_id", "source_fingerprint")}}
+    saved = await house.commit(body)
+    assert saved.status_code == 201, saved.text
+    result = saved.json()
+    revisions = {1: (house.spec_id, False), 2: (result["spec_id"], True)}
+    assert await house.revisions() == revisions
+    assert await _current_run(house) == result["design_run_id"]
+    # A later run must not break a repeated request that already succeeded.
+    latest = await _run_again(house, result["spec_id"])
+    again = await house.commit(body)
+    assert again.status_code == 201, again.text
+    assert [again.json()[key] for key in ("spec_id", "design_run_id")] == [
+        result[key] for key in ("spec_id", "design_run_id")]
+    assert again.json()["promotion"]["status"] == "promoted"
+    assert await house.revisions() == revisions
+    assert await _current_run(house) == latest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["during-the-check", "after-it-was-held"])
+async def test_a_newer_run_of_the_same_revision_stops_an_unfinished_swap(case, house, monkeypatch):
+    from app.services import exports
+
+    body, live, newer = await house.draft(), await house.live(), []
+    generate = exports.ExportService.generate_all
+
+    async def recalculated_meanwhile(self, db, run_id, **kwargs):
+        batch = await generate(self, db, run_id, **kwargs)
+        newer.append(await _run_again(house))
+        return batch
+
+    held = case == "after-it-was-held"
+    with monkeypatch.context() as patch:
+        patch.setattr(exports.ExportService, "generate_all", _raise if held else recalculated_meanwhile)
+        response = await house.commit(body)
+    assert response.status_code == 201, response.text
+    if held:
+        newer.append(await _run_again(house))
+    draft = f"{house.base}/specs/{response.json()['spec_id']}/layout-promotion"
+    expected = "held" if held else "superseded"
+    assert (await house.call("GET", draft)).json()["status"] == expected
+    refused = await house.commit(body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "LAYOUT_DRAFT_SUPERSEDED"
+    assert (await house.call("GET", draft)).json()["status"] == expected
+    assert await house.revisions() == {1: (house.spec_id, True), 2: (response.json()["spec_id"], False)}
+    assert await house.live() == live
+    assert await _current_run(house) == newer[0]
 
 
 @pytest.mark.asyncio

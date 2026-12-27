@@ -1,0 +1,66 @@
+.brief-config .brief-study {
+  border-block: 1px solid var(--line);
+  margin: 16px 0;
+  padding-block: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.brief-study summary {
+  padding-block: 6px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.brief-study .study-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr));
+  gap: 14px 22px;
+  align-items: start;
+  margin-block: 14px;
+}
+.brief-study figure {
+  margin: 0;
+  text-align: center;
+  min-width: 0;
+}
+.brief-study .study-choice {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.brief-study svg {
+  display: block;
+  width: 100%;
+}
+.brief-study figcaption {
+  background: #809f8c25;
+  margin-block: 4px;
+  padding: 6px;
+}
+.brief-study .study-rooms {
+  display: grid;
+  margin-top: 4px;
+}
+.brief-config .brief-study .study-rooms button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  min-height: 40px;
+  padding: 5px 8px;
+}
+.brief-config .brief-study .study-rooms button:hover {
+  box-shadow: inset 3px 0 #bf8535;
+}
+.brief-study p {
+  font-size: 14px;
+  padding: 4px 0;
+}
+.brief-study .study-plot {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid #bf8535;
+  margin-block: 8px;
+}

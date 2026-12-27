@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { PickedElement } from "./model";
 import { RoutePicker, type ViewerRoute } from "./RoutePicker";
 
 afterEach(cleanup);
@@ -37,6 +39,13 @@ function leg(circuit: string, number = 1, length = 1): ViewerRoute {
     ],
   };
 }
+
+const pipe = (unit: string): ViewerRoute => ({
+  ...site,
+  id: unit + "-REF",
+  system: "refrigerant",
+  unit_id: unit,
+});
 
 const circuitList = () =>
   screen.getByRole("combobox", { name: "กรองช่วงท่อตามวงจร" });
@@ -114,4 +123,119 @@ it("keeps the existing single segment chooser for site routes alone", () => {
   expect(screen.getAllByRole("combobox")).toHaveLength(1);
   expect(ids()).toEqual(["", "SW-04"]);
   expect(segmentList()).toHaveDisplayValue("ดูทุกช่วงท่อที่เปิด");
+});
+
+it("lists the pipes of an outdoor unit picked on the model until another group is chosen", () => {
+  const pick = vi.fn();
+  const routes = [leg("C-01"), pipe("CU-01"), pipe("CU-02")];
+  const { rerender } = render(<RoutePicker routes={routes} pick={pick} />);
+  rerender(<RoutePicker routes={routes} unit="CU-01" pick={pick} />);
+  expect(circuitList()).toHaveValue("cooling:CU-01");
+  expect(ids()).toEqual(["", "CU-01-REF"]);
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(pick).toHaveBeenCalledWith(null);
+  rerender(<RoutePicker routes={routes} pick={pick} />);
+  expect(ids()).toEqual(["", "C-01:1", "CU-01-REF", "CU-02-REF"]);
+  // Every choice has a printed name, also far down a mixed list.
+  const names = Array.from(segmentList().options, (option) => option.text);
+  expect(names.filter((name) => !name.trim())).toEqual([]);
+});
+
+/** Holds the pick as the viewer does. The button stands for a click on CU-01. */
+function Picking({ routes }: { routes: ViewerRoute[] }) {
+  const [picked, pick] = useState<PickedElement | null>(null);
+  const selected = routes.find((route) => route.id === picked?.id);
+  return (
+    <>
+      <button onClick={() => pick({ id: "CU-01", category: "cooling" })}>
+        CU-01
+      </button>
+      <RoutePicker
+        routes={routes}
+        selected={selected}
+        unit={selected ? undefined : picked?.id}
+        pick={pick}
+      />
+    </>
+  );
+}
+
+it.each<[string, ViewerRoute[], string]>([
+  ["outdoor units alone", [], "ทั้งหมด · ท่อแอร์"],
+  ["site routes too", [site], "ทั้งหมด · ท่อนอกบ้าน และท่อแอร์"],
+])("returns to every group without circuits, %s", (_, extra, all) => {
+  const routes = [pipe("CU-01"), pipe("CU-02"), ...extra];
+  const every = ["", "CU-01-REF", "CU-02-REF", ...extra.map((r) => r.id)];
+  render(<Picking routes={routes} />);
+  expect(circuitList()).toHaveDisplayValue(all);
+  expect(ids()).toEqual(every);
+
+  fireEvent.click(screen.getByRole("button", { name: "CU-01" }));
+  expect(circuitList()).toHaveValue("cooling:CU-01");
+  expect(segmentList()).toHaveDisplayValue("เลือกช่วงท่อ");
+  expect(ids()).toEqual(["", "CU-01-REF"]);
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(ids()).toEqual(every);
+
+  // Leaving a segment keeps its group in view, and the group list leads back.
+  fireEvent.change(segmentList(), { target: { value: "CU-01-REF" } });
+  expect(segmentList()).toHaveValue("CU-01-REF");
+  fireEvent.change(segmentList(), { target: { value: "" } });
+  expect(circuitList()).toHaveValue("cooling:CU-01");
+  expect(ids()).toEqual(["", "CU-01-REF"]);
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(ids()).toEqual(every);
+  expect(segmentList()).toHaveDisplayValue("ดูทุกช่วงท่อที่เปิด");
+});
+
+it("prints every name in a full HIP list and picks back by value past the 40th entry", () => {
+  // Conduit legs per circuit, C-01 to C-23, and two pipes per outdoor unit.
+  const legs = [
+    30, 26, 38, 18, 15, 15, 15, 13, 17, 17, 16, 5, 12, 1, 3, 3, 1, 3, 3, 3, 1,
+    3, 5,
+  ];
+  const routes: ViewerRoute[] = [
+    ...legs.flatMap((count, i) =>
+      Array.from({ length: count }, (_, n) =>
+        leg(`C-${String(i + 1).padStart(2, "0")}`, n + 1),
+      ),
+    ),
+    ...["CU-01", "CU-02", "CU-03", "CU-04"].flatMap((unit) => [
+      { ...pipe(unit), id: `${unit}:RF` },
+      { ...pipe(unit), id: `${unit}:CD` },
+    ]),
+  ];
+  const all: [string, string][] = [
+    ["", "ดูทุกช่วงท่อที่เปิด"],
+    ...routes.map((r): [string, string] => [
+      r.id,
+      `${r.id} · ${r.from} → ${r.to}`,
+    ]),
+  ];
+  const printed = () =>
+    Array.from(segmentList().options, (o) => [o.value, o.textContent]);
+  render(<Picking routes={routes} />);
+  expect(all).toHaveLength(272);
+  expect(printed()).toEqual(all);
+  const groups = Array.from(
+    segmentList().querySelectorAll("optgroup"),
+    (group) => group.label,
+  );
+  expect(groups).toHaveLength(27);
+  expect(groups.slice(0, 2)).toEqual([
+    "C-01 · 30 ช่วง · 30.000 ม.",
+    "C-02 · 26 ช่วง · 26.000 ม.",
+  ]);
+  expect(groups.at(-1)).toBe("ท่อแอร์ CU-04 · 2 ช่วง · 2.000 ม.");
+
+  // Entries 39, 41, 140 and the last of each kind, across separate groups.
+  for (const index of [38, 40, 139, 263, 271]) {
+    const [value, name] = all[index]!;
+    fireEvent.change(segmentList(), { target: { value } });
+    expect(segmentList()).toHaveValue(value);
+    expect(segmentList()).toHaveDisplayValue(name);
+    fireEvent.change(circuitList(), { target: { value: "" } });
+    expect(segmentList()).toHaveValue("");
+    expect(printed()).toEqual(all);
+  }
 });

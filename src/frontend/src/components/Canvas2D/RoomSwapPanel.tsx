@@ -33,6 +33,9 @@ export default function RoomSwapPanel({
   runId,
   rooms,
   current = true,
+  check,
+  onRecheck,
+  onOpenCurrent,
   onCommitted,
 }: {
   projectId: string;
@@ -40,6 +43,11 @@ export default function RoomSwapPanel({
   rooms: RoomLayoutDTO[];
   /** False for an earlier version or a draft. The server refuses to swap those. */
   current?: boolean;
+  /** The current run is still being looked up, or the lookup failed. */
+  check?: "pending" | "error";
+  onRecheck?: () => void;
+  /** Called with the link to the main design, which may be the open address. */
+  onOpenCurrent?: () => void;
   onCommitted: (runId: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -101,12 +109,23 @@ export default function RoomSwapPanel({
     return (
       <div className="canvas-tool-section" data-testid="room-swap-panel">
         <h2>สลับห้องในชั้นนี้</h2>
-        <p role="note">
-          แบบที่เปิดอยู่ไม่ใช่แบบหลัก จึงดูได้อย่างเดียว{" "}
-          <Link to={`/projects/${projectId}/canvas`}>
-            เปิดแบบหลักเพื่อสลับห้อง
-          </Link>
-        </p>
+        {check === "pending" ? (
+          <p role="status">กำลังตรวจว่าเป็นแบบหลัก…</p>
+        ) : check === "error" ? (
+          <p role="note">
+            ตรวจไม่ได้ว่าเป็นแบบหลัก จึงดูได้อย่างเดียว{" "}
+            <button type="button" onClick={onRecheck}>
+              ตรวจอีกครั้ง
+            </button>
+          </p>
+        ) : (
+          <p role="note">
+            แบบที่เปิดอยู่ไม่ใช่แบบหลัก จึงดูได้อย่างเดียว{" "}
+            <Link to={`/projects/${projectId}/canvas`} onClick={onOpenCurrent}>
+              เปิดแบบหลักเพื่อสลับห้อง
+            </Link>
+          </p>
+        )}
       </div>
     );
 
@@ -119,6 +138,11 @@ export default function RoomSwapPanel({
   const draft = preview.data;
   const feasible = draft?.status === "FEASIBLE";
   const failure = preview.error ?? commit.error;
+  const outdated =
+    promotion?.status === "superseded" ||
+    (failure instanceof ApiError &&
+      failure.status === 409 &&
+      failure.code !== "LAYOUT_FRAME_MISMATCH");
 
   return (
     <div className="canvas-tool-section" data-testid="room-swap-panel">
@@ -223,6 +247,11 @@ export default function RoomSwapPanel({
           มีรุ่นใหม่กว่าเกิดขึ้นระหว่างคำนวณ ร่างนี้จึงไม่ถูกใช้
           กรุณาเปิดรุ่นล่าสุดแล้วลองใหม่
         </p>
+      )}
+      {outdated && (
+        <Link to={`/projects/${projectId}/canvas`} onClick={onOpenCurrent}>
+          เปิดแบบหลักล่าสุด
+        </Link>
       )}
       {progress.isError && (
         <p role="alert">อ่านสถานะร่างไม่ได้ กำลังลองอีกครั้ง</p>

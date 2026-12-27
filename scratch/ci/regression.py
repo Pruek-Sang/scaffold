@@ -421,19 +421,25 @@ def main() -> None:
     )
 
 
-if __name__ == "__main__":
-    if sys.argv[1:] == ["hip"] and os.environ.get("GITHUB_ACTIONS") == "true":
-        from full_matrix import full_environments, identity
+def prepare_backend(*, include_hip: bool) -> None:
+    """Migrate the backend job's own service, even when a different job owns HIP."""
+    from full_matrix import full_environments, identity
 
-        stamp = identity()
-        output = ROOT / "_cb_live_report"
-        local_database(5432, None)
-        run_suite("migrate", output)
+    stamp = identity()
+    output = ROOT / "_cb_live_report"
+    local_database(5432, None)
+    run_suite("migrate", output)
+    if include_hip:
         # Exercise the secondary database on a normal main push before Full.
         isolated = full_environments()["round"] if os.environ.get("GITHUB_REF") == "refs/heads/main" else None
         run_suite("hip", output, env=isolated)
-        if stamp != identity():
-            raise RuntimeError("Source changed during HIP check")
+    if stamp != identity():
+        raise RuntimeError("Source changed during backend setup")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] in (["hip"], ["backend-db"]) and os.environ.get("GITHUB_ACTIONS") == "true":
+        prepare_backend(include_hip=sys.argv[1] == "hip")
         sys.exit(0)
     if sys.argv[1:2] == ["_worker"]:
         if os.environ.get("GITHUB_ACTIONS") != "true":

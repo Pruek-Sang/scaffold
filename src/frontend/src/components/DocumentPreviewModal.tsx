@@ -1,6 +1,6 @@
 import { Download, Loader2 } from "lucide-react";
 import type { FC } from "react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 
 import {
   downloadExportFile,
@@ -94,6 +94,8 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 }) => {
   const { document } = preview;
   const exportId = document.export?.id ?? null;
+  // A URL handed to the page but not shown yet. The page may drop it instead.
+  const unshownUrl = useRef<string | null>(null);
 
   useEffect(() => {
     if (preview.state !== "loading") {
@@ -101,6 +103,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
     }
 
     let isMounted = true;
+    const controller = new AbortController();
 
     async function loadPreview() {
       if (!exportId) {
@@ -110,7 +113,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 
       let objectUrl: string | null = null;
       try {
-        const download = await downloadExportFile(exportId);
+        const download = await downloadExportFile(exportId, controller.signal);
         const nextPreview: PreviewState = {
           document,
           download,
@@ -149,6 +152,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         objectUrl = URL.createObjectURL(download.blob);
         nextPreview.objectUrl = objectUrl;
         if (isMounted) {
+          unshownUrl.current = objectUrl;
           onPreviewChange(nextPreview);
           // Preview state owns the URL after this point; its cleanup effect revokes it.
           objectUrl = null;
@@ -172,17 +176,27 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [document, exportId, onPreviewChange, preview.state]);
 
   useEffect(() => {
     const objectUrl = preview.objectUrl;
+    if (objectUrl) unshownUrl.current = null;
     return () => {
       if (objectUrl) {
         URL.revokeObjectURL(objectUrl);
       }
     };
   }, [preview.objectUrl]);
+
+  useEffect(
+    () => () => {
+      if (unshownUrl.current) URL.revokeObjectURL(unshownUrl.current);
+      unshownUrl.current = null;
+    },
+    [],
+  );
 
   return (
     <div className="document-preview-backdrop" role="presentation">

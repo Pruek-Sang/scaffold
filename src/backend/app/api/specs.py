@@ -308,6 +308,10 @@ async def _solve_layout(
         if (source.status != "completed" or not isinstance(source_ledger, dict)
                 or source_ledger.get("source_spec_id") != str(spec.id)):
             raise HTTPException(status_code=409, detail="Source run has no matching completed pilot layout.")
+        if not await layout_drafts.is_current_run(db, spec.id, source.id):
+            raise HTTPException(status_code=409, detail={
+                "code": "LAYOUT_RUN_SUPERSEDED", "message": "A newer run of this revision is current. Open it first.",
+            })
     spec_json = spec.spec_json if isinstance(spec.spec_json, dict) else {}
     brief_cfg = spec_json.get("brief_configuration")
     if source_ledger is None and isinstance(brief_cfg, dict) and brief_cfg.get("approved_layout") is not None:
@@ -424,7 +428,9 @@ async def _requested_draft(
             "code": "LAYOUT_DRAFT_MISMATCH",
             "message": "The preview no longer matches this request. Preview the layout again.",
         })
-    if draft.status != "promoted" and not source.is_latest:
+    # A promoted request stays answerable. Only unfinished work needs a source that is still current.
+    if draft.status != "promoted" and not (
+            source.is_latest and await layout_drafts.is_current_run(db, source.id, draft.source_run_id)):
         raise HTTPException(status_code=409, detail={
             "code": "LAYOUT_DRAFT_SUPERSEDED", "message": "Open the current revision.",
         })

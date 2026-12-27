@@ -20,10 +20,16 @@ async def test_viewer_refuses_foreign_project_before_loading_model():
 
 
 @pytest.mark.asyncio
-async def test_a_busy_database_asks_the_browser_to_try_again():
+async def test_a_busy_database_asks_the_browser_to_try_again(monkeypatch):
+    from asyncpg import exceptions as driver
+    from fastapi import Depends
     from httpx import ASGITransport, AsyncClient
-    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+    from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+    from app.auth.dependencies import get_current_user
+    from app.auth.jwt import create_access_token
+    from app.core import database
     from app.core.config import settings
     from main import create_application
 
@@ -41,6 +47,81 @@ async def test_a_busy_database_asks_the_browser_to_try_again():
     # Without these a browser hides the answer and only reports a network error.
     assert response.headers["access-control-allow-origin"]
     assert "retry-after" in response.headers["access-control-expose-headers"].lower()
+
+    # The same answer when the connection is lost while the signed-in user is read. The error is raised by
+    # the session's own execute call, so no database is contacted and the SQLAlchemy version does not matter.
+    failure, reads, written = [None], [], []
+
+    async def execute(*_args, **_kwargs):
+        reads.append(1)
+        raise failure[0]
+
+    async def write(_user=Depends(get_current_user)):
+        written.append(1)
+
+    def shapes(error):
+        """The driver's error as it is, then as SQLAlchemy wraps it."""
+        translated = Exception(str(error))
+        translated.__cause__ = error
+        return error, OperationalError("SELECT 'Authentication timed out'", {}, translated)
+
+    app.add_api_route("/write", write, methods=["POST"])
+    monkeypatch.setattr(database, "_engine", create_async_engine("postgresql+asyncpg://nobody@database.invalid/none"))
+    monkeypatch.setattr(AsyncSession, "execute", execute)
+    headers = {
+        "Origin": origin if origin != "*" else "https://web.example.com",
+        "Authorization": "Bearer " + create_access_token(str(UUID(int=1)), ["Project Owner"]),
+    }
+    run = f"/api/v1/design-runs/{UUID(int=2)}"
+    reworded = driver.ProtocolViolationError("invalid message format")
+    reworded.detail = "Authentication timed out"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async def surfaces(method, path):
+            """The original error leaves the application unchanged after a single read."""
+            reads.clear()
+            with pytest.raises(type(failure[0])) as caught:
+                await client.request(method, path, headers=headers)
+            assert caught.value is failure[0] and reads == [1] and not written
+
+        for lost in (
+            driver.ProtocolViolationError("Authentication timed out"),
+            driver.ConnectionDoesNotExistError("connection was closed in the middle of operation"),
+        ):
+            for failure[0] in shapes(lost):
+                for path in (run, f"{run}/exports/batches/{UUID(int=3)}"):
+                    reads.clear()
+                    response = await client.get(path, headers=headers)
+                    assert (response.status_code, response.json()["detail"]["code"]) == (503, "server_busy"), path
+                    assert int(response.headers["retry-after"]) > 0 and str(lost) not in response.text
+                    assert response.headers["access-control-allow-origin"]
+                    assert "retry-after" in response.headers["access-control-expose-headers"].lower()
+                    # The server did not repeat the request by itself.
+                    assert reads == [1]
+                # A write is never offered for another attempt. It keeps its error and does nothing.
+                await surfaces("POST", "/write")
+        # Every other database error still surfaces, even one that quotes or details the same words.
+        for other in (
+            reworded,
+            driver.ProtocolViolationError("invalid message format"),
+            driver.ProtocolViolationError("unexpected message: SELECT 'Authentication timed out'"),
+            driver.ConnectionDoesNotExistError("SELECT 'connection was closed in the middle of operation'"),
+            driver.ConnectionFailureError("Authentication timed out"),
+            driver.ConnectionDoesNotExistError("connection does not exist"),
+            driver.ConnectionFailureError("connection failure"),
+            driver.InvalidPasswordError("password authentication failed"),
+            driver.UndefinedTableError("relation does not exist"),
+        ):
+            for failure[0] in shapes(other):
+                await surfaces("GET", run)
+        # The words alone prove nothing when no driver error stands behind them.
+        failure[0] = OperationalError("SELECT 1", {}, Exception("Authentication timed out"))
+        await surfaces("GET", run)
+        # A missing or invalid token is refused before the database is asked.
+        reads.clear()
+        for token in ({}, {"Authorization": "Bearer invalid"}):
+            response = await client.get(run, headers={"Origin": headers["Origin"], **token})
+            assert (response.status_code, response.json()["detail"]["code"]) == (401, "E401001")
+        assert not reads and not written
 
 
 @pytest.mark.asyncio

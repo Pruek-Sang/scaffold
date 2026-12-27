@@ -277,6 +277,9 @@
         "tests/unit/test_sanitary_route_design.py::test_vent_avoids_a_rafter_and_moves_only_the_derived_terminal",
         "tests/api/test_layout_promotion.py::test_failed_swap_leaves_the_active_design_unchanged[preview-from-another-run]",
         "tests/api/test_layout_promotion.py::test_room_trigger_restores_original_timestamp_then_stamps_normal_edits",
+        "tests/api/test_layout_promotion.py::test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source",
+        "tests/api/test_layout_promotion.py::test_a_newer_run_of_the_same_revision_stops_an_unfinished_swap[during-the-check]",
+        "tests/api/test_layout_promotion.py::test_a_newer_run_of_the_same_revision_stops_an_unfinished_swap[after-it-was-held]",
         "tests/unit/test_sanitary_route_design.py::test_soil_stack_requires_downward_axis_and_never_counts_symbol_length",
         "tests/unit/test_sanitary_route_design.py::test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights",
         "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[False]",
@@ -1102,7 +1105,8 @@
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[HIP-100]",
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-50]",
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-75]",
-        "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-100]"
+        "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-100]",
+        "tests/api/test_projects.py::TestCreateProject::test_create_project_keeps_other_integrity_errors"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

@@ -14,6 +14,7 @@ from app.services.generators.cover_sheet_content import (
     discipline_rows,
     draw_symbols,
     draw_views,
+    draw_workbook_note,
     index_layout,
     index_rows,
     missing_note,
@@ -409,6 +410,9 @@ class CoverIndexGenerator(BaseGenerator):
                 headers=[INDEX_HEADERS[at] for at in shown], rows=page_rows, require_complete=True,
                 col_ratios=index_columns, typo=typo2, min_y=iy + 4 * mm,
             )
+            # On the title line of the list, so that no row moves to another sheet.
+            draw_workbook_note(c, ix + pw_index - 1.0 * mm, iy + ph_index - typo2.section_heading,
+                               [row[-1] for row in page_rows], reg, typo2.min_label)
             # Every index sheet keeps the symbols beside the list.
             c.setFont(bold, typo2.section_heading)
             c.setFillColor(ACCENT_NAVY)
