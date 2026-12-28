@@ -36,6 +36,7 @@ slowapi>=0.1.9,<1.0.0
 
 # === HTTP Client ===
 httpx>=0.28.0,<1.0.0
+boto3>=1.36.0,<2.0.0  # Private AGY viewer scene storage via the S3 API
 
 # === Cloud Auth (ID token acquisition for service-to-service) ===
 google-auth>=2.0.0

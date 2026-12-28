@@ -29,6 +29,7 @@ from app.services.bim_lapin import (
     compile_bim_3d_scene,
     render_ifc4_step,
 )
+from app.services.bim_lapin import scene_store
 from app.services.bim_lapin.preview_renderer import _build_scene_mesh
 from app.services.bim_lapin.scene_compiler import coordination_layers
 from app.services.design_runs import get_calc_results_for_run
@@ -36,6 +37,7 @@ from app.services.generators.artifact_render import design_run_source_time
 from app.services.house_source_ledger import _build_sanitary_ledger
 
 router = APIRouter(tags=["BIM Lapin 3D Bridge"])
+_R2_ENABLED = scene_store.configured()
 
 
 async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[str, Any], str]:
@@ -185,17 +187,35 @@ def _plan_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
 @router.get("/projects/{project_id}/design-runs/{design_run_id}/bim/scene.json")
 async def get_bim_scene(
     project_id: UUID,
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
+    run: DesignRun = Depends(require_design_run_access(
+        AccessPolicy.READ, snapshot_only=not _R2_ENABLED, scene_identity_only=_R2_ENABLED,
+    )),
     db: AsyncSession = Depends(get_db),
     view: Literal["full", "plan"] = "full",
-) -> JSONResponse:
+) -> Response:
     if project_id != run.project_id:
         raise HTTPException(status_code=404, detail="Design run not found for this project")
+    ref = None
+    if _R2_ENABLED and run.status == "completed":
+        if view == "full":
+            name, code = (await db.execute(
+                select(Project.name, Project.code).where(Project.id == project_id)
+            )).one()
+            ref = scene_store.SceneRef.for_run(run, name, code)
+            saved = await run_in_threadpool(scene_store.read_scene, ref)
+            if saved is not None:
+                return Response(saved, media_type="application/json",
+                                headers={"Cache-Control": "private, no-store", "X-Scene-Source": "r2"})
+        await db.refresh(run, attribute_names=["input_snapshot"])
     scene, _ = await _build_scene_for_run(db, run)
     try:
         if view == "plan":
             return await run_in_threadpool(_plan_response, scene, project_id)
-        return await run_in_threadpool(_viewer_response, scene, project_id)
+        response = await run_in_threadpool(_viewer_response, scene, project_id)
+        if ref is not None:
+            stored = await run_in_threadpool(scene_store.write_scene, ref, bytes(response.body))
+            response.headers["X-Scene-Source"] = "generated-stored" if stored else "generated-only"
+        return response
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
