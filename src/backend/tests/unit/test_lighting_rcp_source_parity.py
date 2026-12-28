@@ -423,6 +423,30 @@ def test_rcp_hall_uses_a_readable_short_name_before_smaller_print() -> None:
     assert label.lines == ("Hall 1",) and caption.height_mm == 3.55
 
 
+def test_rcp_control_breaks_at_solid_leader_without_erasing_leader_or_ends() -> None:
+    data = BytesIO()
+    size = (40 * mm, 30 * mm)
+    paper = Canvas(data, pagesize=size)
+    # At 20 pt the dash is starting. The vertical leader crosses its ink at 21 pt.
+    start = (5 * mm, 15 * mm)
+    cross = start[0] + 21
+    leader = ((cross, 10 * mm), (cross, 20 * mm))
+    paper.setLineWidth(0.35)
+    paper.line(*leader[0], *leader[1])
+    _draw_control_path(paper, [start, (35 * mm, start[1])], [], size, [leader])
+    paper.showPage()
+    paper.save()
+    with pymupdf.open(stream=data.getvalue(), filetype="pdf") as doc:
+        image = doc[0].get_pixmap(matrix=pymupdf.Matrix(10, 10), colorspace=pymupdf.csGRAY)
+
+        def ink(offset: float) -> int:
+            return image.pixel(round(10 * (start[0] + offset)), round(10 * start[1]))[0]
+
+        assert ink(21) < 100
+        assert ink(20.4) > 245 and ink(21.8) > 245
+        assert ink(1) < 150 and ink(17) < 150 and ink(25) < 150 and ink(84.5) < 150
+
+
 def test_rcp_lamp_remains_clear_of_foreign_control_and_adjacent_switch_ink() -> None:
     # The path crosses a third lamp and the base of a neighbouring switch
     # extends 0.5 mm into the same circle. Inspect the printed ink, not the path bounds.
