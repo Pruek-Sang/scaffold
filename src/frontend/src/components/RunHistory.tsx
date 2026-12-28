@@ -9,7 +9,7 @@ import {
   type Revision,
 } from "../services/runHistory";
 import { compareRevisions, type RevisionLine } from "./revisionComparison";
-import { revisionText as t } from "./revisionLabels";
+import { readableReference, revisionText as t } from "./revisionLabels";
 import "./RunHistory.css";
 
 const dateFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist", {
@@ -85,7 +85,9 @@ function HistoryDialog({
     >
       <header className="revision-bar">
         <div>
-          <p className="eyebrow">{projectName}</p>
+          <p className="eyebrow" title={projectName}>
+            {readableReference(projectName)}
+          </p>
           <h2 id="history-title">{t.heading}</h2>
         </div>
         <button type="button" onClick={dismiss} aria-label={t.close}>
@@ -153,7 +155,8 @@ function HistoryDialog({
                         <time dateTime={run.created_at}>
                           {dateFormat.format(new Date(run.created_at))} ICT
                         </time>{" "}
-                        · <code>{run.id}</code>
+                        ·{" "}
+                        <code title={run.id}>{readableReference(run.id)}</code>
                       </small>
                     </div>
                     {ready ? (
@@ -238,7 +241,10 @@ function Values({ line }: { line?: RevisionLine }) {
   if (!line) return <>—</>;
   return (
     <>
-      {line.name} {line.code && <code>{line.code}</code>}
+      {readableReference(line.name)}{" "}
+      {line.code && (
+        <code title={line.code}>{readableReference(line.code)}</code>
+      )}
       <small>
         {line.quantity ?? "—"} {line.unit} · {line.status}
       </small>
@@ -346,7 +352,13 @@ function Comparison({
                             <tr key={i}>
                               <th scope="row">
                                 {(before ?? after)?.discipline}
-                                <code>{(before ?? after)?.ref || "—"}</code>
+                                <code
+                                  title={(before ?? after)?.ref || undefined}
+                                >
+                                  {readableReference(
+                                    (before ?? after)?.ref || "—",
+                                  )}
+                                </code>
                               </th>
                               <td>
                                 <Values line={before} />

@@ -84,6 +84,7 @@ from app.services.generators.cad_truth_gate import (
     CadGateResult,
     aggregate_cad_acceptance,
     build_discipline_cad_truth_report,
+    paper_project_label,
 )
 from app.services.generators.cross_artifact_verifier import (
     build_cross_artifact_verdict,
@@ -4668,8 +4669,8 @@ class DXFGenerator(BaseGenerator):
         snapshot_time = cad_snapshot_time(input_data)
         block_ref.add_auto_attribs(
             {
-                "PROJECT_CODE": input_data.project_code or "N/A",
-                "PROJECT_NAME": input_data.project_name or "SCAFFOLD PROJECT",
+                "PROJECT_CODE": paper_project_label(input_data.project_code or "N/A"),
+                "PROJECT_NAME": paper_project_label(input_data.project_name or "SCAFFOLD PROJECT"),
                 "SHEET_NUMBER": sheet_number
                 or floor_plan_sheet_number(floor_number if floor_number > 0 else 1),
                 "DRAWING_TITLE": drawing_title
