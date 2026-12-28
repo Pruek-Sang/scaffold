@@ -2328,6 +2328,9 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert response.status_code == 201, response.text
         result = response.json()
         promotion = result["promotion"]
+        # The in-process client also waits for background exports. On slow
+        # workers this can outlive the token issued before the layout commit.
+        renew_test_auth()
         if promotion["status"] != "held":
             checked = await call("GET", f"{base}/specs/{result['spec_id']}/layout-promotion")
             assert checked.status_code == 200, checked.text
@@ -2489,28 +2492,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     after = await rooms()
     _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
     # Every output of each version agrees, and the old versions still reproduce their own plans.
-    ledgers = {}
-    for name, run, spec, listed in (
-        (case, first_run, first, before), (swapped, second_run, second, after),
-        (f"{family}back-{hand}", third_run, third, await rooms()),
-    ):
-        renew_test_auth()
-        await _check_boq_table_prices(test_session, call, run, name, pytestconfig)
-        ledgers[name] = await check_run_outputs(
-            async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair,
-            delivery=delivery if name == case else None)
-        # The viewer photographs the same three runs that the outputs above were read from.
-        canvas = await call("GET", f"{base}/canvas-data", params={"run_id": run["id"]})
-        assert canvas.status_code == 200, canvas.text
-        await record_viewer_input(
-            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], spec["id"], name, canvas.json())
-    assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
-    from tests.helpers.plan_versions import check_plan_versions
-
-    await check_plan_versions(test_session, [run["id"] for run in (first_run, second_run, third_run)])
-
-    async def panel(run):
-        results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()
+    def panel(results):
         source, = [r["output_data"]["service_panel_placement"] for r in results if r["discipline"] == "electrical"]
         # Both fixed pilots require a cabinet envelope bound to the same host and panel reference.
         height = (source.get("placement_review") or {}).get("mounting_center_above_floor_m")
@@ -2520,7 +2502,36 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert source["mounting_height_status"] == ("needs_data" if height is None else "derived_preliminary")
         return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
 
-    assert await panel(first_run) == await panel(second_run) == await panel(third_run)
+    ledgers = {}
+    panels = {}
+    for name, run, spec, listed in (
+        (case, first_run, first, before), (swapped, second_run, second, after),
+        (f"{family}back-{hand}", third_run, third, await rooms()),
+    ):
+        renew_test_auth()
+        # After both swaps, read this run's persisted BOQ once for both independent
+        # checks. Keep the earlier commit response and the later review request separate.
+        boq = await _check_boq_table_prices(test_session, call, run, name, pytestconfig)
+        ledgers[name] = await check_run_outputs(
+            async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair,
+            boq=boq, delivery=delivery if name == case else None)
+        # The viewer photographs the same three runs that the outputs above were read from.
+        canvas = await call("GET", f"{base}/canvas-data", params={"run_id": run["id"]})
+        assert canvas.status_code == 200, canvas.text
+        # Read after document generation, independently of the pre-export calculation.
+        response = await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")
+        assert response.status_code == 200, response.text[:300]
+        results = response.json()
+        await record_viewer_input(
+            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], spec["id"], name,
+            canvas.json(), results)
+        panels[run["id"]] = panel(results)
+    assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
+    from tests.helpers.plan_versions import check_plan_versions
+
+    await check_plan_versions(test_session, [run["id"] for run in (first_run, second_run, third_run)])
+
+    assert panels[first_run["id"]] == panels[second_run["id"]] == panels[third_run["id"]]
     from app.services.structure_review import frame_changes, member_changes
 
     frames = [run["input_snapshot"]["architecture_geometry"] for run in (first_run, second_run, third_run)]
@@ -2567,6 +2578,65 @@ def _sourced_selections(snapshot, hip):
     return refs | {panel["quantity_evidence_id"]}
 
 
+@pytest.mark.asyncio
+async def test_layout_source_queries_preserve_keys_and_scope(test_session, monkeypatch):
+    """Exercise the PostgreSQL projections without generating another house."""
+    from uuid import uuid4
+
+    from sqlalchemy import literal, select
+    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.orm import aliased
+
+    from app.api import specs
+    from app.models.run_results import DesignRun
+
+    run, project, spec, book, profile = (uuid4() for _ in range(5))
+    ledger = {"source_spec_id": str(spec)}
+    # A present null must remain distinct from a missing auto_panel.
+    for basis in ({"preliminary_basis": {}, "preliminary_price_rows": None},
+                  {"auto_panel": False, "preliminary_price_origin": "bundled", "preliminary_price_rows": []}):
+        snapshot = {**basis, "brief_configuration": {"pilot_area_ledger": ledger}, "unrelated": "x" * 5000}
+        values = select(
+            literal(run).label("id"), literal(project).label("project_id"), literal(spec).label("spec_id"),
+            literal(book).label("price_book_id"), literal(profile).label("standard_profile_id"),
+            literal("completed").label("status"), literal(snapshot, type_=JSONB).label("input_snapshot"),
+        ).subquery()
+        monkeypatch.setattr(specs, "DesignRun", aliased(DesignRun, values, adapt_on_names=True))
+        for query, expected in (
+            (specs._layout_source, (run, "completed", ledger)),
+            (specs._layout_inheritance, (book, profile, basis)),
+        ):
+            assert tuple((await test_session.execute(query(run, project, spec))).one()) == expected
+            for other in ((uuid4(), project, spec), (run, uuid4(), spec), (run, project, uuid4())):
+                assert (await test_session.execute(query(*other))).first() is None
+
+
+@pytest.mark.asyncio
+async def test_batch_metadata_rejects_superseded_documents(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from app.services import package_bundles
+    from tests.helpers.run_consistency import _batch_metadata
+
+    run, key = uuid4(), uuid4()
+    row = SimpleNamespace(id=key, export_metadata={"batch_id": "original"})
+    monkeypatch.setattr(package_bundles, "_load_export_index", AsyncMock(return_value={"SLD": row}))
+    db = SimpleNamespace(execute=AsyncMock(return_value=[row]))
+    records = {"SLD": {"id": str(key), "batch_id": "original"}}
+    assert await _batch_metadata(db, run, records) == {"SLD": row.export_metadata}
+    statement = db.execute.call_args.args[0]
+    assert "content" not in statement.selected_columns.keys()
+    with pytest.raises(AssertionError):
+        await _batch_metadata(db, run, {"SLD": {**records["SLD"], "id": str(uuid4())}})
+    with pytest.raises(AssertionError):
+        await _batch_metadata(db, run, {"SLD": {**records["SLD"], "batch_id": "other"}})
+    db.execute.return_value = []
+    with pytest.raises(AssertionError):
+        await _batch_metadata(db, run, records)
+
+
 async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     """Check persisted rates, then quote the same measured work against an isolated Q2 table."""
     from copy import copy
@@ -2579,7 +2649,9 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     from app.services.generators.estimate_review import estimate_review
     from src.database.seeds.seed_catalog_price_v2 import seed_preliminary_price_book
 
-    result = (await call("GET", f"/api/v1/design-runs/{run['id']}/boq")).json()
+    response = await call("GET", f"/api/v1/design-runs/{run['id']}/boq")
+    assert response.status_code == 200, response.text[:600]
+    result = response.json()
     billed = result["items"]
     budget = result["provisional_estimate"]
     if pytestconfig.getoption("xmlpath"):
@@ -2684,3 +2756,4 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
         assert total == Decimal(str(quote["subtotal_thb"]))
     finally:
         await savepoint.rollback()
+    return result

@@ -123,7 +123,7 @@ def _prices(run, calculations, boq):
             "rows": register}
 
 
-async def record_viewer_input(client, headers, config, project, run, spec, case, canvas):
+async def record_viewer_input(client, headers, config, project, run, spec, case, canvas, results):
     """Preserve the actual API payloads for an opt-in browser replay of synthetic runs."""
     if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RF05_VIEWER_EVIDENCE") != "1":
         return
@@ -147,11 +147,8 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
                    "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene, "plan": plan,
                    "promotion": response.json()}, stream, allow_nan=False)
 
-    # Read the stored result back after both swaps, including the earlier Runs.
-    # Keep this separate from the viewer fixture so that it is never replayed as geometry.
-    response = await client.get(f"/api/v1/design-runs/{run}/calc-results", headers=headers)
-    assert response.status_code == 200, response.text[:300]
-    hvac, = (r["output_data"] for r in response.json() if r["discipline"] == "hvac")
+    # Share the post-export response with the panel check, never with the viewer geometry.
+    hvac, = (r["output_data"] for r in results if r["discipline"] == "hvac")
     review = hvac["ventilation"]
     assert review["run_id"] == str(run) and review["spec_id"] == str(spec)
     inside = {r["room_id"]: r["room_type"] for f in canvas["floors"] for r in f["rooms"]

@@ -604,3 +604,58 @@ def test_sections_and_elevations_keep_their_source_view_and_own_number(damage):
         sheets["ELEV-EAST"] = ""
     with pytest.raises(ValueError):
         review(sheets)
+
+
+@pytest.mark.asyncio
+async def test_layout_gate_reads_are_scoped_to_one_evaluation(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from app.api import bim_lapin
+    from app.services import layout_gates as gates
+
+    source, draft = SimpleNamespace(id=uuid4()), SimpleNamespace(id=uuid4())
+    context = gates.GateContext(uuid4(), uuid4(), uuid4(), source.id, draft)
+    db = SimpleNamespace(get=AsyncMock(return_value=source))
+    compile_scene = AsyncMock(side_effect=[({"version": 1}, "ok"), ({"version": 2}, "ok")])
+    monkeypatch.setattr(bim_lapin, "_build_scene_for_run", compile_scene)
+    seen = []
+
+    async def check(session, current):
+        assert await current.source(session) is source
+        seen.append((await current.draft_scene(session))["version"])
+        return []
+
+    monkeypatch.setattr(gates, "_CHECKERS", {key: check for key in gates.REQUIRED_GATES})
+    for attempt in (1, 2):
+        rows = await gates.evaluate_gates(db, context)
+        assert [row["code"] for row in rows] == list(gates.REQUIRED_GATES)
+        assert gates.gate_status(rows) == "GATE_COMPLETE"
+        assert db.get.await_count == compile_scene.await_count == attempt
+    assert seen == [1] * len(gates.REQUIRED_GATES) + [2] * len(gates.REQUIRED_GATES)
+
+
+@pytest.mark.asyncio
+async def test_failed_scene_read_does_not_hide_a_failed_gate(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from app.api import bim_lapin
+    from app.services import layout_gates as gates
+
+    ctx = gates.GateContext(uuid4(), uuid4(), uuid4(), uuid4(), SimpleNamespace(id=uuid4()))
+    compile_scene = AsyncMock(side_effect=[ValueError("invalid scene"), ({"id": "draft"}, "ok")])
+    monkeypatch.setattr(bim_lapin, "_build_scene_for_run", compile_scene)
+
+    async def check(db, current):
+        assert (await current.draft_scene(db))["id"] == "draft"
+        return []
+
+    monkeypatch.setattr(gates, "_CHECKERS", {key: check for key in gates.REQUIRED_GATES})
+    rows = await gates.evaluate_gates(object(), ctx)
+    assert compile_scene.await_count == 2
+    assert rows[0]["status"] == "FAIL"
+    assert all(row["status"] == "PASS" for row in rows[1:])
+    assert not gates.can_promote(rows, preliminary=True)
