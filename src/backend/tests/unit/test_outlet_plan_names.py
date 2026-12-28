@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import io
 
+import pymupdf
 import pytest
+from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase.pdfmetrics import getAscentDescent
-from shapely.geometry import box
+from shapely.geometry import LineString, Point, box
 
 from app.services.generators.receptacle_plan_generator import _name_outside
 
@@ -58,3 +60,33 @@ def test_the_name_stays_clear_of_the_plan_and_of_other_marks(marks, monkeypatch)
 def test_a_name_without_a_clear_place_is_not_forced_onto_the_plan() -> None:
     assert _place([], limits=(95, 95, 305, 305)) == (False, [])
     assert _place([ROOM.bounds]) == (False, [])
+
+
+@pytest.mark.parametrize("limits", [(0, 175, 455, 230), (155, 175, 610, 230)])
+def test_hallway_name_and_outlet_count_can_point_to_either_clear_end(limits) -> None:
+    """The door swings block the long route to the centre on both hands of the plan."""
+    hall = box(155, 180, 455, 225)
+    house = box(155, 100, 455, 300)
+    walls = [(155, 100, 155, 300), (455, 100, 455, 300)]
+    swings = [(194, 185, 226, 225), (384, 185, 416, 225)]
+    outlets = [(166, 181, 183, 192), (425, 216, 446, 224)]
+    occupied = [*walls, *swings, *outlets]
+    data = io.BytesIO()
+    canvas = Canvas(data, pagesize=(610, 400))
+    assert _name_outside(canvas, "Hallway Floor 1", hall, house, 10.5, occupied, len(walls),
+                         limits, subtitle="2 outlets")
+    canvas.save()
+    label = box(*occupied[-1])
+    assert label.disjoint(house) and box(*limits).covers(label)
+    with pymupdf.open(stream=data.getvalue(), filetype="pdf") as pdf:
+        page = pdf[0]
+        text = page.get_text()
+        assert "Hallway Floor 1" in text and "2 outlets" in text
+        lines = [item for path in page.get_drawings() for item in path["items"] if item[0] == "l"]
+        assert len(lines) == 1
+        _, start, end = lines[0]
+        dot = Point(start.x, page.rect.height - start.y)
+        leader = LineString([dot, (end.x, page.rect.height - end.y)])
+        assert hall.buffer(-1.35 * mm).contains(dot)
+        assert leader.distance(label) < .01
+        assert all(leader.disjoint(box(*mark)) for mark in swings + outlets)

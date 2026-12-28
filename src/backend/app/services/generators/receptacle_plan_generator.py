@@ -140,6 +140,10 @@ def _name_outside(
         half_w = max(half_w, c.stringWidth(subtitle, _font(), font_size) / 2 + 1)
         half_h = block / 2 + 1
     marks = [box(*area) for area in occupied[wall_count:]]
+    # A door swing can block every path to the centre of a long hallway.
+    # Leave space for the 0.35 mm dot and 1 mm of clear paper at its near end.
+    clearance = (1.0 + .35) * mm
+    interior = room.buffer(-1.5 * mm)
     left, bottom, right, top = limits
     step = 2 * mm
     spots = [(left + half_w + i * step, bottom + half_h + j * step)
@@ -151,17 +155,27 @@ def _name_outside(
         label = box(*area)
         if label.distance(house) < 1.5 * mm or any(ink_conflicts(area, used, 0.5) for used in occupied):
             continue
-        end = nearest_points(anchor, label)[1]
-        leader = LineString([anchor, end])
+        target = anchor
+        end = nearest_points(target, label)[1]
+        leader = LineString([target, end])
         if any(leader.intersects(mark) for mark in marks):
-            continue
+            if interior.is_empty:
+                continue
+            target = nearest_points(interior, Point(x, y))[0]
+            dot = (target.x, target.y, target.x, target.y)
+            if any(ink_conflicts(dot, used, clearance) for used in occupied):
+                continue
+            end = nearest_points(target, label)[1]
+            leader = LineString([target, end])
+            if any(leader.intersects(mark) for mark in marks):
+                continue
         occupied.append(area)
         c.saveState()
         c.setStrokeColorRGB(.35, .35, .35)
         c.setFillColorRGB(.35, .35, .35)
         c.setLineWidth(.35)
-        c.line(anchor.x, anchor.y, end.x, end.y)
-        c.circle(anchor.x, anchor.y, .35 * mm, fill=1, stroke=0)
+        c.line(target.x, target.y, end.x, end.y)
+        c.circle(target.x, target.y, .35 * mm, fill=1, stroke=0)
         c.setFont(_font(bold=True), font_size)
         c.setFillColor(INK_PRIMARY)
         c.drawCentredString(x, y + name_offset, name)
