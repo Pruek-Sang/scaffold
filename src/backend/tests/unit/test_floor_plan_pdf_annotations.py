@@ -272,6 +272,38 @@ async def test_room_dimension_requires_its_own_edge_even_when_all_numbers_remain
         assert len(witnesses) == 2 * len(floor.rooms)
         numbers = _dimensions(page, floor)
 
+    # A walking width prints over every witness, and its red line under every number.
+    living = next(room for room in floor.rooms if room["room_type"] == "living_room")
+    x, y = 1000 * living["x"] + 600, 1000 * living["y"] + 1000
+    gap = {"room": living["name"], "between": ["ผนัง", "Sofa"], "clear_mm": 780, "gap_mm": [(x, y), (x + 780, y)]}
+    draw_sheet = FloorPlanPDFGenerator._draw_floor_sheet
+    with monkeypatch.context() as patch:
+        patch.setattr(FloorPlanPDFGenerator, "_draw_floor_sheet",
+                      lambda self, **kwargs: draw_sheet(self, **{**kwargs, "walk": [gap]}))
+        walked = await FloorPlanPDFGenerator().generate(source)
+    red = pytest.approx((0.72, 0.18, 0.12), abs=0.001)
+    with pymupdf.open(stream=walked.content, filetype="pdf") as pdf:
+        page = pdf[0]
+        paths, traces = page.get_drawings(), page.get_texttrace()
+        witnesses = [
+            path["seqno"] for path in paths if path.get("width") == pytest.approx(0.32)
+            and path.get("color") == pytest.approx((0.24, 0.32, 0.40), abs=0.001)
+        ]
+        assert len(witnesses) == 2 * len(floor.rooms)
+        label, = [trace for trace in traces if trace["color"] == red
+                  and "0.78" in "".join(chr(char[0]) for char in trace["chars"])]
+        middle = box(*label["bbox"]).centroid
+        backing, = [path for path in paths if path["type"] == "f" and path["fill"] == pytest.approx((1, 1, 1))
+                    and path["rect"].height == pytest.approx(11, abs=0.01) and box(*path["rect"]).contains(middle)]
+        line, = [path for path in paths if path["type"] == "s" and path["color"] == red
+                 and path["width"] == pytest.approx(0.8)]
+        assert line["rect"].width == pytest.approx(780 / walked.metadata["drawing_scales"][0] * mm, abs=0.02)
+        assert max(witnesses) < line["seqno"] < backing["seqno"] < label["seqno"]
+        expected = {text for text, _bounds in _dimensions(page, floor)}
+        printed = [trace["seqno"] for trace in traces if trace["bbox"][2] < 0.57 * page.rect.width
+                   and "".join(chr(char[0]) for char in trace["chars"]).strip() in expected]
+        assert len(printed) == 2 * len(floor.rooms) and min(printed) > label["seqno"]
+
     # Corrupt one origin before printing, leaving the label and other lines intact.
     layout = FloorPlanPDFGenerator._room_dimensions
 

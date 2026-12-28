@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
 import * as history from "../../services/runHistory";
+import { runExportsKey, scheduleKey } from "../../services/projectQueryKeys";
 import * as api from "../../services/scaffoldApi";
 import LayoutDraftLinks from "./LayoutDraftLinks";
 
@@ -64,13 +65,12 @@ const knowRuns = (known: Record<string, Partial<history.Revision>>) =>
       };
     });
 
-function show(openRunId?: string) {
+function show(
+  openRunId?: string,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <LayoutDraftLinks
           projectId="p"
@@ -267,6 +267,49 @@ it("keeps an earlier run of a recalculated draft marked as a draft", async () =>
     "ตรวจไม่ได้ว่าผลคำนวณที่เปิดอยู่เป็นร่างหรือไม่",
   );
   expect(screen.queryByRole("note")).toBeNull();
+});
+
+it.each([
+  { spec: "spec-2", current: true, refresh: true },
+  { spec: "spec-2", current: false, refresh: false },
+  { spec: "spec-3", current: true, refresh: false },
+])("checks promotion $spec $current", async ({ spec, current, refresh }) => {
+  vi.useFakeTimers();
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const list = vi
+    .spyOn(api, "fetchLayoutDrafts")
+    .mockResolvedValue([draft(2, { status: "checking", gate_status: null })]);
+  const asked = knowRuns({
+    "p/run-2": {
+      spec_id: spec,
+      draft_status: "promoted",
+      is_current: current,
+    },
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  show("run-2", client);
+  await pass(100);
+  expect(screen.getByText(/กำลังทำเอกสารและตรวจ/)).toBeInTheDocument();
+  expect(invalidate).not.toHaveBeenCalled();
+  list.mockResolvedValue([]);
+  await pass(15_000);
+  await pass(60_000);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(asked).toHaveBeenCalledTimes(1);
+  expect(invalidate.mock.calls).toEqual(
+    refresh
+      ? [
+          [{ queryKey: scheduleKey("p"), exact: true }],
+          [{ queryKey: runExportsKey("run-2"), exact: true }],
+        ]
+      : [],
+  );
 });
 
 it("shows the reasons once the check ends and then stops asking", async () => {

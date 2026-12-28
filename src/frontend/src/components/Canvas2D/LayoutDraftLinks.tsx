@@ -1,11 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 
 import {
   fetchLayoutDrafts,
   type LayoutDraftSummary,
 } from "../../services/scaffoldApi";
-import { layoutDraftsKey } from "../../services/projectQueryKeys";
+import {
+  layoutDraftsKey,
+  runExportsKey,
+  scheduleKey,
+} from "../../services/projectQueryKeys";
 import { fetchRevisionPage } from "../../services/runHistory";
 import LayoutGateNotice from "./LayoutGateNotice";
 
@@ -57,6 +62,70 @@ export default function LayoutDraftLinks({
     },
     retry: false,
   });
+  const client = useQueryClient();
+  const checking = useRef<{
+    projectId: string;
+    runId: string;
+    specId: string;
+  } | null>(null);
+  const { refetch } = lookup;
+  useEffect(() => {
+    const previous = checking.current;
+    checking.current = null;
+    if (page !== "documents" || !openRunId || drafts.isError) return;
+    if (openByRun?.status === "checking") {
+      checking.current = {
+        projectId,
+        runId: openRunId,
+        specId: openByRun.spec_id,
+      };
+      return;
+    }
+    // Leaving the draft list can also mean falling outside its newest entries.
+    if (
+      !lookUp ||
+      previous?.projectId !== projectId ||
+      previous.runId !== openRunId
+    )
+      return;
+    let active = true;
+    // Join the history lookup, or refresh it if an earlier visit was cached.
+    void refetch({ cancelRefetch: false }).then(({ data: run, isSuccess }) => {
+      if (
+        !active ||
+        !isSuccess ||
+        run?.project_id !== projectId ||
+        run.id !== openRunId ||
+        run.spec_id !== previous.specId ||
+        run.status !== "completed" ||
+        run.draft_status !== "promoted" ||
+        run.is_current !== true
+      )
+        return;
+      // Only a fresh matching schedule can unlock the document session.
+      void client.invalidateQueries({
+        queryKey: scheduleKey(projectId),
+        exact: true,
+      });
+      void client.invalidateQueries({
+        queryKey: runExportsKey(openRunId),
+        exact: true,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    client,
+    drafts.isError,
+    lookUp,
+    openByRun,
+    openRunId,
+    page,
+    projectId,
+    refetch,
+  ]);
+
   if (drafts.isError)
     return <p role="alert">อ่านรายการผังร่างไม่ได้ กรุณาโหลดหน้าใหม่</p>;
   if (!drafts.data) return null;

@@ -19,7 +19,7 @@ from app.services.calculators.quantity_evidence import (
 )
 from app.services.generators.base import GeneratorInput
 from app.services.generators.boq_generator import BOQGenerator
-from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
+from app.services.generators.owner_summary_generator import OwnerSummaryGenerator, _row_is_priced
 from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4
 from tests.unit.civil.test_civil_v2_documents_readback import _combined_footing_input, _make_v2_input
 
@@ -93,7 +93,14 @@ async def test_civil_v2_boq_readback_matches_canonical_and_preserves_unpriced_re
         text = " ".join(" ".join(page.get_text().split()) for page in pdf)
     assert f"Priced BOQ Subtotal {expected_direct:,.2f}" in text
     assert f"Priced Subtotal Incl. VAT {expected_full:,.2f}" in text
+    # The count names what it holds. Rows waiting for a rate stay in their own line.
+    assert f"รายการ BOQ ที่มีราคา · Priced BOQ Items {len(source.boq_items)} " in text
+    assert "· BOQ Items" not in text
     assert "Unpriced Items" in text
+    priced = source.boq_items[0]
+    assert _row_is_priced(priced)
+    assert not _row_is_priced({**priced, "total_price_thb": 0})
+    assert not _row_is_priced({**priced, "price_status": "NEEDS_RATE"})
     assert "Grand Total" not in text and "Total Including VAT" not in text
     assert "measured structural BOQ lines pending source-backed unit rates" in text
 

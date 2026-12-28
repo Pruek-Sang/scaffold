@@ -138,6 +138,26 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     );
   }
 
+  // An unanswered schedule does not mean the project needs another calculation.
+  const missingRunReason = designRunId
+    ? undefined
+    : scheduleQuery.isError
+      ? "โหลดข้อมูลรุ่นแบบไม่สำเร็จ กรุณาลองเปิดหน้าเอกสารอีกครั้ง"
+      : scheduleQuery.isPending || !scheduleQuery.isFetchedAfterMount
+        ? "กำลังตรวจสอบรุ่นแบบของโครงการ…"
+        : "ยังไม่มีผลคำนวณแบบจำลอง กรุณากลับไปหน้า Brief Mode เพื่อยืนยันข้อมูลและกด Run design model ก่อนสร้างเอกสาร";
+  const fileCount =
+    designRunId && exportsQuery.isSuccess
+      ? `${documents.filter((doc) => doc.status === "live").length}/${documents.length} รายการ`
+      : null;
+  const statusText =
+    missingRunReason ??
+    (fileCount
+      ? `พร้อมดาวน์โหลดแล้ว ${fileCount}`
+      : exportsQuery.isError
+        ? "โหลดรายการเอกสารไม่สำเร็จ"
+        : "กำลังโหลดรายการเอกสาร…");
+
   const issuedFilesHint = documents.some(
     (doc) => doc.status === "live" && doc.export !== null,
   ) ? (
@@ -148,7 +168,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     <>
       <DocumentRunSummary
         designRunId={designRunId}
-        documents={documents}
+        statusText={statusText}
         schedule={scheduleQuery.data ?? null}
         readOnly={readOnly}
       />
@@ -228,10 +248,8 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                   : "ดาวน์โหลดแบบตัวอย่าง (ZIP)"}
               </button>
               <p id="preview-pack-notice">
-                รวมเฉพาะไฟล์ที่พร้อมในรอบนี้{" "}
-                {documents.filter((doc) => doc.status === "live").length}/
-                {documents.length} รายการ รวม PDF, Excel, CAD และ IFC
-                เมื่อสร้างครบ
+                รวมเฉพาะไฟล์ที่พร้อมในรอบนี้{fileCount && ` ${fileCount}`} รวม
+                PDF, Excel, CAD และ IFC เมื่อสร้างครบ
                 <strong>ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง</strong>
               </p>
             </div>
@@ -240,11 +258,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 key={audience}
                 type="button"
                 disabled={readOnly || !designRunId || packageMutation.isPending}
-                title={
-                  designRunId
-                    ? undefined
-                    : "Run the design model before package download"
-                }
+                title={missingRunReason}
                 onClick={() => {
                   packageMutation.mutate(audience);
                 }}
@@ -269,7 +283,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               title={
                 designRunId
                   ? "Download IFC4 3D model + Lapin parametric intent package"
-                  : "Run the design model before 3D Lapin export"
+                  : missingRunReason
               }
               onClick={() => lapin3dMutation.mutate()}
             >
@@ -433,11 +447,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                         (generateOneMutation.isPending &&
                           generateOneMutation.variables === document.code)
                       }
-                      disabledReason={
-                        designRunId
-                          ? undefined
-                          : "Run the design model before generating documents"
-                      }
+                      disabledReason={missingRunReason}
                       onGenerate={() =>
                         generateOneMutation.mutate(document.code)
                       }

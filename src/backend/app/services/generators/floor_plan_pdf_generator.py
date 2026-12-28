@@ -982,8 +982,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.restoreState()
         if input_data.dxf_composition is not None:
             self._draw_source_stairs(c, input_data, floor_layout.floor_number, paper, scale, label_obstacles)
+        # Reserve each walking width here. It is drawn after the dimension witnesses below.
+        walk_taken = (*text_obstacles, *label_obstacles)
         walk_labels = draw_furniture_gaps(
-            c, furniture_gaps(walk), paper, _pdf_font_name(bold=True), (*text_obstacles, *label_obstacles),
+            pdf_canvas.Canvas(io.BytesIO()), furniture_gaps(walk), paper, _pdf_font_name(bold=True), walk_taken,
         )
         text_obstacles.extend(walk_labels)
         label_obstacles.extend(walk_labels)
@@ -1027,6 +1029,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
             center = dimension.footprint().centroid
             c.line(*dimension.measured_edge, center.x, center.y)
         c.restoreState()
+        # The backing of a walking width covers a witness that passes behind it.
+        # Its own line stays below the room names and dimension numbers.
+        draw_furniture_gaps(c, furniture_gaps(walk), paper, _pdf_font_name(bold=True), walk_taken)
         for caption in captions:
             bounds = caption.footprint()
             caption.draw(c, knockout=not any(bounds.intersects(wall) for wall in (*wall_ink, *door_clearances)))

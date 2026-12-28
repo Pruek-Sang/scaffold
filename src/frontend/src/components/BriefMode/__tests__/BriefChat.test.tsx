@@ -694,6 +694,134 @@ describe("BriefChat", () => {
     });
   });
 
+  it("explains a plot the rooms do not fit and keeps the text for the cards", async () => {
+    const saved = useAuthStore.getState();
+    const owner = "layout-owner";
+    const project = "proj-001";
+    const key = houseDraftKey(owner, project);
+    const catalog = parseCatalog(
+      JSON.parse(readFileSync("public/archetypes/v2/manifest.json", "utf8")),
+    );
+    const hip = catalog.archetypes.find(
+      (house) => house.archetype_id === "SC-2F-HIP",
+    )!;
+    const pilot = {
+      archetype_id: "SC-2F-HIP",
+      catalog_version: hip.version,
+      frame_study: "fixed-frame-1217-v1",
+      footprint_width_m: 10.5,
+      footprint_depth_m: 11,
+    } as NonNullable<api.CardPreview["review"]["pilot"]>;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json(catalog),
+    );
+    vi.spyOn(api, "previewBrief").mockResolvedValue({
+      rows: [],
+      area: null,
+      conflicts: [],
+      unresolved: [],
+      review: {
+        required: 0,
+        confirmed: [],
+        missing: [],
+        draft: [],
+        questions: [],
+        effects: [],
+        preliminary: true,
+        pilot,
+      },
+    });
+    const refusal = new api.ApiError(
+      "Source room/stair layout cannot be proven inside declared site envelope",
+      422,
+      "NEEDS_CLARIFICATION",
+      undefined,
+      undefined,
+      "site.layout",
+    );
+    const send = vi
+      .spyOn(api, "submitBriefTurn")
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValue({ ...nestedBriefResponse, project_id: project });
+    // jsdom has no modal dialogs.
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = false;
+        },
+      },
+    });
+    const brief =
+      "บ้าน 2 ชั้น ที่ดินกว้าง 16 เมตร ลึก 22 เมตร จอดรถ 2 คันฝั่งขวา";
+    const reason = /จัดห้องหรือบันไดลงแปลงนี้ไม่ได้/;
+    try {
+      storeHouse(key, hip);
+      useAuthStore.getState().setUser({ id: owner } as api.CurrentUser);
+      render(<BriefChat projectId={project} />, { wrapper: createWrapper() });
+      const input = screen.getByTestId("brief-input");
+      fireEvent.change(input, { target: { value: brief } });
+      fireEvent.click(screen.getByTestId("brief-send-button"));
+
+      const answer = await screen.findByText(reason);
+      expect(answer).toHaveTextContent("ปรับแบบด้วยการ์ด");
+      expect(answer).toHaveTextContent("ผังทดลอง");
+      expect(screen.queryByText(/ตอบกลับไม่สำเร็จ/)).toBeNull();
+      expect(screen.queryByText(/Source room|site\.layout/)).toBeNull();
+      await waitFor(() => expect(input).toHaveValue(brief));
+      expect(send).toHaveBeenCalledOnce();
+
+      // The cards open with the same text. A second refusal leaves them open.
+      const cards = screen.getByRole("button", { name: "ปรับแบบด้วยการ์ด" });
+      await waitFor(() => expect(cards).toBeEnabled());
+      fireEvent.click(cards);
+      const dialog = within(await screen.findByRole("dialog"));
+      const text = dialog.getByPlaceholderText(/เลือกเฉพาะการ์ด/);
+      expect(text).toHaveValue(brief);
+      const edited = `${brief} งบ 5 ล้านบาท`;
+      fireEvent.change(text, { target: { value: edited } });
+      const press = async (name: string) => {
+        const button = dialog.getByRole("button", { name });
+        await waitFor(() => expect(button).toBeEnabled());
+        fireEvent.click(button);
+      };
+      await press("ทวนผลกระทบ");
+      await press("ยืนยันส่งร่าง");
+      expect(await dialog.findByRole("alert")).toHaveTextContent(reason);
+      expect(dialog.getByRole("alert")).toHaveTextContent("กลับไปแก้");
+      expect(text).toHaveValue(edited);
+      expect(input).toHaveValue(edited);
+      expect(send).toHaveBeenCalledTimes(2);
+
+      // Only the person's own choice of plan is sent, with nothing resized.
+      await press("กลับไปแก้");
+      await press("ทวนผลกระทบ");
+      fireEvent.click(dialog.getByRole("radio", { name: /จอดขวา/ }));
+      await press("ยืนยันส่งร่าง");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(send.mock.calls[2]?.[1]).toMatchObject({
+        configuration: { fields: {}, resolved: [] },
+        input: { type: "text", content: edited },
+        pilot_layout: { ...pilot, mirror_x: true },
+      });
+      expect(input).toHaveValue("");
+    } finally {
+      cleanup();
+      sessionStorage.removeItem(key);
+      useAuthStore.setState(saved);
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+    }
+  });
+
   it("keeps unsent choices, text and the page when the spec was superseded", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const send = vi

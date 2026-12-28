@@ -77,7 +77,7 @@ export const DocumentCard: FC<DocumentCardProps> = ({
             title={disabledReason}
           >
             {isGenerating ? <Loader2 aria-hidden="true" size={13} /> : null}
-            {disabledReason ? "Run model first" : "Generate"}
+            {disabledReason ? "ยังไม่พร้อม" : "Generate"}
           </button>
         )}
       </div>

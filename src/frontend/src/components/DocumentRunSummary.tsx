@@ -4,18 +4,17 @@ import { fetchRevisionPage } from "../services/runHistory";
 import { revisionText } from "./revisionLabels";
 
 import type { ProjectScheduleResponse } from "../services/scaffoldApi";
-import type { DocumentViewModel } from "./documentsCatalog";
 
 interface DocumentRunSummaryProps {
   designRunId: string | null;
-  documents: DocumentViewModel[];
+  statusText: string;
   schedule: ProjectScheduleResponse | null;
   readOnly: boolean;
 }
 
 export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
   designRunId,
-  documents,
+  statusText,
   schedule,
   readOnly,
 }) => {
@@ -31,10 +30,6 @@ export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
     },
     retry: false,
   });
-  const liveCount = documents.filter(
-    (document) => document.status === "live",
-  ).length;
-
   return (
     <header className="documents-summary">
       <div
@@ -45,10 +40,9 @@ export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
           Document Center {version.data != null ? `· V${version.data}` : null}
         </p>
         <h2>{schedule?.project_name ?? "โครงการปัจจุบัน"}</h2>
-        <p>
-          {designRunId
-            ? `รุ่นแบบ ${designRunId.slice(0, 8).toUpperCase()} · พร้อมดาวน์โหลดแล้ว ${liveCount}/${documents.length} รายการ`
-            : "ยังไม่มีผลคำนวณแบบจำลอง กรุณากลับไปหน้า Brief Mode เพื่อยืนยันข้อมูลและกด Run design model ก่อนสร้างเอกสาร"}
+        <p aria-live="polite">
+          {designRunId && `รุ่นแบบ ${designRunId.slice(0, 8).toUpperCase()} · `}
+          {statusText}
         </p>
       </div>
       <div className="revision-state">

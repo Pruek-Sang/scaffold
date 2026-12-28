@@ -12,6 +12,8 @@ from pathlib import Path
 import pymupdf
 import pytest
 from pypdf import PdfReader
+from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
 
 from app.services.generators.base import (
     DXFCompositionInput,
@@ -19,7 +21,15 @@ from app.services.generators.base import (
     DXFFloorInput,
     GeneratorInput,
 )
-from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+from app.services.generators.lighting_rcp_generator import (
+    LightingRCPGenerator,
+    _draw_control_path,
+    _draw_switch_symbol,
+    _label_leader,
+    _leader_crossings,
+    _leader_is_clear,
+    _room_captions,
+)
 from tests.helpers.report_rcp_pdf import RCP_LIGHT_FILL, RCP_SYMBOL_INK
 
 
@@ -366,6 +376,76 @@ def test_rcp_light_switch_is_not_counted_or_drawn_as_a_second_light() -> None:
         assert sum(path["fill"] == pytest.approx(RCP_SYMBOL_INK, abs=.001) for path in shapes) == 1
     assert result.metadata["fixture_count"] == 1
     assert result.metadata["switch_count"] == 1
+
+
+def test_rcp_switch_tip_does_not_hide_a_nearby_door_crossing() -> None:
+    door = [((22 * mm, 10 * mm), (22 * mm, 14 * mm))]
+    label = LightingRCPGenerator()._find_plan_label(
+        lines=["S3"], anchor=(20 * mm, 12 * mm), allowed=(0, 0, 40 * mm, 24 * mm),
+        height_mm=2.65, occupied=[], segments=[], label_obstacles=door, leader_barriers=door,
+        switch=True, clear_only=True,
+    )
+    assert label is not None and label.leader
+    assert _leader_is_clear(label.leader, door)
+
+
+def test_rcp_s7_uses_the_other_elbow_unless_a_door_blocks_it() -> None:
+    tip = (20 * mm, 12 * mm)
+    label = (24 * mm, 21 * mm, 28 * mm, 25 * mm)
+    control = [(tip, (27 * mm, 16 * mm))]
+    route = _label_leader(tip, label, [], control, clear=3.2 * mm)
+    assert route and _leader_crossings(route, control, 3.2 * mm) == 0
+    door = [((18 * mm, 18 * mm), (22.4 * mm, 18 * mm))]
+    constrained = _label_leader(tip, label, [], control, door, 3.2 * mm)
+    assert constrained and _leader_is_clear(constrained, door)
+    assert _leader_crossings(constrained, control, 3.2 * mm) == 1
+
+
+def test_rcp_l4_tries_a_different_tag_position_if_the_leader_crosses_a_control() -> None:
+    control = [((24 * mm, 10 * mm), (24 * mm, 14 * mm))]
+    label = LightingRCPGenerator()._find_plan_label(
+        lines=["L4"], anchor=(20 * mm, 12 * mm), allowed=(0, 0, 40 * mm, 24 * mm),
+        height_mm=2.65, occupied=[], segments=control, clear_only=True,
+    )
+    assert label and label.leader and label.crossings == 0
+    assert _leader_crossings(label.leader, control) == 0
+
+
+def test_rcp_hall_uses_a_readable_short_name_before_smaller_print() -> None:
+    # The strip fits a full-height short name or a reduced single-line long name.
+    plan = LightingRCPGenerator()._plan_room_caption(
+        _room_captions("Hallway Floor 1", None, "R1", 3.55, 2.65),
+        anchor=(16 * mm, 5 * mm), allowed=(0, 0, 32 * mm, 10 * mm),
+        occupied=[], segments=[], door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65,
+    )
+    assert plan is not None
+    caption, label, _ = plan
+    assert label.lines == ("Hall 1",) and caption.height_mm == 3.55
+
+
+def test_rcp_lamp_remains_clear_of_foreign_control_and_adjacent_switch_ink() -> None:
+    # The path crosses a third lamp and the base of a neighbouring switch
+    # extends 0.5 mm into the same circle. Inspect the printed ink, not the path bounds.
+    data = BytesIO()
+    size = (40 * mm, 30 * mm)
+    paper = Canvas(data, pagesize=size)
+    lamp = (20 * mm, 15 * mm)
+    paper.setLineWidth(0.45)
+    paper.circle(*lamp, 3 * mm)
+    _draw_control_path(paper, [(5 * mm, 15 * mm), (35 * mm, 15 * mm)], [lamp], size)
+    _draw_switch_symbol(paper, (20 * mm, 20.5 * mm), [lamp], size)
+    paper.showPage()
+    paper.save()
+    with pymupdf.open(stream=data.getvalue(), filetype="pdf") as document:
+        image = document[0].get_pixmap(dpi=508, colorspace=pymupdf.csGRAY)
+
+        def ink(x_mm: float, y_mm: float) -> int:
+            return image.pixel(round(20 * x_mm), round(20 * (30 - y_mm)))[0]
+
+        assert min(ink(x / 10, 15) for x in range(180, 221)) > 245
+        assert min(ink(x / 10, 15) for x in range(70, 131)) < 140
+        assert ink(20, 17.7) > 245
+        assert ink(20, 18) < 100 and ink(20, 19) < 100
 
 
 def _two_floor_input(*, upper_width_m: float = 6) -> GeneratorInput:
