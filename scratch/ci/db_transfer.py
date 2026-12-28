@@ -15,12 +15,41 @@ def category(method: str, path: str) -> str:
         return "generate_all"
     if path.endswith("/download"):
         return "download"
+    if path.endswith("/exports/available"):
+        return "export_catalog"
+    if path.endswith("/exports"):
+        return "export_list"
     if "/exports" in path:
         return "export_status"
+    if path.endswith("/bim/scene.json"):
+        return "scene_3d"
+    if path.endswith("/layout-promotion"):
+        return "layout-promotion"
+    if method == "GET" and re.search(r"/design-runs/[^/]+$", path):
+        return "run_detail"
     for key in ("canvas-data", "calc-results", "boq", "layout-preview", "layout-commit", "design-runs"):
         if key in path:
             return key
     return "other"
+
+
+class RequestWindows:
+    """Assign each byte once, even when two clients commit the same swap."""
+
+    def __init__(self, start: int):
+        self.previous = start
+        self.active = Counter()
+        self.sizes = Counter()
+
+    def sample(self, current: int):
+        if not self.active:
+            key = "outside_http"
+        elif len(self.active) == 1:
+            key = next(iter(self.active))
+        else:
+            key = "concurrent_routes"
+        self.sizes[key] += current - self.previous
+        self.previous = current
 
 
 class TransferMeter:
@@ -46,16 +75,21 @@ class TransferMeter:
         if case not in ("hip-left", "hip-right", "muji-left", "muji-right"):
             raise ValueError("Unknown pilot")
         original = httpx.ASGITransport.handle_async_request
-        sizes, calls = Counter(), Counter()
+        calls = Counter()
         start = self.read()
+        windows = RequestWindows(start)
 
         async def measured(transport, request):
             key = category(request.method, request.url.path)
-            before = self.read()
+            windows.sample(self.read())
+            windows.active[key] += 1
             try:
                 return await original(transport, request)
             finally:
-                sizes[key] += self.read() - before
+                windows.sample(self.read())
+                windows.active[key] -= 1
+                if windows.active[key] == 0:
+                    del windows.active[key]
                 calls[key] += 1
 
         self.active = patch.object(httpx.ASGITransport, "handle_async_request", measured)
@@ -63,7 +97,9 @@ class TransferMeter:
 
         def finish():
             self.active.stop()
-            self.rows[case] = {"bytes": self.read() - start, "by_route": dict(sizes), "calls": dict(calls)}
+            end = self.read()
+            windows.sample(end)
+            self.rows[case] = {"bytes": end - start, "by_route": dict(windows.sizes), "calls": dict(calls)}
             self.report.write_text(json.dumps(self.rows, sort_keys=True, indent=2) + "\n")
 
         item.addfinalizer(finish)
@@ -84,7 +120,8 @@ if __name__ == "__main__":
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as out:
         print(f"### PostgreSQL response traffic for {case}", file=out)
         print(f"{metrics['bytes']:,} bytes for three revisions and {files} downloads.", file=out)
-        print("Disposable runner interface including overhead and direct test reads. No billing data.", file=out)
+        print("Disposable runner traffic including protocol overhead. Concurrent routes and reads outside HTTP "
+              "are reported separately. This counter does not measure Neon billing.", file=out)
         print("\n| Operation | Calls | Response bytes |\n|---|---:|---:|", file=out)
         for key, size in sorted(metrics["by_route"].items(), key=lambda row: -row[1]):
-            print(f"| {key} | {calls[key]} | {size:,} |", file=out)
+            print(f"| {key} | {calls.get(key, '—')} | {size:,} |", file=out)
