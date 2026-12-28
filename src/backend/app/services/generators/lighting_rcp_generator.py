@@ -672,7 +672,7 @@ def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
                  if not (box[0] <= x <= box[2] and box[1] <= y <= box[3])]
     # Retain orthogonal leaders where possible. A direct leader can clear
     # both blocked elbows in a narrow hall without crossing another label.
-    best: tuple[float, list[PaperSegment]] | None = None
+    best: tuple[tuple[float, int], list[PaperSegment]] | None = None
     for vertices in (
         (anchor, (landing[0], y), landing),
         (anchor, (x, landing[1]), landing),
@@ -686,12 +686,15 @@ def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
         if not any(_segment_crosses_bounds(segment, (box[0] - mm, box[1] - mm,
                                                      box[2] + mm, box[3] + mm))
                    for segment in route for box in obstacles):
-            if _leader_is_clear(route, barriers, clear):
+            # A door or wall always takes priority over a dashed control curve.
+            # Ignore the shared start of a control and its own device leader.
+            barrier_cost = (0.0 if _leader_is_clear(route, barriers, clear)
+                            else _leader_crossings(route, barriers, clear) or 0.5)
+            rank = barrier_cost, _leader_crossings(route, existing_segments or (), clear)
+            if rank == (0, 0):
                 return route
-            # A leader that only comes too near to a line is better than one that crosses it.
-            conflicts = _leader_crossings(route, barriers, clear) or 0.5
-            if best is None or conflicts < best[0]:
-                best = conflicts, route
+            if best is None or rank < best[0]:
+                best = rank, route
     return best[1] if best else None
 
 
@@ -1185,6 +1188,8 @@ class LightingRCPGenerator(BaseGenerator):
             candidate_passes.insert(0, (True, bool(wall_segments)))
         for avoid_rooms, avoid_walls in candidate_passes:
             best: _PlacedLabel | None = None
+            best_rank: tuple[int, int] | None = None
+            clear_choices = 0
             for x, y in candidates:
                 bounds = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
                 if not (allowed[0] + mm <= bounds[0] + 1e-6 and allowed[1] + mm <= bounds[1] + 1e-6
@@ -1214,11 +1219,18 @@ class LightingRCPGenerator(BaseGenerator):
                 if leader is None or clear_only and not _leader_is_clear(leader, barriers, clear):
                     continue
                 crossings = _leader_crossings(leader, barriers, clear)
-                if best is None or crossings < best.crossings:
+                # Keep wall/door counts separate in the sheet report. A control
+                # crossing only breaks ties between otherwise valid tag positions.
+                rank = crossings, _leader_crossings(leader, segments, clear) if symbol and not room_label else 0
+                if best_rank is None or rank < best_rank:
+                    best_rank = rank
                     best = _PlacedLabel(tuple(wrapped), font, size, ascent, step, bounds, anchor,
                                         tuple(leader), crossings)
                 if not crossings:
-                    break
+                    # Try at most one ring of viable alternatives on a crowded sheet.
+                    clear_choices += 1
+                    if not rank[1] or clear_choices >= 8:
+                        break
             if best is not None:
                 return best
         return None

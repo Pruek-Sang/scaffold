@@ -25,6 +25,8 @@ from app.services.generators.lighting_rcp_generator import (
     LightingRCPGenerator,
     _draw_control_path,
     _draw_switch_symbol,
+    _label_leader,
+    _leader_crossings,
     _leader_is_clear,
     _room_captions,
 )
@@ -385,6 +387,28 @@ def test_rcp_switch_tip_does_not_hide_a_nearby_door_crossing() -> None:
     )
     assert label is not None and label.leader
     assert _leader_is_clear(label.leader, door)
+
+
+def test_rcp_s7_uses_the_other_elbow_unless_a_door_blocks_it() -> None:
+    tip = (20 * mm, 12 * mm)
+    label = (24 * mm, 21 * mm, 28 * mm, 25 * mm)
+    control = [(tip, (27 * mm, 16 * mm))]
+    route = _label_leader(tip, label, [], control, clear=3.2 * mm)
+    assert route and _leader_crossings(route, control, 3.2 * mm) == 0
+    door = [((18 * mm, 18 * mm), (22.4 * mm, 18 * mm))]
+    constrained = _label_leader(tip, label, [], control, door, 3.2 * mm)
+    assert constrained and _leader_is_clear(constrained, door)
+    assert _leader_crossings(constrained, control, 3.2 * mm) == 1
+
+
+def test_rcp_l4_tries_a_different_tag_position_if_the_leader_crosses_a_control() -> None:
+    control = [((24 * mm, 10 * mm), (24 * mm, 14 * mm))]
+    label = LightingRCPGenerator()._find_plan_label(
+        lines=["L4"], anchor=(20 * mm, 12 * mm), allowed=(0, 0, 40 * mm, 24 * mm),
+        height_mm=2.65, occupied=[], segments=control, clear_only=True,
+    )
+    assert label and label.leader and label.crossings == 0
+    assert _leader_crossings(label.leader, control) == 0
 
 
 def test_rcp_hall_uses_a_readable_short_name_before_smaller_print() -> None:

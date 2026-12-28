@@ -77,6 +77,28 @@ def _font(bold: bool = False) -> str:
     return get_pdf_font_name(bold=bold)
 
 
+def _fit_outlet_radius_mm(
+    center: tuple[float, float], radius_mm: float, fixed_ink: Sequence[BaseGeometry],
+) -> float:
+    """Fit the paper symbol outside a door swing or cabinet without moving its Run point."""
+    point = Point(center)
+    space = min((point.distance(mark) for mark in fixed_ink), default=math.inf)
+    # Allow for the circle's half stroke and 0.15 mm of white paper. At Ø3 mm
+    # the two 0.55 pt slot strokes still have over 1 mm of clear space between them.
+    available = (space - .55 / 2) / mm - .15
+    return available if 1.5 <= available < radius_mm else radius_mm
+
+
+def _short_tag_leader(x: float, y: float, radius: float, bounds: Bounds) -> LineString | None:
+    """Use the same circle-to-label segment for placement and drawing, in points."""
+    x0, y0, x1, y1 = bounds
+    ex, ey = max(x0, min(x, x1)), max(y0, min(y, y1))
+    span = math.hypot(ex - x, ey - y)
+    if span <= radius + .5 * mm:
+        return None
+    return LineString([(x + (ex - x) * radius / span, y + (ey - y) * radius / span), (ex, ey)])
+
+
 def _place_short_tag(
     canvas: pdf_canvas.Canvas,
     x: float,
@@ -88,6 +110,9 @@ def _place_short_tag(
     right: float,
     bottom: float,
     top: float,
+    *,
+    radius: float | None = None,
+    other_ink: Sequence[BaseGeometry] = (),
 ) -> tuple[float, float]:
     half_w = canvas.stringWidth(tag, _font(bold=True), font_size) / 2.0 + 1.0
     h_above = font_size * 0.95
@@ -96,6 +121,7 @@ def _place_short_tag(
     # the baseline. Horizontal positions keep tags clear of vertical walls.
     offsets = product((0, 6, -6, 9, -9, 13, -13, 17, -17, 22, -22),
                       (0, -6, 6, -9, 9, -13, 13, -17, 17, -22, 22))
+    fallback = None
     for dx, dy in sorted(offsets, key=lambda p: math.hypot(*p)):
         if dx == dy == 0:
             continue
@@ -108,8 +134,21 @@ def _place_short_tag(
             and bounds[3] <= top
             and not any(ink_conflicts(bounds, box, 0.5) for box in occupied)
         ):
+            if radius is not None:
+                # Keep the nearest readable label if every route is obstructed.
+                if fallback is None:
+                    fallback = (tx, ty, bounds)
+                leader = _short_tag_leader(x, y, radius, bounds)
+                label = box(*bounds)
+                if any(label.distance(mark) < .5 or (leader is not None and leader.distance(mark) < .5)
+                       for mark in other_ink):
+                    continue
             occupied.append(bounds)
             return tx, ty
+    if fallback is not None:
+        tx, ty, bounds = fallback
+        occupied.append(bounds)
+        return tx, ty
     raise ValueError(f"E4 has no readable position for {tag} at the issued scale")
 
 
@@ -716,12 +755,15 @@ class ReceptaclePlanGenerator(BaseGenerator):
         unnamed_rooms: list[tuple[str, str, Polygon]] = []
 
         zones: list[Polygon] = []
+        fixed_ink: list[BaseGeometry] = []
         panel_pdf = None
         if screen and warning and panel_in_plan:
             c.saveState()
             for key, colour in (("working_xy_m", (1., .89, .69)), ("cabinet_xy_m", (.69, .24, .08))):
                 outline = Polygon([_to_pdf(*p) for p in screen[key]])
                 zones.append(outline)
+                if key == "cabinet_xy_m":
+                    fixed_ink.append(outline.buffer(.55 / 2))
                 occupied.append(outline.bounds)
                 path = c.beginPath()
                 points = list(outline.exterior.coords)
@@ -766,6 +808,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.3, 0.1, 0.05)
             c.setLineWidth(0.6)
             c.rect(ppx - 5.5 * mm, ppy - 3.5 * mm, 11.0 * mm, 7.0 * mm, fill=1, stroke=1)
+            fixed_ink.append(box(ppx - 5.5 * mm, ppy - 3.5 * mm, ppx + 5.5 * mm, ppy + 3.5 * mm).buffer(.6 / 2))
             c.setFont(_font(bold=True), typo.min_label)
             c.setFillColorRGB(1.0, 1.0, 1.0)
             c.drawCentredString(ppx, ppy - 1.5 * mm, panel_label)
@@ -795,7 +838,12 @@ class ReceptaclePlanGenerator(BaseGenerator):
                     c.setStrokeColorRGB(.75, .19, .10)
                 else:
                     c.setStrokeGray(.65)
-                c.setLineWidth(1.15 if hit else .4)
+                stroke = 1.15 if hit else .4
+                c.setLineWidth(stroke)
+                # The swing sector also includes the open floor and the threshold.
+                # Only the leaf and the arc are stroked on this sheet.
+                fixed_ink.append(LineString([swing.hinge, swing.leaf_end]).buffer(stroke / 2))
+                fixed_ink.append(LineString(sector.exterior.coords[1:-1]).buffer(stroke / 2))
                 hx, hy = swing.hinge
                 r = swing.radius
                 c.line(hx, hy, *swing.leaf_end)
@@ -812,9 +860,13 @@ class ReceptaclePlanGenerator(BaseGenerator):
                           default=math.inf) / mm - .45) / 2)
             for i, point in enumerate(centers)
         ]
+        outlet_radii = [_fit_outlet_radius_mm(center, radius, fixed_ink)
+                        for center, radius in zip(centers, outlet_radii, strict=True)]
+        symbols = []
         for (opx, opy), radius in zip(centers, outlet_radii, strict=True):
             if radius <= 0:
                 raise ValueError("E4 outlet symbols share a source point at the issued scale")
+            symbols.append(Point(opx, opy).buffer(radius * mm))
             clearance = (radius + .7) * mm
             occupied.append((opx - clearance, opy - clearance, opx + clearance, opy + clearance))
 
@@ -934,6 +986,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.drawCentredString(cpx, cpy - 3.6 * mm, outlet_note)
 
         # Draw source-backed outlets at EXACT coordinates with crisp bold R1/R2... plan tags
+        tag_ink: list[BaseGeometry] = []
         for index, device in enumerate(sorted_sources, start=1):
             opx, opy = _to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)
             tag = f"R{index}"
@@ -950,20 +1003,19 @@ class ReceptaclePlanGenerator(BaseGenerator):
             facing = device_inward_normal(device.properties)
             self._draw_outlet_symbol(c, opx, opy, index, "", facing=facing,
                                      radius_mm=outlet_radii[index - 1])
+            radius = outlet_radii[index - 1] * mm
             tx, ty = _place_short_tag(
                 c, opx, opy, tag, typo.min_label, occupied,
                 draw_left, draw_right, draw_bottom, draw_top,
+                radius=radius, other_ink=[*tag_ink, *symbols[:index - 1], *symbols[index:]],
             )
-            # Clip to the circle and tag edges so the leader never cuts the
-            # socket slots or the tag itself, including horizontal leaders.
-            x0, y0, x1, y1 = occupied[-1]
-            ex, ey = max(x0, min(opx, x1)), max(y0, min(opy, y1))
-            span = math.hypot(ex - opx, ey - opy)
-            radius = outlet_radii[index - 1] * mm
-            if span > radius + .5 * mm:
+            tag_ink.append(box(*occupied[-1]))
+            leader = _short_tag_leader(opx, opy, radius, occupied[-1])
+            if leader is not None:
+                tag_ink.append(leader)
                 c.setStrokeColorRGB(0.35, 0.35, 0.35)
                 c.setLineWidth(0.35)
-                c.line(opx + (ex - opx) * radius / span, opy + (ey - opy) * radius / span, ex, ey)
+                c.line(*leader.coords[0], *leader.coords[1])
             c.setFont(_font(bold=True), typo.min_label)
             c.setFillColor(INK_PRIMARY)
             c.drawCentredString(tx, ty, tag)
