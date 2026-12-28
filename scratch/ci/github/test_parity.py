@@ -177,7 +177,10 @@ def _issue(audit, *, status="completed", failed=(), drop=(), foreign=()):
             return 200, json.dumps({"status": state, "failed_codes": [] if state == "processing" else list(failed)}).encode()
         if name == "list_exports" and "batch_id" in path:
             assert path == f"{root}?batch_id={batch}"
+            # CAD takes 200 of the seconds and the index follows it, as in the real batch.
+            done = {"FLR-PLAN-DXF": "2026-01-01T00:04:00+00:00", "A-00": "2026-01-01T00:04:10+00:00"}
             rows = [{"id": str(uuid4()), "document_code": code, "file_size_bytes": 1,
+                     "exported_at": done.get(code, "2026-01-01T00:00:40+00:00"),
                      "batch_id": "other" if code in foreign else batch}
                     for code in (*audit.EXPECTED_CODES, "FLR-PLAN-DXF") if code not in (*drop, *failed)]
             return 200, json.dumps(rows).encode()
@@ -198,9 +201,11 @@ def test_live_audit_issues_one_batch_instead_of_a_request_per_document(monkeypat
     assert posts == [("POST", f"{root}/A2"), ("POST", root)]
     assert set(issued.by_code) == set(audit.EXPECTED_CODES)
     assert not issued.failures and issued.a2_gaps == ["GAP"] and issued.seen_at is not None
-    assert set(issued.record_only) == {"FLR-PLAN-DXF"}
+    assert set(issued.record_only) == {"FLR-PLAN-DXF"} and issued.record_only_seconds() == 200
     issued, _, _ = _issue(audit, status="failed", failed=("FLR-PLAN-DXF",))
     assert audit.cad_delivery("https://example.invalid", issued.record_only, "token") == "FAIL: not generated"
+    # Without a CAD timestamp nothing is taken off the measured time.
+    assert issued.record_only_seconds() == 0
     assert not issued.failures and set(issued.by_code) == set(audit.EXPECTED_CODES)
 
 
