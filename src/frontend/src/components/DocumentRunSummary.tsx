@@ -1,7 +1,7 @@
 import type { FC } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchRevisionPage } from "../services/runHistory";
-import { revisionText } from "./revisionLabels";
+import { readableReference, revisionText } from "./revisionLabels";
 
 import type { ProjectScheduleResponse } from "../services/scaffoldApi";
 
@@ -39,7 +39,9 @@ export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
         <p className="eyebrow">
           Document Center {version.data != null ? `· V${version.data}` : null}
         </p>
-        <h2>{schedule?.project_name ?? "โครงการปัจจุบัน"}</h2>
+        <h2 title={schedule?.project_name ?? undefined}>
+          {readableReference(schedule?.project_name ?? "โครงการปัจจุบัน")}
+        </h2>
         <p aria-live="polite">
           {designRunId && `รุ่นแบบ ${designRunId.slice(0, 8).toUpperCase()} · `}
           {statusText}

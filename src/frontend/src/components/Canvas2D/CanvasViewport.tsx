@@ -636,6 +636,14 @@ export default function CanvasViewport({
         scaleY={floor ? stageScale : 1}
         x={floor ? stagePosition.x : 0}
         y={floor ? stagePosition.y : 0}
+        draggable={Boolean(floor)}
+        dragDistance={5}
+        onDragEnd={(event) => {
+          const stage = stageRef.current;
+          if (stage && event.target === stage) {
+            setStagePosition({ x: stage.x(), y: stage.y() });
+          }
+        }}
         onWheel={floor ? handleWheel : undefined}
         style={{ background: "#F4F6F7", borderRadius: "8px" }}
       >

@@ -4048,6 +4048,17 @@ def _local_power_bank_limits(layout: Any, sheet: CadSheetContract, viewport: Any
                  if entity.dxftype() == "DIMENSION" else
                  list(_opening_parts(entity)) if source_layer.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-FIXT"))
                  or "DEVICE" in _xdata_values(entity) else [])
+        # Visible grid tags are plotted text even when the grid strokes are
+        # excluded from the power plan silhouette. Measure them in WCS.
+        if entity.dxftype() == "INSERT" and {"GRID", "OPENING", "ARCH_DETAIL"}.intersection(_xdata_values(entity)):
+            for attr in entity.attribs:
+                if attr.is_invisible or attr.dxf.get("invisible", 0):
+                    continue
+                attr_layer = layout.doc.layers.get(attr.dxf.layer)
+                if (attr_layer.is_off() or attr_layer.is_frozen() or not attr_layer.dxf.get("plot", 1)
+                        or str(attr.dxf.layer).casefold() in frozen):
+                    continue
+                parts.append(attr)
         for part in parts:
             b = _entity_bounds((part,))
             points = [_paper_space_point(viewport, (x, y)) for x in (b[0], b[2]) for y in (b[1], b[3])]

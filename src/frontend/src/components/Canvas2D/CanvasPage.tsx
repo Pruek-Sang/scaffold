@@ -17,7 +17,7 @@ import {
 import { fetchCanvasData } from "../../services/scaffoldApi";
 import type { ReturnState } from "../AuthPage/AuthPage";
 import { LAYER_GROUPS } from "./planLayers";
-import { revisionText } from "../revisionLabels";
+import { readableReference, revisionText } from "../revisionLabels";
 import CanvasViewport from "./CanvasViewport";
 import FixtureList from "./FixtureList";
 import FloorTabBar from "./FloorTabBar";
@@ -336,7 +336,9 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
 
         <div className="canvas-tool-section">
           <h2>Project</h2>
-          <p>{canvasData.project_name}</p>
+          <p title={canvasData.project_name}>
+            {readableReference(canvasData.project_name)}
+          </p>
           <small>Spec v{canvasData.spec_version}</small>
         </div>
       </section>

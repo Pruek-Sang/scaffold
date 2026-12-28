@@ -483,6 +483,7 @@ def _draw_switch_symbol(
 
 def _draw_control_path(
     c: pdf_canvas.Canvas, points: Sequence[PaperPoint], other_lamps: Sequence[PaperPoint], page_size: PaperPoint,
+    leaders: Sequence[PaperSegment] = (),
 ) -> None:
     """Preserve the stored curve and its endpoint. Leave a gap at unrelated lamps on paper."""
     path = c.beginPath()
@@ -494,6 +495,30 @@ def _draw_control_path(
         if any(_point_segment_distance(lamp, segment) < SYMBOL_CLEAR_MM * mm
                for segment in zip(points, points[1:])):
             _keep_lamp_clear(c, lamp, page_size)
+    # A tight hall can force the control curve across a solid tag leader.
+    # Lift only the dashed ink there, keeping both device connections and
+    # the dash phase of the source curve intact.
+    for start, end in leaders:
+        length = math.dist(start, end)
+        if not length or not any(_segments_meet((start, end), segment)
+                                 for segment in zip(points, points[1:])):
+            continue
+        dx, dy = (end[0] - start[0]) / length, (end[1] - start[1]) / length
+        gap = 0.55 * mm
+        # Preserve the common origin of a leader and its own control.
+        inset = SYMBOL_CLEAR_MM * mm if start in (points[0], points[-1]) else 0.0
+        if length <= inset:
+            continue
+        x, y = start[0] + inset * dx, start[1] + inset * dy
+        nx, ny = -dy * gap, dx * gap
+        mask = c.beginPath()
+        mask.rect(0, 0, *page_size)
+        mask.moveTo(x + nx, y + ny)
+        mask.lineTo(end[0] + nx, end[1] + ny)
+        mask.lineTo(end[0] - nx, end[1] - ny)
+        mask.lineTo(x - nx, y - ny)
+        mask.close()
+        c.clipPath(mask, fill=0, stroke=0, fillMode=0)
     c.setStrokeColorRGB(0.28, 0.28, 0.28)
     c.setLineWidth(0.55)
     c.setDash(2.4, 1.6)
@@ -2016,11 +2041,14 @@ class LightingRCPGenerator(BaseGenerator):
                 control_paths[str(switch.id), str(light.id)] = points
                 control_segments.extend(zip(points, points[1:]))
 
+        tag_leaders: list[PaperSegment] = []
+
         def draw_control(switch_id: str, light_id: str) -> None:
             points = control_paths.get((switch_id, light_id))
             if not points:
                 return
-            _draw_control_path(c, points, [p for key, p in lamp_points.items() if key != light_id], page_size)
+            _draw_control_path(c, points, [p for key, p in lamp_points.items() if key != light_id],
+                               page_size, tag_leaders)
 
         sources = {str(d.id): d for d in (input_data.dxf_composition.devices if input_data.dxf_composition else devices)}
         # A lamp of two switches needs two-way switches. The stair pair can stand on two floors.
@@ -2068,6 +2096,7 @@ class LightingRCPGenerator(BaseGenerator):
                     **search)
             else:
                 self._draw_placed_label(c, label)
+            tag_leaders.extend(label.leader)
             note_crossings(label)
 
         room_keys: dict[str, str] = {}
