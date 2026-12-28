@@ -257,12 +257,13 @@ async def test_contractor_review_is_bound_to_one_completed_run(monkeypatch, chan
     if change == "unsigned":
         records["civil"].signed_by = None
     db = AsyncMock()
+    every_code = {code for codes in service.DISCIPLINE_REQUIRED_EXPORTS.values() for code in codes}
     for name, result in {
         "_get_project_and_latest_spec": (project, spec),
         "_get_latest_run_for_spec": run,
         "_get_signoffs_for_spec": records,
         "_validation_blockers": [{"result": "fail"}] if change == "validation_failed" else [],
-        "_missing_export_codes": ["SLD"] if change == "missing_export" else [],
+        "_issued_export_codes": every_code - {"SLD"} if change == "missing_export" else every_code,
     }.items():
         monkeypatch.setattr(service, name, AsyncMock(return_value=result))
     selected = uuid4() if change == "superseded" else run.id
@@ -339,7 +340,7 @@ async def test_signing_rejects_a_changed_review_before_writing_and_pins_the_save
         "_get_project_and_latest_spec": (project, spec),
         "_get_latest_run_for_spec": run,
         "_validation_blockers": [],
-        "_missing_export_codes": [],
+        "_issued_export_codes": set(service.DISCIPLINE_REQUIRED_EXPORTS["civil"]),
         "_record_signoff_events": None,
         "generate_audit_pack_export": None,
     }.items():
@@ -432,7 +433,8 @@ async def test_brief_preliminary_reference_round_trip(region, selection, expecte
     version = SimpleNamespace(id=run.spec_id, version=2, spec_json=compiled)
     for name, result in {
         "_get_project_and_latest_spec": (project, version), "_get_latest_run_for_spec": run,
-        "_get_signoffs_for_spec": {}, "_validation_blockers": [], "_missing_export_codes": [],
+        "_get_signoffs_for_spec": {}, "_validation_blockers": [],
+        "_issued_export_codes": {code for codes in service.DISCIPLINE_REQUIRED_EXPORTS.values() for code in codes},
     }.items():
         monkeypatch.setattr(service, name, AsyncMock(return_value=result))
     hidden = await service.get_engineer_review(db, run.project_id)

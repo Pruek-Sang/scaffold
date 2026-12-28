@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditEvent, LiabilityEvent
@@ -161,10 +161,11 @@ async def get_engineer_review(
     design_run = await _get_latest_run_for_spec(db, project_id, spec.id)
     signoffs = await _get_signoffs_for_spec(db, spec.id)
 
+    issued_codes = await _issued_export_codes(db, design_run.id if design_run else None)
     discipline_status: list[dict[str, Any]] = []
     for discipline in CANONICAL_DISCIPLINES:
         blockers = await _validation_blockers(db, design_run.id if design_run else None, discipline)
-        missing_codes = await _missing_export_codes(db, design_run.id if design_run else None, discipline)
+        missing_codes = _missing_export_codes(issued_codes, discipline)
         existing = signoffs.get(discipline)
         if not _signed_for_run(existing, discipline, design_run, spec.id):
             existing = None
@@ -243,6 +244,7 @@ async def sign_disciplines(
     subjects = [normalize_discipline(value) for value in disciplines]
     if not subjects or len(set(subjects)) != len(subjects):
         raise SignoffServiceError(422, "invalid_discipline", "Select each discipline once.")
+    issued_codes = await _issued_export_codes(db, design_run.id)
     for discipline in subjects:
         blockers = await _validation_blockers(db, design_run.id, discipline)
         if blockers:
@@ -253,7 +255,7 @@ async def sign_disciplines(
                 blockers=blockers,
             )
 
-        missing_codes = await _missing_export_codes(db, design_run.id, discipline)
+        missing_codes = _missing_export_codes(issued_codes, discipline)
         if missing_codes:
             raise SignoffServiceError(
                 409,
@@ -370,12 +372,13 @@ async def has_complete_project_signoff(
     if has_preliminary_basis(run):
         return False
     signoffs = await _get_signoffs_for_spec(db, spec.id)
+    issued_codes = await _issued_export_codes(db, run.id)
     for discipline in CANONICAL_DISCIPLINES:
         if not _signed_for_run(signoffs.get(discipline), discipline, run, spec.id):
             return False
         if await _validation_blockers(db, run.id, discipline):
             return False
-        if await _missing_export_codes(db, run.id, discipline):
+        if _missing_export_codes(issued_codes, discipline):
             return False
     return True
 
@@ -615,24 +618,24 @@ async def _validation_blockers(
     return blockers
 
 
-async def _missing_export_codes(
-    db: AsyncSession,
-    design_run_id: uuid.UUID | None,
-    discipline: str,
-) -> list[str]:
-    required_codes = DISCIPLINE_REQUIRED_EXPORTS[discipline]
+async def _issued_export_codes(db: AsyncSession, design_run_id: uuid.UUID | None) -> set[str]:
+    """Required codes that have a file. Postgres checks the size, so no file body is read."""
     if design_run_id is None:
-        return list(required_codes)
+        return set()
+    code = Export.export_metadata["document_code"].astext
+    required = sorted({name for codes in DISCIPLINE_REQUIRED_EXPORTS.values() for name in codes})
     result = await db.execute(
-        select(Export).where(Export.design_run_id == design_run_id)
+        select(code).distinct().where(
+            Export.design_run_id == design_run_id,
+            code.in_(required),
+            func.octet_length(Export.content) > 0,
+        )
     )
-    available_codes: set[str] = set()
-    for export in result.scalars().all():
-        metadata = export.export_metadata or {}
-        code = metadata.get("document_code")
-        if isinstance(code, str) and export.content:
-            available_codes.add(code)
-    return [code for code in required_codes if code not in available_codes]
+    return set(result.scalars().all())
+
+
+def _missing_export_codes(issued_codes: set[str], discipline: str) -> list[str]:
+    return [code for code in DISCIPLINE_REQUIRED_EXPORTS[discipline] if code not in issued_codes]
 
 
 async def _upsert_discipline_signoff(
@@ -871,17 +874,17 @@ async def _validation_summary(db: AsyncSession, design_run_id: uuid.UUID) -> dic
 
 async def _export_list(db: AsyncSession, design_run_id: uuid.UUID) -> list[dict[str, Any]]:
     result = await db.execute(
-        select(Export).where(Export.design_run_id == design_run_id).order_by(Export.exported_at.desc())
+        select(
+            Export.export_metadata["document_code"].astext.label("code"),
+            Export.format, Export.file_size_bytes, Export.exported_at,
+        ).where(Export.design_run_id == design_run_id).order_by(Export.exported_at.desc())
     )
-    rows: list[dict[str, Any]] = []
-    for export in result.scalars().all():
-        metadata = export.export_metadata or {}
-        rows.append(
-            {
-                "code": str(metadata.get("document_code", "")),
-                "format": export.format,
-                "size": export.file_size_bytes or 0,
-                "time": export.exported_at.isoformat() if export.exported_at else "",
-            }
-        )
-    return rows
+    return [
+        {
+            "code": row.code or "",
+            "format": row.format,
+            "size": row.file_size_bytes or 0,
+            "time": row.exported_at.isoformat() if row.exported_at else "",
+        }
+        for row in result.all()
+    ]

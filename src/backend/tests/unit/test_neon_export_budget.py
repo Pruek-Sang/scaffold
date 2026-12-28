@@ -1,5 +1,6 @@
 """PostgreSQL projection guards for the document routes and package gates."""
 
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -8,6 +9,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from app.security.project_access import ProjectAccessError, require_export_access
+from app.services import engineer_signoff
 from app.services.exports import ExportNotFoundError, ExportService
 from app.services.package_bundles import _load_export_index, _load_export_map
 
@@ -126,3 +128,53 @@ async def test_package_only_reads_requested_winner_skipping_old_and_unrelated_bo
     assert run_id in _statement(db, 1).params.values()
     assert await _load_export_map(db, run_id, codes={"A7"}) == {}
     assert db.execute.await_count == 3
+
+async def test_engineer_review_reads_the_issued_codes_once_without_file_bodies(monkeypatch):
+    project, spec = SimpleNamespace(id=uuid4(), name="House"), SimpleNamespace(id=uuid4(), version=1, spec_json={})
+    run = SimpleNamespace(id=uuid4(), status="completed", project_id=project.id, spec_id=spec.id)
+    for name, result in {
+        "_get_project_and_latest_spec": (project, spec), "_get_latest_run_for_spec": run,
+        "_get_signoffs_for_spec": {}, "_validation_blockers": [],
+    }.items():
+        monkeypatch.setattr(engineer_signoff, name, AsyncMock(return_value=result))
+    required = engineer_signoff.DISCIPLINE_REQUIRED_EXPORTS
+    every_code = {code for codes in required.values() for code in codes}
+    db = AsyncMock()
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.scalars.return_value.all.return_value = sorted(every_code - {"SLD", "BOQ-CONC"})
+
+    review = await engineer_signoff.get_engineer_review(db, project.id)
+    assert {row["discipline"]: (row["status"], row["missing_export_codes"]) for row in review["discipline_status"]} == {
+        "architecture": ("ready", []), "electrical": ("incomplete", ["SLD"]),
+        "sanitary": ("ready", []), "civil": ("incomplete", ["BOQ-CONC"]),
+    }
+    assert db.execute.await_count == 1
+    projection, _, filters = _sql(db).partition(" FROM ")
+    assert "bim.exports.content" not in projection and "bim.exports.metadata," not in projection
+    assert filters.count("bim.exports.content") == 1
+    assert "octet_length(bim.exports.content) >" in filters
+    params = list(_statement(db).params.values())
+    assert run.id in params and sorted(every_code) in params
+
+    # Without a run nothing is issued, and the database is not asked.
+    monkeypatch.setattr(engineer_signoff, "_get_latest_run_for_spec", AsyncMock(return_value=None))
+    review = await engineer_signoff.get_engineer_review(db, project.id)
+    assert {row["discipline"]: tuple(row["missing_export_codes"]) for row in review["discipline_status"]} == required
+    assert db.execute.await_count == 1
+
+
+async def test_audit_pack_lists_exports_without_file_bodies():
+    db = AsyncMock()
+    issued = datetime(2026, 12, 28, tzinfo=timezone.utc)
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.all.return_value = [
+        SimpleNamespace(code="A2", format="pdf", file_size_bytes=101, exported_at=issued),
+        SimpleNamespace(code=None, format="zip", file_size_bytes=None, exported_at=None),
+    ]
+    assert await engineer_signoff._export_list(db, uuid4()) == [
+        {"code": "A2", "format": "pdf", "size": 101, "time": issued.isoformat()},
+        {"code": "", "format": "zip", "size": 0, "time": ""},
+    ]
+    sql = _sql(db)
+    assert "bim.exports.content" not in sql and "bim.exports.metadata," not in sql
+    assert "ORDER BY bim.exports.exported_at DESC" in sql
