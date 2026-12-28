@@ -443,3 +443,87 @@ it.each([
     bedroom(3).name,
   ]);
 });
+
+const generated = (n: number) =>
+  `${String(n).padStart(8, "0")}-0000-5000-8000-000000000000`;
+
+const verified = (ref: string, amount: number) => ({
+  ref,
+  name: ref.replace(/[0-9a-f-]{36}/, "1"),
+  discipline: "civil",
+  unit: "m3",
+  quantity: 1,
+  rate: amount,
+  amount,
+  status: "VERIFIED",
+  vat_basis: "VAT_EXCLUDED",
+});
+
+const both = (refs: string[], amount: number) =>
+  estimate(
+    { prices: refs.map((ref) => verified(ref, amount)) },
+    {
+      items: refs.map((ref) => ({
+        ...provisional,
+        ref,
+        name: verified(ref, amount).name,
+        unit_price_thb: amount,
+        total_price_thb: amount,
+      })),
+    },
+  );
+
+const outcome = (
+  a: ReturnType<typeof both>,
+  b: ReturnType<typeof both>,
+  section: string,
+) =>
+  compareRevisions(a, b)
+    .differences.filter((row) => row.section === section)
+    .map((row) => [
+      row.before?.ref,
+      row.after?.ref,
+      row.changes,
+      row.amountChange,
+    ]);
+
+it.each(["items", "budget"])(
+  "leaves %s for review when a revision renews every ID of their kind",
+  (section) => {
+    const beam = (n: number) => `boq.grade_beam_concrete.${generated(n)}`;
+    const ceiling = (n: number) => `boq.ceiling.${generated(n)}`;
+    const v1 = [beam(1), beam(2), ceiling(3)];
+    // The same words and amounts come back under other IDs, with one more beam.
+    const v2 = [beam(4), beam(5), beam(6), ceiling(7)];
+    const review = (before: string[], after: string[]) => [
+      ...before.map((ref) => [ref, undefined, ["review"], null]),
+      ...after.map((ref) => [undefined, ref, ["review"], null]),
+    ];
+    expect(outcome(both(v1, 100), both(v2, 100), section)).toEqual(
+      review(v1, v2),
+    );
+    // Another amount is no price difference either, in both directions.
+    expect(outcome(both(v2, 120), both(v1, 100), section)).toEqual(
+      review(v2, v1),
+    );
+  },
+);
+
+it.each(["items", "budget"])(
+  "keeps proven additions and removals in %s",
+  (section) => {
+    const floor = (n: number) => `boq.floor_finish.${generated(n)}`;
+    const ceiling = `boq.ceiling.${generated(8)}`;
+    // Room 1 keeps its ID, so rooms 2 and 3 really differ. Only B has a
+    // ceiling, and a plain reference means the same in every revision.
+    const v1 = both([floor(1), floor(2), "site_valve.V1"], 100);
+    const v2 = both([floor(1), floor(3), ceiling, "site_valve.V2"], 100);
+    expect(outcome(v1, v2, section)).toEqual([
+      [floor(2), undefined, ["removed"], null],
+      ["site_valve.V1", undefined, ["removed"], null],
+      [undefined, floor(3), ["added"], null],
+      [undefined, ceiling, ["added"], null],
+      [undefined, "site_valve.V2", ["added"], null],
+    ]);
+  },
+);

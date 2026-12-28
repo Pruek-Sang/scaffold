@@ -156,6 +156,35 @@ function index(rows: RevisionLine[]) {
   return result;
 }
 
+const GENERATED_ID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+
+/** The kind of work in front of a generated ID, or null without such an ID. */
+function idFamily(ref: string) {
+  const at = ref.search(GENERATED_ID);
+  return at < 0 ? null : ref.slice(0, at);
+}
+
+/**
+ * Some IDs are derived from the spec or the run, so every revision renews them.
+ * When both sides hold a family and share none of its references, a missing
+ * reference proves neither an addition nor a removal.
+ */
+function renewedFamilies(before: RevisionLine[], after: RevisionLine[]) {
+  const left = new Set(before.map((row) => row.ref));
+  const right = new Set(after.map((row) => row.ref));
+  const shared = new Set(
+    [...left].filter((ref) => right.has(ref)).map(idFamily),
+  );
+  const held = new Set([...right].map(idFamily));
+  return new Set(
+    [...left]
+      .map(idFamily)
+      .filter(
+        (family) => family != null && held.has(family) && !shared.has(family),
+      ),
+  );
+}
+
 /** The code belongs to the price, so losing the price does not change the spec. */
 function codeChanged(a: RevisionLine, b: RevisionLine) {
   if (hasMoney(a) !== hasMoney(b) && (hasMoney(a) ? b : a).code == null)
@@ -199,13 +228,20 @@ export function compareLines(
   const unpaired = new Set(
     [...before, ...after].filter((row) => row.unpaired).map((row) => row.ref),
   );
+  const renewed = renewedFamilies(before, after);
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const left = a.get(key) ?? [],
       right = b.get(key) ?? [];
     const first = left[0],
       second = right[0];
     const ref = (first ?? second)?.ref;
-    if (!ref || left.length > 1 || right.length > 1 || unpaired.has(ref)) {
+    if (
+      !ref ||
+      left.length > 1 ||
+      right.length > 1 ||
+      unpaired.has(ref) ||
+      renewed.has(idFamily(ref))
+    ) {
       // Preserve all ambiguous lines without making up pairings or amounts.
       for (const row of left)
         differences.push({
