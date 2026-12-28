@@ -186,6 +186,7 @@ from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.lldxf.const import DXFTableEntryError
 from ezdxf.math import ConstructionArc, Vec2
+from shapely.affinity import translate
 from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 
@@ -1138,8 +1139,13 @@ def _door_swing_geometry(
 
 def architectural_door_sweeps(
     openings: list[dict[str, Any]], walls: list[dict[str, Any]], offset_x: float, offset_y: float,
+    *, hinge_finish_mm: float | None = None,
 ) -> dict[str, list[BaseGeometry]]:
-    """Reserve the operating region of each source-backed door for both rooms."""
+    """Reserve the operating region of each source-backed door for both rooms.
+
+    The drawn hinge sits on the wall centreline. With ``hinge_finish_mm`` the region covers every hinge position
+    from there to the wall face the leaf opens over, plus this allowance for the finish and the hinge itself.
+    """
     walls_by_id = {_wall_key(wall.get("id")): wall for wall in walls}
     sweeps: dict[str, list[BaseGeometry]] = {}
     for opening in openings:
@@ -1156,12 +1162,16 @@ def architectural_door_sweeps(
         _a, _b, _length, ux, uy = _wall_geometry(wall)
         x1, y1 = _point_on_wall(wall, start)
         x2, y2 = _point_on_wall(wall, end)
-        hinge, _leaf, start_angle, end_angle = _door_swing_geometry(
+        hinge, leaf, start_angle, end_angle = _door_swing_geometry(
             (x1 + offset_x, y1 + offset_y), (x2 + offset_x, y2 + offset_y), (-uy, ux), width, swing,
         )
         arc = ConstructionArc(hinge, width, start_angle, end_angle)
         # The buffer covers the maximum inward error of the arc chords.
         sweep = Polygon([hinge, *((point.x, point.y) for point in arc.flattening(0.05))]).buffer(0.1)
+        if hinge_finish_mm is not None:
+            reach = (float(wall["thickness_mm"]) / 2 + hinge_finish_mm) / width
+            at_face = translate(sweep, (leaf[0] - hinge[0]) * reach, (leaf[1] - hinge[1]) * reach)
+            sweep = sweep.union(at_face).convex_hull
         for owner in {opening.get("room_id"), opening.get("connects_to_room_id")} - {None}:
             sweeps.setdefault(_wall_key(owner), []).append(sweep)
     return sweeps
