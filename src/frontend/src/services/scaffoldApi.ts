@@ -1594,6 +1594,9 @@ type PackageScope =
 
 export function packageDownloadError(error: unknown): string {
   if (error instanceof ApiError) {
+    // The request already tried to renew the session, so pressing again cannot help.
+    if (error.status === 401)
+      return "เซสชันหมดอายุหรือยืนยันตัวตนไม่ได้ จึงยังไม่ได้ดาวน์โหลด กรุณาโหลดหน้านี้ใหม่เพื่อเข้าสู่ระบบอีกครั้ง แล้วกดดาวน์โหลด";
     if (error.status === 403) return "ไม่มีสิทธิ์ดาวน์โหลดเอกสารชุดนี้";
     switch (error.code) {
       case "server_busy":

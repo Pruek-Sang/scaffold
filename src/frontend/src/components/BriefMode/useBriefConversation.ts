@@ -751,11 +751,13 @@ export function useBriefConversation(
   const handleSubmit = useCallback(() => {
     if (!projectId || !inputValue.trim() || turnMutation.isPending) return;
     const restore = (error: unknown) => {
-      if (isLayoutRefusal(error)) setInputValue((draft) => draft || inputValue);
+      // Another tab may own the draft by now. Its text must stay as it is.
+      if (isLayoutRefusal(error) && guard.current())
+        setInputValue((draft) => draft || inputValue);
     };
     if (sendAnswer(inputValue, undefined, undefined, restore))
       setInputValue("");
-  }, [projectId, inputValue, sendAnswer, turnMutation.isPending]);
+  }, [guard, projectId, inputValue, sendAnswer, turnMutation.isPending]);
 
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -1029,7 +1031,7 @@ export function useBriefConversation(
             done();
           },
           (error) => {
-            if (!isLayoutRefusal(error)) return failed();
+            if (!isLayoutRefusal(error) || !guard.current()) return failed();
             // Text typed in the cards must survive closing them too.
             if (text.trim()) setInputValue(text);
             failed(LAYOUT_REFUSED_IN_CARDS);

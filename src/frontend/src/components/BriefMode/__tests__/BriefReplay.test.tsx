@@ -155,6 +155,59 @@ it.each([
   },
 );
 
+it.each(["chat", "cards"] as const)(
+  "leaves another tab's draft alone when a %s turn is refused late",
+  async (from) => {
+    session();
+    let refuse!: (error: Error) => void;
+    const send = vi.spyOn(api, "submitBriefTurn").mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const { result } = mount();
+    const failed = vi.fn();
+    act(() => result.current.setInputValue("old text"));
+    act(() => {
+      if (from === "chat") result.current.handleSubmit();
+      else
+        result.current.submitCards(
+          "card text",
+          { fields: {}, resolved: [] },
+          vi.fn(),
+          failed,
+        );
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const before = result.current.inputValue;
+    expect(before).toBe(from === "chat" ? "" : "old text");
+    const other = '{"conversationId":"other"}';
+    localStorage.setItem("scaffold.brief.v2.a.p", other);
+    await act(async () =>
+      refuse(
+        new api.ApiError(
+          "raw",
+          422,
+          "NEEDS_CLARIFICATION",
+          undefined,
+          undefined,
+          "site.layout",
+        ),
+      ),
+    );
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(result.current.inputValue).toBe(before);
+    expect(
+      result.current.messages.some((row) => row.content.includes("ลงแปลง")),
+    ).toBe(false);
+    // The cards only learn that sending failed, not a reason for another draft.
+    if (from === "cards") expect(failed.mock.calls).toEqual([[]]);
+    expect(result.current.designRunError).toContain("อีกแท็บ");
+    expect(localStorage.getItem("scaffold.brief.v2.a.p")).toBe(other);
+    expect(send).toHaveBeenCalledOnce();
+  },
+);
+
 it("reuses a lost run intent across reload and advances only on success", async () => {
   session();
   vi.spyOn(console, "error").mockImplementation(() => {});
