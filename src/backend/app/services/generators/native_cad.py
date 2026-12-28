@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import zipfile
 from collections.abc import Mapping
@@ -21,7 +22,7 @@ def finalize_cad_inventory(bundle: dict[str, bytes], manifest: dict[str, Any]) -
 
 
 def _native_companions(bundle: Mapping[str, bytes]) -> dict[str, bytes]:
-    if os.name != "nt":
+    if sys.platform != "win32" or os.name != "nt":
         raise RuntimeError("Native DWG export requires a Windows AutoCAD worker")
     model_path = "proofs/drawing_set_model.json"
     run = json.loads(bundle[model_path])["lineage"]["design_run_id"]
