@@ -42,6 +42,16 @@ def test_postgres_transfer_splits_project_reads(path, group):
 
 
 def test_documents_have_disjoint_jobs_and_a_single_ledger(tmp_path):
+    # A repeated module within the main job also duplicates JUnit IDs at fan-in.
+    runner = (matrix.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    extra = runner.split("\nextra=(\n", 1)[1].split("\n)", 1)[0]
+    paths = [line.strip() for line in extra.splitlines() if line.strip().startswith("tests/")]
+    assert len(paths) == len(set(paths))
+    assert {
+        "tests/unit/civil/test_rc_detailing_and_supports.py",
+        "tests/unit/test_roof_site_wind.py",
+        "tests/unit/test_structural_basis_register.py",
+    } <= set(paths)
     cfg = yaml.safe_load((matrix.ROOT / ".github/workflows/scaffold.yml").read_text(encoding="utf8"))
     job = cfg["jobs"]["backend-lint-and-fast-tests"]
     groups = job["strategy"]["matrix"]["part"]

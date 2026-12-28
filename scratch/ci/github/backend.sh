@@ -52,9 +52,7 @@ extra=(
   tests/services/test_pump_calc_site_head.py
   tests/unit/test_section_foundations.py
   tests/unit/civil/test_framing_register.py
-  tests/unit/civil/test_rc_detailing_and_supports.py
   tests/unit/test_roof_support_register.py
-  tests/unit/test_roof_site_wind.py
   tests/unit/test_roof_joints_and_ceiling_zones.py
   tests/unit/test_open_area_details.py
   tests/unit/test_stair_details.py
@@ -69,7 +67,6 @@ extra=(
   tests/unit/test_site_setting_out.py
   tests/unit/test_furniture_fit.py
   tests/unit/test_cover_sheet_content.py
-  tests/unit/test_structural_basis_register.py
   tests/unit/test_pipe_line_sheet.py
   tests/unit/test_short_audit_ref.py
   tests/unit/test_conduit_detour.py
