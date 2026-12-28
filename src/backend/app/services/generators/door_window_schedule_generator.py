@@ -116,6 +116,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             title_rows=(1,),
             landscape=True,
         )
+        # Fourteen columns scaled to an A4 sheet leave the opening marks too small to read.
+        worksheet.page_setup.paperSize = worksheet.PAPERSIZE_A3
         self._write_metadata(workbook, rows, lineage, header)
 
         content_buffer = io.BytesIO()

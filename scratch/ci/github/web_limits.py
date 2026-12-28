@@ -104,6 +104,67 @@ def foundation_findings(folder):
     return found
 
 
+def reader_findings(folder):
+    """Inspect issued pages and visible cells, keeping exact source keys available for audit."""
+    import openpyxl
+    import pymupdf
+
+    opaque = re.compile(r"(?i)(?<![a-f0-9])(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{32,})(?![a-f0-9])")
+    broken = re.compile(r"\ufffd|\u25a1|à¸|à¹|â€|\?{3,}|#{4,}")
+    issues = []
+    pages = cells = 0
+    for path in sorted(folder.glob("*.pdf")):
+        with pymupdf.open(path) as pdf:
+            for page in pdf:
+                pages += 1
+                text = page.get_text()
+                location = f"{path.stem} p{page.number + 1}"
+                if opaque.search(text.replace("\n", "")):
+                    issues.append(location + " long id")
+                if broken.search(text) or any(
+                    glyph == 0 and code >= 0 and not chr(code).isspace()
+                    for span in page.get_texttrace() for code, glyph, *_ in span["chars"]
+                ):
+                    issues.append(location + " missing or invalid glyph")
+    for path in sorted(folder.glob("*.xlsx")):
+        book = openpyxl.load_workbook(path, data_only=True)
+        try:
+            if book["metadata"].sheet_state == "visible":
+                issues.append(path.stem + " visible metadata")
+            if path.stem == "BOQ-SAN":
+                source = {r[0]: r[1] for r in book["metadata"].values if r[0]}
+                points = {}
+                for title in ("S09 จุดตรวจช่อง", "S09 ออกแบบพื้น", "S09 ปลอกผนัง"):
+                    if title not in book.sheetnames:
+                        continue
+                    for cell, route in book[title].iter_rows(min_row=4, max_col=2):
+                        if cell.value == route.value == "ER-1":  # Existing electrical riser mark.
+                            continue
+                        key = source.get(f"source:{title}!{cell.coordinate}", "")
+                        if not (key.startswith(str(route.value) + "@") and re.fullmatch(r"S09-\d{3,}", str(cell.value))
+                                and points.setdefault(cell.value, key) == key):
+                            issues.append(f"{title}!{cell.coordinate} source mismatch")
+                if not points or len(set(points.values())) != len(points):
+                    issues.append("S09 reference inventory")
+            for sheet in book:
+                if sheet.sheet_state != "visible":
+                    continue
+                hidden = {col for dim in sheet.column_dimensions.values() if dim.hidden
+                          for col in range(dim.min, dim.max + 1)}
+                for row in sheet:
+                    for cell in row:
+                        if cell.column in hidden or not isinstance(cell.value, str):
+                            continue
+                        if cell.row in sheet.row_dimensions and sheet.row_dimensions[cell.row].hidden:
+                            continue
+                        cells += 1
+                        if opaque.search(cell.value) or broken.search(cell.value) or cell.data_type == "e":
+                            issues.append(f"{path.stem} {sheet.title}!{cell.coordinate}")
+        finally:
+            book.close()
+    return {"pages": pages, "text_cells": cells, "issues": issues}
+
+
 def panel_findings(folder):
     """The main panel needs its own floor space, clear of every door that swings."""
     import zipfile
@@ -145,7 +206,8 @@ def main(family, hand, out):
                 for code, record in issued.items():
                     extension = record["file_format"]
                     (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
-                result["versions"][-1].update(foundations=foundation_findings(folder), panel=panel_findings(folder))
+                result["versions"][-1].update(foundations=foundation_findings(folder),
+                                               panel=panel_findings(folder), reading=reader_findings(folder))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
@@ -157,7 +219,8 @@ def main(family, hand, out):
     (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
     print(json.dumps(result, indent=1))
     promoted = [v["promotion"] for v in result["versions"]] == [None, "promoted", "promoted"]
-    sound = all(v.get("foundations") == [] == v.get("panel") for v in result["versions"])
+    sound = all(v.get("foundations") == [] == v.get("panel") and v["reading"]["pages"] > 0
+                and v["reading"]["text_cells"] > 0 and not v["reading"]["issues"] for v in result["versions"])
     return 0 if promoted and sound and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
 
 

@@ -18,6 +18,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.cross_artifact_trace import build_electrical_artifact_trace
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.document_labels import short_ids
 from app.services.generators.electrical_models import (
     LOAD_CLASS_THAI,
     ElectricalCircuitModel,
@@ -426,8 +427,8 @@ class SLDGenerator(BaseGenerator):
         c.drawString(x + 4 * mm, 30.5 * mm, f"{topology.panel_id}    |    {topology.service_type}    |    v{data.spec_version}")
         c.drawRightString(w - 16 * mm, 30.5 * mm, run_ref)
         c.drawCentredString(x + 112 * mm, 18 * mm, f"E-SLD-{index}")
-        for label, width, center in ((data.project_name, 124, 44.5),
-                                     (data.project_code or data.project_name, 84, 19)):
+        for label, width, center in ((short_ids(data.project_name), 124, 44.5),
+                                     (short_ids(data.project_code or data.project_name), 84, 19)):
             # Codes have no reliable word boundaries. Preserve every character.
             for size, rows in ((SLD_TEXT_SIZE_PT, 2), (8, 3), (6, 4)):
                 lines = [""]
@@ -785,7 +786,7 @@ class SLDGenerator(BaseGenerator):
         c.drawString(x + tw * 0.88 + 4 * mm, y + th - 8 * mm, "SHEET")
         proj_font = get_pdf_font_name()
         c.setFont(proj_font, 14)
-        project_code = input_data.project_code or input_data.project_name[:28]
+        project_code = short_ids(input_data.project_code or input_data.project_name)[:28]
         max_width = tw * 0.18 - 8 * mm
         project_size = min(14., max_width * 1.90 / max(1, c.stringWidth(project_code, proj_font, 1)))
         c.setFont(proj_font, project_size)
@@ -840,7 +841,7 @@ class SLDGenerator(BaseGenerator):
         c.drawCentredString(
             w / 2,
             h - 31 * mm,
-            f"{input_data.project_name} | {topology.panel_id} | Page {sheet_index}/{sheet_count}",
+            f"{short_ids(input_data.project_name)} | {topology.panel_id} | Page {sheet_index}/{sheet_count}",
         )
 
         headers = [

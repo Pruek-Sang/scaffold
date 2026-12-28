@@ -16,6 +16,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.generators.document_labels import short_ids
 from app.services.generators.base import (
     BaseGenerator,
     DXFDeviceInput,
@@ -2325,9 +2326,7 @@ class LightingRCPGenerator(BaseGenerator):
         fields = [
             ("LIGHTING RCP (E3)", _font(bold=True), _paper_font_size(_font(bold=True), 3.0)),
             (
-                input_data.project_name
-                or input_data.project_code
-                or "SCAFFOLD PROJECT",
+                short_ids(input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT"),
                 _font(),
                 _paper_font_size(_font(), BODY_TEXT_MM),
             ),

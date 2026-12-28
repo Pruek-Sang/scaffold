@@ -11,6 +11,7 @@ from typing import Any
 from app.services.calculators.roof_coverage_source import read_roof_storey_coverage
 from app.services.calculators.roof_geometry import DECLARED_ROOF_SOLVERS
 from app.services.calculators.stair_geometry import ENCLOSED_STOREYS_RULE
+from app.services.generators.document_labels import short_ids
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -377,6 +378,8 @@ class RoofPlanGenerator(BaseGenerator):
                     )
             if sheets:
                 source_data_contract["roof_review"] = sheets
+                sources = " ".join(dict.fromkeys(sheet["sha256"] for sheet in sheets))
+                c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag} {sources}")
             from app.services.generators.roof_support_sheets import draw_roof_support_sheets
 
             supports = draw_roof_support_sheets(c, page_size, audit_tag, input_data)
@@ -489,7 +492,7 @@ class RoofPlanGenerator(BaseGenerator):
         c.drawString(left, bottom + height - 7*mm,
                      f'{solved["roof_family"].upper()}   /   {len(frame["members"])} AXES   /   {frame["steel_kg"]:.1f} kg')
         c.setFont(_font(), typo.min_label)
-        c.drawString(left, bottom + height - 14*mm, f'SOURCE   {digest[:16]}   /   {x1-x0:.0f} x {y1-y0:.0f} mm')
+        c.drawString(left, bottom + height - 14*mm, f'SOURCE   {digest[:8]}   /   {x1-x0:.0f} x {y1-y0:.0f} mm')
         c.drawString(left, bottom + 12*mm, "BLUE   Purlins     NAVY   Rafters     OCHRE   Carriers")
         c.drawString(left, bottom + 5*mm, "PRELIMINARY   /   Confirm restraints, connections and load paths")
         c.restoreState()
@@ -553,7 +556,7 @@ class RoofPlanGenerator(BaseGenerator):
         c.saveState()
         c.setFont(_font(True), typo.body)
         c.setFillColorRGB(.09, .22, .34)
-        c.drawString(left, y, f'{solved["roof_family"].upper()}   /   SOURCE   {digest[:16]}')
+        c.drawString(left, y, f'{solved["roof_family"].upper()}   /   SOURCE   {digest[:8]}')
         y -= 15*mm
         for title, labels, values in (
             ("01    NORMAL REACTIONS    /    0.9D - 1.6Wu",
@@ -1636,7 +1639,7 @@ class RoofPlanGenerator(BaseGenerator):
 
         fields = [
             ("ROOF PLAN", _font(bold=True), 10),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
+            (short_ids(input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT"), _font(), 8),
             (floor_name, _font(), 7),
             (f"SHEET A-01 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),

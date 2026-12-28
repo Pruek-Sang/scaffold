@@ -17,6 +17,7 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.cover_sheet_content import DISCIPLINES, DOCUMENTS
+from app.services.generators.document_labels import project_label, short_ids
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     INK_PRIMARY,
@@ -215,7 +216,7 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Paragraph("รายงานตรวจสอบความถูกต้องโครงการ (Validation Report)", styles["title"]))
         story.append(
             Paragraph(
-                f"โครงการ: {input_data.project_name} ({input_data.project_code}) · เอกสารรหัส X2 · ตรวจสอบความครบถ้วนของเกณฑ์วิศวกรรมและเอกสารทั้งชุด",
+                f"โครงการ: {project_label(input_data.project_name, input_data.project_code)} · เอกสารรหัส X2 · ตรวจสอบความครบถ้วนของเกณฑ์วิศวกรรมและเอกสารทั้งชุด",
                 styles["subtitle"],
             )
         )
@@ -257,8 +258,8 @@ class ValidationReportGenerator(BaseGenerator):
             solar_label = "ไม่มี (No)"
 
         project_summary: list[list[Any]] = [
-            ["ชื่อโครงการ (Project Name)", input_data.project_name or "-"],
-            ["รหัสโครงการ (Project Code)", input_data.project_code or "-"],
+            ["ชื่อโครงการ (Project Name)", short_ids(input_data.project_name or "-")],
+            ["รหัสโครงการ (Project Code)", short_ids(input_data.project_code or "-")],
             ["รุ่นข้อกำหนด (Spec Version)", f"v{input_data.spec_version}"],
             ["ขนาดแผ่นแบบมาตรฐาน (Drawing Sheet)", "A3 แนวนอน (420 × 297 มม.) / รายงาน A4 แนวตั้ง"],
             ["ระบบพลังงานแสงอาทิตย์ (Solar PV)", solar_label],

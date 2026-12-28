@@ -23,6 +23,7 @@ from app.services.generators.cover_sheet_content import (
     view_bounds,
 )
 from app.services.calculators.province_basis import named_province
+from app.services.generators.document_labels import short_ids
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
@@ -223,7 +224,7 @@ class CoverIndexGenerator(BaseGenerator):
         hero_w = pw - 4.0 * mm
         identity_w = hero_w - 13.0 * mm
         given_name = house_style((arch_geo_0.get("pilot_layout") or {}).get("archetype_id")).name_th
-        project_text = f"โครงการ: {input_data.project_name}"
+        project_text = f"โครงการ: {short_ids(input_data.project_name)}"
         # A name that needs more than two lines steps down one size, so that the picture keeps its room.
         title_size = typo.sheet_title
         title_lines = project_lines(c, given_name or project_text, bold, title_size, identity_w)
@@ -231,7 +232,7 @@ class CoverIndexGenerator(BaseGenerator):
             title_size = 15.0
             title_lines = project_lines(c, given_name or project_text, bold, title_size, identity_w)
         identity = [(line, title_size, INK_PRIMARY) for line in title_lines]
-        for text in (*([project_text] if given_name else []), f"รหัสโครงการ: {input_data.project_code}"):
+        for text in (*([project_text] if given_name else []), f"รหัสโครงการ: {short_ids(input_data.project_code)}"):
             identity.extend((line, typo.section_heading, INK_SECONDARY)
                             for line in project_lines(c, text, bold, typo.section_heading, identity_w))
         raw_site = spec.get("site")

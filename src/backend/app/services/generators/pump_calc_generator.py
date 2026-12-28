@@ -21,6 +21,7 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.document_labels import project_label
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     REPORT_MARGIN,
@@ -111,7 +112,7 @@ class PumpCalcGenerator(BaseGenerator):
         story.append(Paragraph("รายการคำนวณปั๊มน้ำและถังเก็บน้ำ (Pump & Water Supply Calculation)", styles["title"]))
         story.append(
             Paragraph(
-                f"โครงการ: {input_data.project_name} ({input_data.project_code}) · แบบรุ่น v{input_data.spec_version} · เกณฑ์มาตรฐานวิศวกรรมสุขาภิบาล (วสท.)",
+                f"โครงการ: {project_label(input_data.project_name, input_data.project_code)} · แบบรุ่น v{input_data.spec_version} · เกณฑ์มาตรฐานวิศวกรรมสุขาภิบาล (วสท.)",
                 styles["subtitle"],
             )
         )

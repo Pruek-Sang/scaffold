@@ -15,6 +15,7 @@ from app.services.calculators.branch_route import RISER_ID, SCALE
 from app.services.calculators.equipment_selection import SHOWER_CORD_MM2, SHOWER_REFERENCE, SHOWER_WATTS
 from app.services.calculators.province_basis import meter_load_excess
 from app.services.electrical_route_review import KINDS, route_legs, routed_circuits
+from app.services.generators.document_labels import short_ids
 from app.services.generators.electrical_models import ElectricalTopologyModel
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
@@ -209,7 +210,7 @@ def draw_supply_page(
     c.setFont(get_pdf_font_name(bold=True), 23)
     c.drawCentredString(w / 2, h - 22 * mm, TITLE)
     c.setFont(get_pdf_font_name(), 17)
-    c.drawCentredString(w / 2, h - 31 * mm, f"{input_data.project_name} | {topology.panel_id} | Page {index}/{count}")
+    c.drawCentredString(w / 2, h - 31 * mm, f"{short_ids(input_data.project_name)} | {topology.panel_id} | Page {index}/{count}")
     y = h - 36 * mm
     for title, headers, widths, rows in tables:
         c.setFillColor(TEXT_COLOR)

@@ -32,6 +32,7 @@ from app.services.opening_register import (
 from unicodedata import category
 
 from app.services.generators.artifact_render import render_source_time
+from app.services.generators.document_labels import project_label
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
@@ -610,7 +611,7 @@ def make_report_page_decorator(
         canvas.rect(m, ph - 11.5 * mm, pw - 2 * m, 1.4 * mm, fill=1, stroke=0)
 
         title = f"{doc_code} · {doc_title_th}"
-        project = f"{project_name} ({project_code})"
+        project = project_label(project_name, project_code)
         width = pw - 2 * m
         gap = 4 * mm
         title_w = stringWidth(title, bold, 8.5)
@@ -724,7 +725,7 @@ def draw_ingetrazo_sheet_frame(
     # 6 horizontal rows inside title block
     label_col_w = 34.0 * mm
     row_specs = [
-        ("โครงการ / PROJECT", f"{project_name} ({project_code})"),
+        ("โครงการ / PROJECT", project_label(project_name, project_code)),
         ("แบบแสดง / DRAWING", f"{drawing_title_th} ({drawing_title_en})"),
         ("มาตราส่วน / SCALE", scale_text),
         ("วันที่ / DATE", today),
@@ -1257,7 +1258,7 @@ def draw_go_eng_hybrid_sheet_chrome(
     gap = 4.0 * k * mm
     today = date_str or render_source_time().strftime("%d %b %Y").upper()
     is_portrait = page_h > page_w
-    project = f"{project_name} ({project_code})" if project_code and project_code != "-" else project_name
+    project = project_label(project_name, project_code)
 
     c.saveState()
     # Solid white background (PDF/A-2b safe)

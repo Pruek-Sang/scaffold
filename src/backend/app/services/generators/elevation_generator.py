@@ -32,6 +32,7 @@ from app.services.generators.base import (
     GeneratorResult,
 )
 from app.services.generators.cad_package_contract import paper_source_status_label
+from app.services.generators.document_labels import short_ids
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
@@ -392,7 +393,7 @@ class ElevationGenerator(BaseGenerator):
         canvas.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
         label_col_w = 34.0 * mm
         tb_rows = [
-            ("โครงการ / PROJECT", source.project_name or source.project_code or "SCAFFOLD"),
+            ("โครงการ / PROJECT", short_ids(source.project_name or source.project_code or "SCAFFOLD")),
             ("แบบแสดง / DRAWING", f"รูปด้าน · {title}"),
             ("แผ่นที่ / SHEET", f"A2 ({index} / {count})"),
             ("มาตราส่วน / SCALE", f"SCALE 1:{scale}" if scale else "SCALE N/A"),

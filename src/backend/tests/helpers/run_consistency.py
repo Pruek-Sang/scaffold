@@ -17,6 +17,14 @@ RECORD_ONLY = {"FLR-PLAN-DXF"}
 BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
 
 
+def _check_run_label(book, sheet, address, run_id):
+    assert book["metadata"].sheet_state == "hidden"
+    saved = {r[0]: r[1] for r in book["metadata"].values if r[0]}
+    original = saved[f"source:{sheet.title}!{address}"]
+    assert run_id in original and run_id not in sheet[address].value
+    assert sheet[address].value == original.replace(run_id, run_id[:8].upper())
+
+
 def check_bearing_from_reactions(v2, pad):
     """Reconstruct gross contact pressure before rounding from the Run's axial loads."""
     reactions = {row["column_label"]: row for row in v2["framing"]["column_reactions"]}
@@ -329,7 +337,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with pytest.raises(ValueError):
                 hip_roof_frame.read(stale)
             with _pdf(files["A7"]) as sheet:
-                assert frame["sha256"][:16] in " ".join(p.get_text() for p in sheet)
+                assert frame["sha256"] in sheet.metadata["keywords"].split()
+                assert frame["sha256"][:8] in " ".join(p.get_text() for p in sheet)
             profiles = {i: op["properties"]["section_assembly_profile"] for i, op in openings.items()
                         if op["opening_type"] in ("door", "window")}
             # Two of them are the split window of the living room.
@@ -670,7 +679,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), read_only=True, data_only=True)
         try:
             sheet = book["ศึกษาน้ำร้อน"]
-            assert run_id in sheet["A2"].value and "NOT FOR CONSTRUCTION" in sheet["A1"].value
+            _check_run_label(book, sheet, "A2", run_id)
+            assert "NOT FOR CONSTRUCTION" in sheet["A1"].value
         finally:
             book.close()
         assert b"HOT-" not in files["BIM-MODEL"]
@@ -800,6 +810,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         sanitary_book = load_workbook(io.BytesIO(files["BOQ-SAN"]))
         sheet = sanitary_book["แนวท่อรอตรวจ"]
         crossing_sheet = sanitary_book["ตรวจแนวผนัง"]
+        assert crossing_sheet.column_dimensions["H"].hidden
         assert crossing_sheet["B2"].value == len(rows)
         crossing_rows = [line for line in crossing_sheet.values if type(line[0]) is int]
         assert len(crossing_rows) == crossing_sheet["D2"].value
@@ -1428,9 +1439,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             decisions = {r["ref"]: r for r in budget["scope_resolution"]}
             assert len(decisions) == len(budget["scope_resolution"]) == len(review["scope"]) + len(review["pending"])
             trace = workbook["ตรวจขอบเขตงบ"]
-            assert run_id in trace["A2"].value and trace.max_row == len(decisions) + 3
-            for key, name, quantity, unit, state, decision, basis in trace.iter_rows(min_row=4, values_only=True):
+            _check_run_label(workbook, trace, "A2", run_id)
+            assert trace.max_row == len(decisions) + 3
+            saved = {r[0]: r[1] for r in workbook["metadata"].values if r[0]}
+            for number, values in enumerate(trace.iter_rows(min_row=4, values_only=True), 4):
+                label, name, quantity, unit, state, decision, basis = values
+                assert label == f"QTY-{number - 3:03d}"
+                key = saved[f"source:{trace.title}!A{number}"]
                 line = decisions.pop(key)
+                original = saved.get(f"source:{trace.title}!G{number}")
+                if original is not None:
+                    assert basis == re.sub(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+                                           lambda m: m[0][:8].upper(), original, flags=re.I)
+                    basis = original
                 assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
                     "name", "unit", "project_state", "budget_state", "basis"))
                 assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
@@ -1475,7 +1496,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {f["kind"] for f in fixtures} >= reservations.keys()
             fixture_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
             connection_sheet = fixture_book["ระยะต่อสุขภัณฑ์"]
-            assert run_id in connection_sheet["A2"].value
+            _check_run_label(fixture_book, connection_sheet, "A2", run_id)
             source_ids = json.loads(dict(fixture_book["metadata"].values)["fixture_ids_by_tag"])
             tags = []
             for line in connection_sheet.iter_rows(min_row=5):
@@ -1521,7 +1542,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert sheet["D1"].value == budget["budget_total_thb"]
             civil_book = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
             civil_sheet = civil_book["งบเพิ่มงานโครงสร้าง"]
-            assert civil_sheet["D4"].value == sheet["D1"].value and run_id in civil_sheet["A5"].value
+            assert civil_sheet["D4"].value == sheet["D1"].value
+            _check_run_label(workbook, sheet, "A5", run_id)
+            _check_run_label(civil_book, civil_sheet, "A5", run_id)
+            for tab in (sheet, civil_sheet):
+                assert all(tab.column_dimensions[col].hidden for col in ("L", "M"))
             civil_ids = {r["ref"] for r in review["pending"] if r["discipline"] in {"civil", "structural"}}
             extra_ids = {r["ref"] for r in budget["items"] if r["group"] == "formwork"}
             assert civil_ids and extra_ids and civil_ids.isdisjoint(extra_ids)
@@ -1722,7 +1747,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not set(matches) - {row["ref"] for row in review["pending"]}
         with _pdf(files["OWNER-SUMMARY"]) as pdf:
             text = " ".join(" ".join(page.get_text().split()) for page in pdf)
-        assert public["version"] in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
+            assert public["version"] in pdf.metadata["keywords"] and review["edition"] in pdf.metadata["keywords"]
+        assert public["version"] not in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
         assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
         assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
         sanitary = calculations["sanitary"]
@@ -2841,6 +2867,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)
+                checksums = str_doc.metadata["keywords"]
             assert "Preliminary purlin screen (C150x50x20x2.3" not in str_text
             assert f"{expected_grid:.3f} m" in str_text
 
@@ -2884,7 +2911,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert value in a7_pages[sheet["review_page"]] and f"{side} {value} kN" in str_text
                 assert pid not in "".join(str_text.split())
                 assert f"Roof {plane['plane_label']} (" in str_text and purlins[0] in str_text
-                assert row["source"]["design_checksum"][:16] in str_text
+                assert row["source"]["design_checksum"] in checksums
+                assert row["source"]["design_checksum"][:8] in str_text
                 frame_row = scope_by_ref[f"frame.{pid}"]
                 assert frame_row["status"] == "REVIEW" and frame_row["unit"] == "kg" and frame_row["amount"] is None
                 assert frame_row["quantity"] == pytest.approx(row["steel_takeoff"]["plane_total_steel_kg"])

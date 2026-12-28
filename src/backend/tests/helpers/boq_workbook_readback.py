@@ -68,7 +68,11 @@ def _current_house_review(book, source, run_id):
         if parts := budget.get("pipe_accessories"):
             check("จุดติดตั้งอุปกรณ์ท่อ", 2, (1, 2), [(part["id"], part["ref"]) for part in parts])
         if resolved := budget.get("scope_resolution"):
-            check("ตรวจขอบเขตงบ", 4, (1, 6), [(row["ref"], row["budget_state"]) for row in resolved])
+            check("ตรวจขอบเขตงบ", 4, (1, 6), [
+                (f"QTY-{i:03d}", row["budget_state"]) for i, row in enumerate(resolved, 1)])
+            assert book["metadata"].sheet_state == "hidden"
+            for index, row in enumerate(resolved, 4):
+                assert metadata[f"source:ตรวจขอบเขตงบ!A{index}"] == row["ref"]
         check("งบประมาณทั้งหลัง", 8, (2, 8, 13), [
             (row["code"], row["total_price_thb"], row["ref"]) for row in budget["items"]])
         assert book["งบประมาณทั้งหลัง"]["D1"].value == budget["budget_total_thb"]
