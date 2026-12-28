@@ -397,7 +397,7 @@ def test_agy_requires_deploy_and_rejects_mixed_bindings(monkeypatch):
         r.agy_test()
     monkeypatch.setenv("RELEASE_MODE", "deploy")
     monkeypatch.setenv("DEPLOY_PRODUCTION", "true")
-    target = {"DATABASE_URL": "scaffold-agy-database-url:1", "SECRET_KEY": "scaffold-agy-secret-key:1"}
+    target = {"DATABASE_URL": "scaffold-agy-database-url:2", "SECRET_KEY": "scaffold-agy-secret-key:1"}
     assert r.bindings(r.GATEWAY) == r.bindings(r.RAG) == target
 
     def container(mapping):
@@ -407,7 +407,9 @@ def test_agy_requires_deploy_and_rejects_mixed_bindings(monkeypatch):
         ]}
 
     r.verify_bindings(r.GATEWAY, container(target))
-    for key, bad in (("DATABASE_URL", "scaffold-database-url:1"), ("SECRET_KEY", "scaffold-secret-key:1"),
+    for key, bad in (("DATABASE_URL", "scaffold-agy-database-url:1"),
+                     ("DATABASE_URL", "scaffold-agy-database-url:latest"),
+                     ("DATABASE_URL", "scaffold-database-url:1"), ("SECRET_KEY", "scaffold-secret-key:1"),
                      ("REDIS_URL", "scaffold-redis-url:latest")):
         with pytest.raises(RuntimeError):
             r.verify_bindings(r.GATEWAY, container({**target, key: bad}))
@@ -500,7 +502,7 @@ def test_preview_requires_both_dispatch_confirmations(preview_module, field):
         preview_module.check_dispatch()
 
 
-@pytest.mark.parametrize("fault", ["production", "schema", "marker", "none"])
+@pytest.mark.parametrize("fault", ["production", "old_database", "schema", "marker", "none"])
 def test_preview_requires_isolated_site_and_stable_schema(preview_module, monkeypatch, fault):
     p = preview_module
     old = {name: name + "-gh-333-1" for name in r.ORDER}
@@ -519,10 +521,14 @@ def test_preview_requires_isolated_site_and_stable_schema(preview_module, monkey
                                "head_branch": "main", "head_sha": "b" * 40})
         return SHA
 
-    entries = [{"name": name, "valueFrom": {"secretKeyRef": {"name": value.split(":")[0], "key": "1"}}}
-               for name, value in r.bindings(r.GATEWAY).items()]
+    entries = [
+        {"name": "DATABASE_URL", "valueFrom": {"secretKeyRef": {"name": "scaffold-agy-database-url", "key": "2"}}},
+        {"name": "SECRET_KEY", "valueFrom": {"secretKeyRef": {"name": "scaffold-agy-secret-key", "key": "1"}}},
+    ]
     if fault == "production":
         entries[0]["valueFrom"]["secretKeyRef"]["name"] = "scaffold-database-url"
+    if fault == "old_database":
+        entries[0]["valueFrom"]["secretKeyRef"]["key"] = "1"
     monkeypatch.setattr(p, "read", read)
     monkeypatch.setattr(r, "service", service)
     monkeypatch.setattr(r, "cloud", lambda *args: {"spec": {"containers": [{"env": entries}]}})

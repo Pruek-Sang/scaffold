@@ -2312,12 +2312,17 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
                    quantity_evidence_id="finish.roof.1", unpriced=True)
         add_thai_boq_forms(workbook, title="Draft", header=header, items=[], all_items=[], rooms={},
                            measured=[{**row, **overrides}], whole_house=False, budget=frozen)
+        if frozen:
+            assert workbook[PR4].column_dimensions["N"].hidden
         return next(r for r in workbook[PR4].values if type(r[0]) is int)
 
     linked = render(quote)
     roof = items["finish.roof.1"]
-    assert linked[4] is linked[6] is None and "PROVISIONAL" in linked[9]
-    assert linked[10:] == (roof["unit_price_thb"], roof["total_price_thb"], roof["ref"])
+    assert linked[4] is linked[6] is None and "ราคาตั้งงบเบื้องต้น" in linked[9]
+    assert roof["source"] in linked[9] and roof["version"] not in linked[9]
+    assert linked[10:13] == (roof["unit_price_thb"], roof["total_price_thb"], roof["ref"])
+    assert linked[13] == (f"PROVISIONAL · {roof['code']} · {roof['source']} · "
+                          f"{roof['version']} · {roof['vat_basis']}")
     assert len(render(None)) == 10
     partial = {**quote, "status": "INCOMPLETE", "unmatched": ["branch.missing"]}
     assert render(partial)[10:] == linked[10:]

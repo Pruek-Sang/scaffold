@@ -320,7 +320,7 @@ def agy_test() -> bool:
 
 def bindings(name: str) -> dict[str, str]:
     if agy_test():
-        return {"DATABASE_URL": "scaffold-agy-database-url:1", "SECRET_KEY": "scaffold-agy-secret-key:1"}
+        return {"DATABASE_URL": "scaffold-agy-database-url:2", "SECRET_KEY": "scaffold-agy-secret-key:1"}
     result = {"DATABASE_URL": "scaffold-database-url:1", "SECRET_KEY": "scaffold-secret-key:1"}
     if name == GATEWAY:
         result["REDIS_URL"] = "scaffold-redis-url:latest"

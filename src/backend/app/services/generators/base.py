@@ -733,10 +733,11 @@ class BaseGenerator(ABC):
         Includes project info, generation timestamp, audit tag, and spec version.
         """
         from app.services.generators.artifact_render import render_source_time
+        from app.services.generators.document_labels import short_ids
 
         return {
-            "project_name": project_name,
-            "project_code": project_code,
+            "project_name": short_ids(project_name),
+            "project_code": short_ids(project_code),
             "generated_at": render_source_time().isoformat(),
             "spec_version": spec_version,
             "run_id": str(design_run_id),

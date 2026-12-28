@@ -27,6 +27,7 @@ from app.services.generators.architectural_plan_geometry import (
     wall_geometry,
     wall_key,
 )
+from app.services.generators.document_labels import short_ids
 from app.services.generators.base import (
     BaseGenerator,
     DXFSiteBoundaryInput,
@@ -2290,7 +2291,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 _pdf_font_name(bold=True),
                 TITLE_BLOCK_FONT_SIZES_PT[0],
             ),
-            (f"โครงการ / Project: {input_data.project_name or input_data.project_code or 'SCAFFOLD PROJECT'}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[1]),
+            (f"โครงการ / Project: {short_ids(input_data.project_name or input_data.project_code or 'SCAFFOLD PROJECT')}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[1]),
             (f"ชั้น / Level: {floor_name}", _pdf_font_name(), TITLE_BLOCK_FONT_SIZES_PT[2]),
             (
                 f"แผ่นที่ / SHEET {floor_plan_sheet_number(sheet_index)} "

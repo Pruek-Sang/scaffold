@@ -103,7 +103,7 @@ def detail_ink(page: dict[str, Any]) -> list[Ink]:
                 label(x + 25, y + 46, f"B {row['bot']}-DB{dia}")
         else:
             ground = row["ground"]
-            label(61, y + 6, f"{row['action'].upper()}    H {h:g}    NOMINAL COVER {cover:g}")
+            label(61, y + 6, f"{row['action'].replace('_', ' ').upper()}    H {h:g}    NOMINAL COVER {cover:g}")
             label(174, y + 6, "MID-DEPTH MESH" if ground else
                   f"TOP + BOTTOM  /  {'BAY ' + row['bay'] if 'bay' in row else 'VERIFY BBS'}")
             for j, axis in enumerate(("X", "Y")):
