@@ -158,9 +158,15 @@ async def test_cycle_reset_zeros_monthly_egress_but_never_resets_continuous_stor
 
     guard.advance_cycle(now=RESET, next_reset_at=NEXT_RESET)
     assert guard.counters["neon_egress_bytes"].used == 0
-    # Continuous storage MUST NOT reset on billing boundary.
+    # Continuous storage MUST NOT reset on billing boundary, and requires a fresh observation after time advances.
     assert guard.counters["neon_storage_bytes"].used == 600
     assert guard.counters["r2_storage_bytes"].used == 4000
+    for key in ("neon_storage_bytes", "r2_storage_bytes"):
+        c = guard.counters[key]
+        guard.counters[key] = ResourceCounter(
+            name=c.name, used=c.used, limit=c.limit, unit=c.unit,
+            resets_monthly=c.resets_monthly, observed_at=RESET,
+        )
 
     after = await guard.reserve(
         request_key="post-reset",
