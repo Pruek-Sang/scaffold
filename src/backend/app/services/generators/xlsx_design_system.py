@@ -32,6 +32,7 @@ def apply_xlsx_design_system(
     landscape: bool = True,
     min_col_width: float = 10.0,
     max_col_width: float = 46.0,
+    preserve_widths: bool = False,
 ) -> None:
     """Apply unified non-destructive styling, column auto-fit, and print setup to a worksheet."""
     max_row = ws.max_row or 0
@@ -74,8 +75,8 @@ def apply_xlsx_design_system(
                 if is_numeric and (not cell.number_format or cell.number_format == "General"):
                     cell.number_format = "#,##0.00"
 
-    # Auto-fit column widths so numbers never collapse into `###`
-    for c_idx in range(1, max_col + 1):
+    # A merged heading is not a measure of its first column on a fixed-width form.
+    for c_idx in range(1, max_col + 1) if not preserve_widths else ():
         best_len = min_col_width
         for r_idx in range(1, min(max_row, 250) + 1):
             val = ws.cell(row=r_idx, column=c_idx).value
@@ -93,7 +94,7 @@ def apply_xlsx_design_system(
 
     # Clean print setup: fit all columns onto 1 page width and repeat header row
     ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE if landscape else ws.ORIENTATION_PORTRAIT
-    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.paperSize = ws.page_setup.paperSize or ws.PAPERSIZE_A4
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0

@@ -12,6 +12,8 @@ from uuid import UUID
 import pytest
 from shapely.geometry import Point, Polygon, box
 
+from app.services.generators.document_labels import material_label
+
 # Owner policy keeps CAD export callable but outside automated acceptance.
 RECORD_ONLY = {"FLR-PLAN-DXF"}
 BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
@@ -1361,7 +1363,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     if provisional:
                         assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
                         item = provisional[row[12]]
-                        assert item["code"] in row[9] and "PROVISIONAL" in row[9] and item["vat_basis"] in row[9]
+                        assert book[PR4].column_dimensions["N"].hidden
+                        assert row[13] == (f"PROVISIONAL · {item['code']} · {item['source']} · "
+                                           f"{item['version']} · {item['vat_basis']}")
+                        tax = {"VAT_INCLUDED": "รวม VAT แล้ว", "VAT_EXCLUDED": "ยังไม่รวม VAT",
+                               "ASSUMED_EXCLUDED": "สมมติว่ายังไม่รวม VAT"}.get(item["vat_basis"], item["vat_basis"])
+                        assert row[9].startswith(
+                            f"ราคาตั้งงบเบื้องต้น · {material_label(item['code'])} · {item['source']} · {tax}")
+                        assert item["version"] not in row[9]
                         assert row[2] == pytest.approx(item["quantity"])
                         assert Decimal(str(row[10])) == Decimal(str(item["unit_price_thb"]))
                         assert Decimal(str(row[11])) == Decimal(str(item["total_price_thb"]))
@@ -1449,8 +1458,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 line = decisions.pop(key)
                 original = saved.get(f"source:{trace.title}!G{number}")
                 if original is not None:
-                    assert basis == re.sub(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
-                                           lambda m: m[0][:8].upper(), original, flags=re.I)
+                    short = re.sub(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+                                   lambda m: m[0][:8].upper(), original, flags=re.I)
+                    assert basis == material_label(short)
                     basis = original
                 assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
                     "name", "unit", "project_state", "budget_state", "basis"))
@@ -1527,8 +1537,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             listed = list(workbook["จุดติดตั้งอุปกรณ์ท่อ"].values)[1:]
             assert len(listed) == len(parts) == len({r["id"] for r in parts})
             by_part = {r["id"]: r for r in parts}
-            for part_id, ref, kind, pipe_ids, x, y, z, rate, series, spacing in listed:
+            from app.services.generators.pipe_line_sheet import KINDS
+
+            labels = {key: f"P-{i:03d}" for i, key in enumerate(sorted(by_part), 1)}
+            for mark, ref, name, pipe_ids, x, y, z, rate, series, spacing, part_id, kind in listed:
                 part = by_part[part_id]
+                assert mark == labels[part_id] and name == KINDS[kind]
                 assert kind == part["kind"] and pipe_ids == ", ".join(part["pipe_ids"])
                 assert (x, y, z) == pytest.approx(part["xyz_m"])
                 assert ref == part["ref"] and rate == part["material_thb"] > 0
@@ -2130,10 +2144,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert sum(row[12] for row in listed) == sum(part["ref"] == "pipe_support" for part in parts)
         assert sum(row[13] for row in listed) == sum(part["ref"] == "pipe_fitting" for part in parts)
         detail = list(book["จุดอุปกรณ์ท่อ"].iter_rows(min_row=4, values_only=True))
-        assert {row[8]: row[7] for row in detail} == {
+        assert book["จุดอุปกรณ์ท่อ"].column_dimensions["J"].hidden
+        assert len(detail) == len(parts) == len({row[8] for row in detail})
+        assert {row[9]: row[7] for row in detail} == {
             part["id"]: " · ".join(marks[key] for key in part["pipe_ids"]) for part in parts}
         priced = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)["จุดติดตั้งอุปกรณ์ท่อ"]
-        assert sorted(row[0] for row in priced.iter_rows(min_row=2, values_only=True)) == sorted(row[8] for row in detail)
+        assert priced.column_dimensions["K"].hidden
+        assert sorted((row[0], row[10]) for row in priced.iter_rows(min_row=2, values_only=True)) == sorted(
+            (row[8], row[9]) for row in detail)
         with _pdf(files["PIPE-LAYOUT"]) as plan:
             pages = [page for page in plan if "PIPE LINE LIST" in page.get_text()]
             assert len(pages) == metadata["PIPE-LAYOUT"]["line_sheet_count"] == 3 * len(geometry["floors"])

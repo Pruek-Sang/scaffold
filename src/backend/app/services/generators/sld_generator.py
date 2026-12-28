@@ -786,7 +786,7 @@ class SLDGenerator(BaseGenerator):
         c.drawString(x + tw * 0.88 + 4 * mm, y + th - 8 * mm, "SHEET")
         proj_font = get_pdf_font_name()
         c.setFont(proj_font, 14)
-        project_code = short_ids(input_data.project_code or input_data.project_name)[:28]
+        project_code = short_ids(input_data.project_code or input_data.project_name)
         max_width = tw * 0.18 - 8 * mm
         project_size = min(14., max_width * 1.90 / max(1, c.stringWidth(project_code, proj_font, 1)))
         c.setFont(proj_font, project_size)

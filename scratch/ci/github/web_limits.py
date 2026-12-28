@@ -104,6 +104,28 @@ def foundation_findings(folder):
     return found
 
 
+def printed_labels(page):
+    """Join wrapped lines in a label, never unrelated dimensions on a drawing."""
+    for block in page.get_text("dict", flags=0)["blocks"]:
+        last = None
+        label = ""
+        for line in block.get("lines", ()):
+            box = line["bbox"]
+            horizontal = line["dir"] == (1.0, 0.0)
+            if last and horizontal and box[1] > last[1] and (
+                abs(box[0] - last[0]) < 2 or abs(box[2] - last[2]) < 2
+                or abs(box[0] + box[2] - last[0] - last[2]) < 4
+            ):
+                label += "".join(span["text"] for span in line["spans"])
+            else:
+                if label:
+                    yield label
+                label = "".join(span["text"] for span in line["spans"])
+            last = box if horizontal else None
+        if label:
+            yield label
+
+
 def reader_findings(folder):
     """Inspect issued pages and visible cells, keeping exact source keys available for audit."""
     import openpyxl
@@ -111,6 +133,7 @@ def reader_findings(folder):
 
     opaque = re.compile(r"(?i)(?<![a-f0-9])(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{32,})(?![a-f0-9])")
     broken = re.compile(r"\ufffd|\u25a1|à¸|à¹|â€|\?{3,}|#{4,}")
+    technical = re.compile(r"^(?:support:|fitting:|PRELIMINARY_CALCULATED$)|\b(?:th-|obec-)[a-z0-9-]+-v\d+\b")
     issues = []
     pages = cells = 0
     for path in sorted(folder.glob("*.pdf")):
@@ -119,7 +142,7 @@ def reader_findings(folder):
                 pages += 1
                 text = page.get_text()
                 location = f"{path.stem} p{page.number + 1}"
-                if opaque.search(text.replace("\n", "")):
+                if opaque.search(text) or any(opaque.search(label) for label in printed_labels(page)):
                     issues.append(location + " long id")
                 if broken.search(text) or any(
                     glyph == 0 and code >= 0 and not chr(code).isspace()
@@ -158,7 +181,8 @@ def reader_findings(folder):
                         if cell.row in sheet.row_dimensions and sheet.row_dimensions[cell.row].hidden:
                             continue
                         cells += 1
-                        if opaque.search(cell.value) or broken.search(cell.value) or cell.data_type == "e":
+                        if (opaque.search(cell.value) or broken.search(cell.value) or technical.search(cell.value)
+                                or cell.data_type == "e"):
                             issues.append(f"{path.stem} {sheet.title}!{cell.coordinate}")
         finally:
             book.close()

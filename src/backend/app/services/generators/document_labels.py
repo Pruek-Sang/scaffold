@@ -15,6 +15,20 @@ def short_ids(text: str) -> str:
     return OPAQUE_ID.sub(lambda match: match[0][:8].upper(), text) if text else text
 
 
+def material_label(text: str) -> str:
+    """Display the material, size and slip class without the internal catalog prefix."""
+    text = re.sub(r"\bFLOOR-PORCELAIN-(\d+)X(\d+)-(R\d+)\b", r"พอร์ซเลน \1×\2 \3", text)
+    return (text.replace("FLOOR-WASHED-GRAVEL", "กรวดล้าง")
+            .replace("wall_brick_150_nonbearing", "ผนังอิฐ 150 มม. ไม่รับน้ำหนัก")
+            .replace("finish.roof.", "ผิวหลังคา "))
+
+
+def equipment_label(text: str) -> str:
+    text = re.sub(r"th-equipment-(\d{4})(\d\d)(\d\d)\b",
+                  lambda m: f"ข้อมูลอุปกรณ์ {m[3]}/{m[2]}/{int(m[1]) + 543}", text)
+    return re.sub(r"FX-([A-F0-9]{8})-kitchen_sink-(\d+)\b", r"จุด \1/\2", short_ids(text))
+
+
 def project_label(name: str, code: str) -> str:
     """Avoid printing the generated project key twice when it is already in the name."""
     title = short_ids(name)

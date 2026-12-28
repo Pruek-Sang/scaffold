@@ -21,6 +21,7 @@ def _current_house_review(book, source, run_id):
     from app.services.generators.estimate_scope import pending_items
     from app.services.generators.floor_finish_codes import floor_code_rows
     from app.services.generators.thai_boq_forms import UUID_TEXT, estimate_room_label
+    from app.services.generators.document_labels import material_label
 
     assert source.spec_json["unbilled_work_version"]
     review = estimate_review(source)
@@ -66,7 +67,9 @@ def _current_house_review(book, source, run_id):
     if budget := review.get("boq_budget"):
         assert budget["run"] == run_id
         if parts := budget.get("pipe_accessories"):
-            check("จุดติดตั้งอุปกรณ์ท่อ", 2, (1, 2), [(part["id"], part["ref"]) for part in parts])
+            title = "จุดติดตั้งอุปกรณ์ท่อ"
+            assert all(book[title].column_dimensions[col].hidden for col in ("B", "K", "L"))
+            check(title, 2, (11, 2, 12), [(part["id"], part["ref"], part["kind"]) for part in parts])
         if resolved := budget.get("scope_resolution"):
             check("ตรวจขอบเขตงบ", 4, (1, 6), [
                 (f"QTY-{i:03d}", row["budget_state"]) for i, row in enumerate(resolved, 1)])
@@ -74,7 +77,10 @@ def _current_house_review(book, source, run_id):
             for index, row in enumerate(resolved, 4):
                 assert metadata[f"source:ตรวจขอบเขตงบ!A{index}"] == row["ref"]
         check("งบประมาณทั้งหลัง", 8, (2, 8, 13), [
-            (row["code"], row["total_price_thb"], row["ref"]) for row in budget["items"]])
+            (material_label(row["code"]), row["total_price_thb"], row["ref"]) for row in budget["items"]])
+        for index, row in enumerate(budget["items"], 8):
+            shown = book["งบประมาณทั้งหลัง"][f"B{index}"].value
+            assert metadata.get(f"source:งบประมาณทั้งหลัง!B{index}", shown) == row["code"]
         assert book["งบประมาณทั้งหลัง"]["D1"].value == budget["budget_total_thb"]
     scope = [*review["pending"], *review["scope"]]
     if comparisons := [row for row in scope if row.get("comparison")]:

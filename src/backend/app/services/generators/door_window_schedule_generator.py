@@ -113,6 +113,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         apply_xlsx_design_system(
             worksheet,
             header_row=5,
+            preserve_widths=True,
             title_rows=(1,),
             landscape=True,
         )
@@ -264,6 +265,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             value_cell = worksheet.cell(row=3, column=column * 3 - 1, value=value)
             value_cell.font = _BODY_FONT
             value_cell.border = _BORDER
+            value_cell.alignment = Alignment(vertical="center", wrap_text=True)
             worksheet.merge_cells(
                 start_row=3,
                 start_column=column * 3 - 1,
@@ -343,7 +345,13 @@ class DoorWindowScheduleGenerator(BaseGenerator):
 
         worksheet.freeze_panes = "A6"
         worksheet.auto_filter.ref = f"A5:N{5 + len(rows)}"
-        widths = (12, 9, 22, 14, 30, 13, 14, 12, 15, 15, 20, 18, 22, 24)
+        worksheet.row_dimensions[3].height = 36
+        worksheet.row_dimensions[5].height = 48
+        for i in range(6, total_row):
+            worksheet.row_dimensions[i].height = 40
+            worksheet.cell(i, 2).number_format = "0"
+        total_count.number_format = "0"
+        widths = (14, 11, 22, 24, 26, 12, 12, 11, 14, 16, 16, 14, 21, 21)
         for column, width in enumerate(widths, start=1):
             worksheet.column_dimensions[chr(64 + column)].width = width
         worksheet.sheet_view.showGridLines = False
