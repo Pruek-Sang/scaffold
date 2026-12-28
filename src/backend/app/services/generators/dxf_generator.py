@@ -3624,7 +3624,9 @@ class DXFGenerator(BaseGenerator):
                 for name, data in bundle.items():
                     write_archive_member(zf_out, name, data)
 
-            content = final_buf.getvalue()
+            from app.services.generators.native_cad import add_native_drawings
+
+            content = add_native_drawings(final_buf.getvalue())
 
             source_status_raw = (
                 getattr(input_data.dxf_composition, "source_status", None)
