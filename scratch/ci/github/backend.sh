@@ -136,8 +136,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/bim_lapin/test_cooling_routes.py \
   tests/test_opening_layout.py \
   tests/unit/test_pdf_run_reference.py \
-  tests/unit/test_wave_2_3_contract_helpers.py::test_preview_accepts_partial_draft_but_never_an_empty_or_release_package \
-  tests/unit/test_wave_2_3_contract_helpers.py::test_owner_package_names_the_documents_it_does_not_hold_yet \
+  tests/unit/test_wave_2_3_contract_helpers.py \
   tests/unit/test_legacy_ceiling_section.py \
   tests/unit/test_floor_index_fit.py \
   tests/unit/test_a12_cutaway_projection.py \

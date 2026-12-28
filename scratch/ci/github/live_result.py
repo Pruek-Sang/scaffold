@@ -7,6 +7,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+from cad_result import lines as cad_lines
+
 REPORT = Path("_cb_live_report")
 STATE = REPORT / "release-state.json"
 TRACKS = {
@@ -50,6 +52,7 @@ def main() -> None:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
         for name, n in counts.items():
             print(f"- {name} " + (f"{n} passed" if n else "failed or incomplete"), file=summary)
+        print("\n".join(cad_lines(REPORT / "l2/onprod_live32/live_27_audit.json")), file=summary, flush=True)
         if rollback:
             print("- Policy 2A traffic rollback requested", file=summary, flush=True)
             subprocess.run([sys.executable, "src/deploy/cloudbuild/release.py", "rollback"], check=True)

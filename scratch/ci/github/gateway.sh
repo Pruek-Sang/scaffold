@@ -143,6 +143,9 @@ docker run --rm --network "$NET_NAME" \
       --out-dir /workspace/_cb_live_report/live27
   ' || live_rc=$?
 
+# The drawings are a delivered file. Show a failure here without changing the verdict.
+python3 scratch/ci/github/cad_result.py "$REPO_ROOT/_cb_live_report/live27/live_27_audit.json" \
+  | tee -a "$GITHUB_STEP_SUMMARY" || true
 if ! cp "$REPO_ROOT/_cb_live_report/live27/live_27_audit.xml" "$REPO_ROOT/_cb_live_report/02-live-27-audit.xml"; then
   live_rc=1
 fi

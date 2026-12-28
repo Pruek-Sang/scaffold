@@ -1,7 +1,12 @@
 """Fail-closed production comparison contracts. No network requests."""
+import importlib.util
+import io
+import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from uuid import uuid4
+import zipfile
 
 import pytest
 import yaml
@@ -143,3 +148,101 @@ def test_test_jobs_cannot_use_hosted_database_or_implicitly_run_live():
         assert config[True]["workflow_dispatch"]["inputs"]["confirm_production"]["default"] is False
         guard = str(config["jobs"][job or next(iter(config["jobs"]))]["steps"])
         assert "inputs.confirm_production" in guard and 'test "$CONFIRM_PRODUCTION" = true' in guard
+
+
+def _live_audit(monkeypatch):
+    path = Path(__file__).parents[3] / "src/deploy/cloudbuild/run_live_27_audit.py"
+    spec = importlib.util.spec_from_file_location("live_audit_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _issue(audit, *, status="completed", failed=(), drop=(), foreign=()):
+    """Drive the audit against recorded answers of the document API."""
+    root, batch, posts, now = "/api/v1/design-runs/run/exports", str(uuid4()), [], [0.0]
+    states = iter(["processing", status])
+
+    def request(method, path, *, token, timeout):
+        posts.append((method, path))
+        if path == f"{root}/A2":
+            return 200, json.dumps({"id": "single", "metadata": {"gaps": ["GAP"]}}).encode(), {}
+        return 202, json.dumps({"batch_id": batch}).encode(), {}
+
+    def probe(name, path, token):
+        if name == "batch_status":
+            assert path == f"{root}/batches/{batch}"
+            state = next(states, status)
+            return 200, json.dumps({"status": state, "failed_codes": [] if state == "processing" else list(failed)}).encode()
+        if name == "list_exports" and "batch_id" in path:
+            assert path == f"{root}?batch_id={batch}"
+            # CAD takes 200 of the seconds and the index follows it, as in the real batch.
+            done = {"FLR-PLAN-DXF": "2026-01-01T00:04:00+00:00", "A-00": "2026-01-01T00:04:10+00:00"}
+            rows = [{"id": str(uuid4()), "document_code": code, "file_size_bytes": 1,
+                     "exported_at": done.get(code, "2026-01-01T00:00:40+00:00"),
+                     "batch_id": "other" if code in foreign else batch}
+                    for code in (*audit.EXPECTED_CODES, "FLR-PLAN-DXF") if code not in (*drop, *failed)]
+            return 200, json.dumps(rows).encode()
+        return 200, b"[]"
+
+    def pause(seconds):
+        now[0] += seconds
+
+    issued = audit.issue_documents(SimpleNamespace(request=request), root, lambda: "token", probe, 30.0,
+                                   clock=lambda: now[0], pause=pause)
+    return issued, posts, root
+
+
+def test_live_audit_issues_one_batch_instead_of_a_request_per_document(monkeypatch):
+    audit = _live_audit(monkeypatch)
+    issued, posts, root = _issue(audit)
+    # Every single-document request reloads the whole frozen Run from the database.
+    assert posts == [("POST", f"{root}/A2"), ("POST", root)]
+    assert set(issued.by_code) == set(audit.EXPECTED_CODES)
+    assert not issued.failures and issued.a2_gaps == ["GAP"] and issued.seen_at is not None
+    assert set(issued.record_only) == {"FLR-PLAN-DXF"} and issued.record_only_seconds() == 200
+    issued, _, _ = _issue(audit, status="failed", failed=("FLR-PLAN-DXF",))
+    assert audit.cad_delivery("https://example.invalid", issued.record_only, "token") == "FAIL: not generated"
+    # Without a CAD timestamp nothing is taken off the measured time.
+    assert issued.record_only_seconds() == 0
+    assert not issued.failures and set(issued.by_code) == set(audit.EXPECTED_CODES)
+
+
+@pytest.mark.parametrize("answer", [
+    {"status": "failed", "failed": ("SLD",)}, {"status": "failed"}, {"status": "expired"},
+    {"status": "cancelled"}, {"status": "processing"}, {"foreign": ("SLD",)},
+])
+def test_live_audit_rejects_an_unfinished_or_foreign_batch(monkeypatch, answer):
+    issued, _, _ = _issue(_live_audit(monkeypatch), **answer)
+    assert issued.failures
+
+
+def test_live_audit_does_not_hide_a_missing_document(monkeypatch):
+    audit = _live_audit(monkeypatch)
+    issued, _, _ = _issue(audit, drop=("SLD",))
+    assert set(audit.EXPECTED_CODES) - set(issued.by_code) == {"SLD"}
+
+
+@pytest.mark.parametrize("status,members,expected", [
+    (200, {"A-ARCH.dxf": "ink"}, "PASS: 1 drawings"), (200, {"manifest.json": "{}"}, "FAIL: package"),
+    (200, None, "FAIL: BadZipFile"), (500, None, "FAIL: download HTTP 500"),
+])
+def test_cad_failure_is_shown_without_its_response_or_a_verdict(monkeypatch, tmp_path, status, members, expected):
+    from cad_result import lines
+
+    audit, content = _live_audit(monkeypatch), io.BytesIO(b"private body")
+    if members is not None:
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as package:
+            for name, text in members.items():
+                package.writestr(name, text)
+    monkeypatch.setattr(audit.HttpClient, "request", lambda *a, **k: (status, content.getvalue(), {}))
+    result = audit.cad_delivery("https://example.invalid", {"FLR-PLAN-DXF": {"id": "one"}}, "token")
+    assert result.startswith(expected) and "private" not in result
+    report = tmp_path / "audit.json"
+    assert "no audit report" in lines(report)[0]
+    report.write_text(json.dumps({"scenarios": {"house": {"cad_delivery": result}, "stopped": {}}}), encoding="utf8")
+    shown = lines(report)
+    assert result in shown[0] and ("❌" in shown[0]) == (not result.startswith("PASS"))
+    assert "❌" in shown[1] and "not checked" in shown[1]
