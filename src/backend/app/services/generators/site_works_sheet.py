@@ -140,7 +140,7 @@ def draw_site_works_sheet(
         col_ratios=(36, 90, 30, 44, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
     top = draw_go_eng_panel_table(
-        c, side_x, top - 8, side_w, section_title="รวมแยกระบบ ไม่รวมในราคา",
+        c, side_x, top - 8, side_w, section_title="รวมแยกระบบ ราคาดูงบทั้งหลัง",
         headers=("ระบบ", "วัสดุ", "DN", "แนว", "ยาว (ม.)"),
         rows=[(SYSTEMS[system], material, dn, count, f"{length:.3f}")
               for system, material, dn, count, length in site_quantities(works)],
@@ -594,7 +594,7 @@ def site_works_sheet(book: Any, works: dict[str, Any]) -> None:
             if isinstance(cell.value, float):
                 cell.number_format = "0.000"
 
-    line(("แนวท่อนอกบ้านเบื้องต้น ไม่รวมในราคา ห้ามใช้สั่งซื้อหรือก่อสร้าง",), title=True)
+    line(("แนวท่อนอกบ้านเบื้องต้น ราคาดูงบทั้งหลัง ห้ามใช้สั่งซื้อหรือก่อสร้าง",), title=True)
     line(("รายการท่อ", "ระบบ", "จาก", "ถึง", "วัสดุ", "DN (มม.)", "ยาวแนวแกน (ม.)", "ความลาด"), title=True)
     for pipe in works["pipes"]:
         line((pipe["id"], SYSTEMS[pipe["system"]], pipe["from"], pipe["to"], pipe["material"] or "รอเลือกวัสดุ",

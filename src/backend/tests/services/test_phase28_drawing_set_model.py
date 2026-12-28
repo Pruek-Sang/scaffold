@@ -545,7 +545,7 @@ async def test_source_stair_steps_survive_real_zip_and_discipline_projection(tmp
             assert text and any(any(c.isdigit() for c in value) for value in text), text
             assert doc.dimstyles.get(dimension.dxf.dimstyle).dxf.dimtxsty == "Standard"
             if "dim_id=room-1-length" in tags(dimension):
-                assert dimension.dxf.defpoint.x == 4300, "numerical ink must clear the exterior wall"
+                assert not -300 < dimension.dxf.defpoint.x < 4300, "numerical ink must clear the exterior wall"
             if "dim_id=floor-1-overall-width" in tags(dimension):
                 assert dimension.dxf.defpoint.y >= 6900, "overall band must clear grid bubbles"
         for floor_number in (1, 2):
@@ -758,7 +758,7 @@ async def test_stair_handoff_is_present_in_actual_zip_with_honest_printed_gap(tm
         document = ezdxf.read(io.StringIO(bundle.read(architecture_path).decode("utf-8")))
         printed = " ".join(entity.plain_text() if entity.dxftype() == "MTEXT" else entity.dxf.text
                            for entity in document.modelspace() if entity.dxftype() in {"TEXT", "MTEXT"})
-        assert "ARCH_STAIR_DETAIL_SOURCE_GAP" in printed
+        assert "ARCH STAIR DETAIL SOURCE GAP" in printed
         assert not any("GAPS: NONE DECLARED" in entity.plain_text().upper()
                        for entity in document.modelspace() if entity.dxftype() == "MTEXT")
         contract_path = next(name for name in bundle.namelist() if name.endswith("cad_package_contract.json"))

@@ -119,9 +119,10 @@ def _support_problems(civil: dict[str, Any], geometry: dict[str, Any]) -> list[s
 
 
 def failed_members(civil: dict[str, Any]) -> set[str]:
-    """Beams and foundations that fail their own calculation."""
+    """Beams, columns and foundations that fail their own calculation."""
     from app.services.calculators.structural_document import foundation_failures
 
     data = civil["civil_v2"]
     return {f"Beam {row['beam_code']}" for row in data["beam_designs"] if not row["passed"]} | {
+        f"Column {row['column_label']}" for row in data.get("column_designs") or [] if not row["passed"]} | {
         f"Foundation {code}" for code in foundation_failures(data)}

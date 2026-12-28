@@ -17,10 +17,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.models.discipline import ElectricalLoad
 from app.models.geometry_runtime import ElectricalDevicePlacement
 from app.services.exports import ExportService, _build_generator_input
-from app.services.generators.cad_truth_gate import verify_cad_package_truth
 from app.services.mep_design_basis import hash_mep_design_basis
 from scratch.post_test_oracles import _load_schedule_snapshot
-from tests.helpers.report_power_export import verify_downloaded_power_sheets, verify_downloaded_rcp_sheets
 from tests.integration.test_phase28h_design_run_roundtrip import (
     _create_brief_spec, _generate_export, _revise_spec, _run_design,
     canonical_standard_profile as canonical_standard_profile,
@@ -31,10 +29,27 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("auto_apply_migration
     "canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")]
 
 
-@pytest.mark.parametrize("phase_count,explicit_kitchen", [(1, False), (3, False), (1, True)],
-                         ids=["default-1p", "default-3p", "explicit-kitchen-1p"])
+_ac_cases = pytest.mark.parametrize("phase_count,explicit_kitchen", [(1, False), (3, False), (1, True)],
+                                    ids=["default-1p", "default-3p", "explicit-kitchen-1p"])
+
+
+@_ac_cases
 async def test_actual_conditioning_source_survives_db_cad_and_load_workbook(
     request: pytest.FixtureRequest, tmp_path: Path, phase_count: int, explicit_kitchen: bool,
+) -> None:
+    await _check_conditioning(request, tmp_path, phase_count, explicit_kitchen, with_dxf=False)
+
+
+@_ac_cases
+async def test_downloaded_conditioning_dxf_power_and_rcp(
+    request: pytest.FixtureRequest, tmp_path: Path, phase_count: int, explicit_kitchen: bool,
+) -> None:
+    """Optional drawing archive readback on the same real source as the active document checks."""
+    await _check_conditioning(request, tmp_path, phase_count, explicit_kitchen, with_dxf=True)
+
+
+async def _check_conditioning(
+    request: pytest.FixtureRequest, tmp_path: Path, phase_count: int, explicit_kitchen: bool, *, with_dxf: bool,
 ) -> None:
     client = request.getfixturevalue("async_client")
     headers = request.getfixturevalue("auth_headers_fixture")
@@ -105,16 +120,26 @@ async def test_actual_conditioning_source_survives_db_cad_and_load_workbook(
     assert {str(row.id): (row.x_mm, row.y_mm) for row in cad_ac} == {
         str(row.id): (float(row.x_m)*1000., float(row.y_m)*1000.) for row in devices}
     actual = {}
-    for code, name in (("FLR-PLAN-DXF", "package.zip"), ("LOAD-SCHEDULE", "load-schedule.xlsx"), ("SLD", "sld.pdf")):
+    for code, name in (("LOAD-SCHEDULE", "load-schedule.xlsx"), ("SLD", "sld.pdf")):
         item = await _generate_export(client, headers, run["id"], code)
         (tmp_path / name).write_bytes(item["content"])
         actual[code] = item
-    package = actual["FLR-PLAN-DXF"]["content"]
-    truth = verify_cad_package_truth(package)
-    assert truth["verdict"] == "PASS" and truth["errors"] == [], truth
-    power = verify_downloaded_power_sheets(package, source, actual["FLR-PLAN-DXF"]["export_id"])
-    assert all(not row["critical_failures"] for row in power)
-    rcp = verify_downloaded_rcp_sheets(package, source)
+    drawing = {}
+    if with_dxf:
+        from app.services.generators.cad_truth_gate import verify_cad_package_truth
+        from tests.helpers.report_power_export import verify_downloaded_power_sheets, verify_downloaded_rcp_sheets
+
+        actual["FLR-PLAN-DXF"] = await _generate_export(client, headers, run["id"], "FLR-PLAN-DXF")
+        package = actual["FLR-PLAN-DXF"]["content"]
+        (tmp_path / "package.zip").write_bytes(package)
+        truth = verify_cad_package_truth(package)
+        assert truth["verdict"] == "PASS" and truth["errors"] == [], truth
+        power = verify_downloaded_power_sheets(package, source, actual["FLR-PLAN-DXF"]["export_id"])
+        (tmp_path / "power-sheets.json").write_text(json.dumps(power, indent=2), encoding="utf-8")
+        assert all(not row["critical_failures"] for row in power), {
+            row["sheet_id"]: row["critical_failures"] for row in power if row["critical_failures"]}
+        rcp = verify_downloaded_rcp_sheets(package, source)
+        drawing = {"package_sha256": sha256(package).hexdigest(), "power": power, "rcp": rcp}
     snapshot = _load_schedule_snapshot(actual["LOAD-SCHEDULE"]["content"])
     displayed = {row["Circuit ID"]: row for row in snapshot["actual_rows"]}
     circuits = calculations["electrical"]["circuits"]
@@ -132,6 +157,6 @@ async def test_actual_conditioning_source_survives_db_cad_and_load_workbook(
     (tmp_path / "verified-readback.json").write_text(json.dumps({"scope": "LOCAL_REAL_API_NOT_NATIVE_OR_CLOUD",
         "project_id": project["id"], "spec_id": spec["id"], "design_run_id": run["id"],
         "ac_rooms": sorted(expected_rooms), "ac_count": expected_count,
-        "package_sha256": sha256(package).hexdigest(), "power": power, "rcp": rcp,
+        **drawing,
         "artifacts": {code: {key: value for key, value in item.items() if key != "content"}
                       for code, item in actual.items()}}, indent=2), encoding="utf-8")

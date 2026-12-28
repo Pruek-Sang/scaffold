@@ -2,12 +2,13 @@
 
 The kitchen counter of a new Run is frozen before the outlets are placed. An outlet at the usual low
 level behind that counter cannot be reached, so its draft level goes above the counter unless a window
-is there. Other furniture is a presentation layout. Devices behind it are named and never moved.
+is there. Bathroom outlets go to the level of the switches, away from floor water.
+Other furniture is a presentation layout. Devices behind it are named and never moved.
 """
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -15,6 +16,7 @@ from app.services.electrical_placement_model import ElectricalPlacementDraft, El
 
 ABOVE_COUNTER_M = 0.25  # Draft gap from the counter top to the box centre, pending the splashback design.
 WINDOW_GAP_M = 0.12
+WET_ROOM_LEVEL_M = 1.20  # Usual draft level in a bathroom, pending the zones and enclosure from the electrical engineer.
 REACH_M = 0.40
 WALL_TYPES = frozenset({"receptacle", "outlet", "switch"})
 
@@ -65,6 +67,29 @@ def with_counter_outlets(
         return replace(device, properties={
             **device.properties, "mounting_height_m": level, "mounting_height_status": "derived_preliminary",
             "counter_review": {**source, "result": "RAISED"}})
+
+    updated = tuple(lift(d) for d in model.placements)
+    return replace(model, placements=updated, model_hash=_model_hash(updated))
+
+
+def with_wet_room_outlets(
+    model: ElectricalPlacementModel, wet_rooms: Collection[str], walls: Sequence[Mapping[str, Any]],
+    openings: Sequence[Mapping[str, Any]], room_floors: Mapping[str, str],
+) -> ElectricalPlacementModel:
+    """Raise the low outlets of a bathroom. Keep every position, circuit and quantity."""
+    hosts = {str(wall["id"]): wall for wall in walls}
+
+    def lift(device: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
+        low = device.properties.get("mounting_height_m")
+        if (device.device_type != "receptacle" or low is None or low >= WET_ROOM_LEVEL_M
+                or device.room_id is None or device.room_id not in wet_rooms):
+            return device
+        source = {"basis": "bathroom_outlet_level/1", "low_level_m": low}
+        if _window_in_front((device.x_m, device.y_m), WET_ROOM_LEVEL_M, room_floors[device.room_id], hosts, openings):
+            return replace(device, properties={**device.properties, "wet_room_review": {**source, "result": "WINDOW_ABOVE"}})
+        return replace(device, properties={
+            **device.properties, "mounting_height_m": WET_ROOM_LEVEL_M, "mounting_height_status": "derived_preliminary",
+            "wet_room_review": {**source, "result": "RAISED"}})
 
     updated = tuple(lift(d) for d in model.placements)
     return replace(model, placements=updated, model_hash=_model_hash(updated))

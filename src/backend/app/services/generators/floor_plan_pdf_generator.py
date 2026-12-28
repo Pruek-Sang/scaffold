@@ -1413,7 +1413,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             ) if room_ceilings(input_data) else None
             notes.append(codes or "ตรวจรายการวัสดุพื้นและสถานะราคาใน BOQ-ARCH")
         if any(result.entry.values()):
-            notes.append("ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ")
+            notes.append("ขั้นทางเข้าอ่านจากแบบ 3 มิติ ราคาดูงบทั้งหลัง")
         elif any(entry.values()):
             notes.append("ทางเข้ามีขั้นและฐาน ดูแผ่นวัสดุใน A2")
         skipped = [key for chain in result.chains.values() for key in chain.skipped_ids]

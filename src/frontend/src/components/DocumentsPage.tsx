@@ -230,7 +230,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               <p id="preview-pack-notice">
                 รวมเฉพาะไฟล์ที่พร้อมในรอบนี้{" "}
                 {documents.filter((doc) => doc.status === "live").length}/
-                {documents.length} รายการ รวม PDF, Excel, CAD, IFC และ AutoLISP
+                {documents.length} รายการ รวม PDF, Excel, CAD และ IFC
                 เมื่อสร้างครบ
                 <strong>ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง</strong>
               </p>

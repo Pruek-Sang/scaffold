@@ -194,16 +194,15 @@ def doc_signature(code, data):
     if code == "BIM-MODEL":
         require(b"ISO-10303-21;" in data and b"END-ISO-10303-21;" in data, "IFC")
         return dict(Counter(re.findall(r"=\s*(IFC[A-Z0-9_]+)\(", data.decode("utf8"))))
-    require(code == "AUTOLISP" and len(data) > 100, "unexpected document")
-    return True
+    require(False, "unexpected document")
 
 
 def documents(client, row, baseline, out, result):
     case = row["case"]
     prefix = f"document-{case}-"
-    paths = sorted((p for p in baseline.glob(prefix + "*") if p.suffix in (".pdf", ".xlsx", ".ifc", ".lsp")),
+    paths = sorted((p for p in baseline.glob(prefix + "*") if p.suffix in (".pdf", ".xlsx", ".ifc")),
                    key=lambda p: (p.stem.endswith("-A-00"), p.name))
-    require(len(paths) == 31, "baseline documents")
+    require(len(paths) == 30, "baseline documents")
     rows = client.prepare_documents(row["run"], [ref.stem.removeprefix(prefix) for ref in paths])
     for ref in paths:
         code = ref.stem.removeprefix(prefix)
@@ -298,7 +297,7 @@ def main():
             require(view["status"] == "PASS" and view["run"] == record["run"]
                     and len(view["shots"]) == (18 if family == "hip" else 17), "viewer")
             require(record["comparisons"] and all(record["comparisons"].values()), "values")
-            require(len(record["documents"]) == 31 and all(d["match"] for d in record["documents"].values()), "documents")
+            require(len(record["documents"]) == 30 and all(d["match"] for d in record["documents"].values()), "documents")
         report.update(stage="complete", status="CHECKED")
     except Exception as exc:
         report["errors"].append([client.stage if isinstance(exc, ParityError) else report["stage"], reason(exc)])

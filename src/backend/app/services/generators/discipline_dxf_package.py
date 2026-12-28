@@ -38,7 +38,9 @@ from app.services.generators.cad_package_contract import (
     wet_room_source_context,
 )
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
-from app.services.generators.dxf_instance_attributes import add_properties, show_tag, spec_revision
+from app.services.generators.dxf_instance_attributes import (
+    FOOTING_ATTRS, add_properties, place_symbol, show_tag, spec_revision,
+)
 from app.services.generators.opening_marks import print_opening_marks
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
@@ -491,13 +493,14 @@ def _is_fixture_insert(entity: Any) -> bool:
 
 def _is_item_insert(entity: Any) -> bool:
     return entity.dxftype() == "INSERT" and bool(
-        {"SANITARY_FIXTURE", "DEVICE", "OPENING", "STRUCTURAL_COLUMN_SOURCE"}.intersection(_xdata_values(entity))
+        {"SANITARY_FIXTURE", "DEVICE", "OPENING", "STRUCTURAL_COLUMN_SOURCE", "STRUCTURAL_FOOTING_SOURCE",
+         "ARCH_DETAIL", "RCP_LIGHT", "RCP_SWITCH", "GRID"}.intersection(_xdata_values(entity))
     )
 
 
 def _opening_parts(entity: Any) -> Iterator[Any]:
-    """Measure individual jambs, leaves and swings in WCS without exploding the INSERT."""
-    if entity.dxftype() == "INSERT" and "OPENING" in _xdata_values(entity):
+    """Measure the separate outlines of one plan symbol in WCS without exploding the INSERT."""
+    if entity.dxftype() == "INSERT" and {"OPENING", "ARCH_DETAIL", "GRID"}.intersection(_xdata_values(entity)):
         yield from entity.virtual_entities()
     else:
         yield entity
@@ -907,6 +910,9 @@ def _project_group(
                 target_entity.dxf.rotation = float(
                     source_entity.dxf.get("rotation", 0.0)
                 )
+            elif source_entity.dxftype() == "INSERT" and "GRID" in _xdata_values(source_entity):
+                for attribute in target_entity.attribs:
+                    attribute.dxf.rotation = 0.0
         _restore_xdata(
             source_entity,
             target_entity,
@@ -2377,6 +2383,9 @@ def _normalize_text_for_scale(
             if entity_type == "TEXT":
                 if float(entity.dxf.get("height", 0.0)) < required_model_height:
                     entity.dxf.height = required_model_height
+            elif entity_type == "INSERT" and "GRID" in _xdata_values(entity):
+                for attribute in entity.attribs:
+                    attribute.dxf.height = max(float(attribute.dxf.height), required_model_height)
             elif entity_type == "MTEXT":
                 if float(entity.dxf.get("char_height", 0.0)) < required_model_height:
                     entity.dxf.char_height = required_model_height
@@ -2768,7 +2777,7 @@ def _move_room_dimensions_outside_adjacent_rooms(
         _entity_bounds((entity,)) for entity in entities
         if (entity.dxftype() in {"TEXT", "MTEXT"}
             and not set(_xdata_values(entity)) & {"ROOM", "RCP_ROOM"})
-        or (entity.dxftype() == "CIRCLE" and "GRID" in _xdata_values(entity))
+        or (entity.dxftype() in {"CIRCLE", "INSERT"} and "GRID" in _xdata_values(entity))
     ]
     device_bounds = [
         _entity_bounds((entity,)) for entity in entities
@@ -4954,6 +4963,27 @@ def _move_north_markers_to_paper(
         modelspace.delete_entity(entity)
     if north:
         _fit_paper_north_to_plotted_text(north, layout, viewport)
+        _group_paper_north(north, layout)
+
+
+def _group_paper_north(north: Sequence[Any], layout: Any) -> None:
+    """Deliver the packed marker as one symbol. Each part keeps its role for the direction check."""
+    stem = next(entity for entity in north if _xdata_value(entity, "north_component") == "stem")
+    shapes: list[tuple[Any, ...]] = []
+    for entity in north:
+        role = {"north_component": _xdata_value(entity, "north_component")}
+        if entity.dxftype() == "LINE":
+            shapes.append(("line", entity.dxf.start, entity.dxf.end, role))
+        else:
+            shapes.append(("text", entity.dxf.text, entity.get_placement()[1], entity.dxf.height,
+                           entity.dxf.style, role))
+    place_symbol(
+        layout, "SC_A_WCS_NORTH", shapes, (stem.dxf.start.x, stem.dxf.start.y), layer="X-NORT", sized=True,
+        xdata=[(tag.code, tag.value) for tag in stem.get_xdata(APPID_SCAFFOLD)
+               if not str(tag.value).startswith("north_component=")],
+    )
+    for entity in north:
+        layout.delete_entity(entity)
 
 
 def _fit_paper_north_to_plotted_text(
@@ -6138,7 +6168,7 @@ def _rcp_overview_catalog(entities: Sequence[Any], sheet: CadSheetContract,
         raise ValueError(f"{sheet.sheet_id}: incomplete RCP source details")
     targets = {}
     for symbol in entities:
-        if symbol.dxftype() != "CIRCLE" or not set(_xdata_values(symbol)) & {"RCP_LIGHT", "RCP_SWITCH"}:
+        if symbol.dxftype() not in {"CIRCLE", "INSERT"} or not set(_xdata_values(symbol)) & {"RCP_LIGHT", "RCP_SWITCH"}:
             continue
         identity = _xdata_value(symbol, "device_id")
         candidates = [row.sheet_id for row in details if row.viewport_crop_mode is None
@@ -6738,11 +6768,8 @@ def _draw_structural_preliminary(
             )]
             center = rotation.transform((x + width_mm / 2.0, y + length_mm / 2.0, 0.0))
             layer = _direct_layer(document, "S-FOOT", sheet)
-            entity = modelspace.add_lwpolyline(
-                [(point.x, point.y) for point in corners],
-                close=True,
-                dxfattribs={"layer": layer},
-            )
+            entity = _place_footing(modelspace, (center.x, center.y), width_mm, length_mm, layer)
+            entity.dxf.rotation = -building_rotation_deg
             _tag_direct_entity(
                 entity,
                 marker="STRUCTURAL_FOOTING_SOURCE",
@@ -6756,6 +6783,10 @@ def _draw_structural_preliminary(
                     f"source_status={footing.get('source_status') or 'needs_engineer_input'}",
                 ),
             )
+            add_properties(entity, FOOTING_ATTRS, xdata_strings(
+                f"footing_id={footing_id}", f"width_mm={width_mm:g}", f"length_mm={length_mm:g}",
+                f"source_status={footing.get('source_status') or 'needs_engineer_input'}",
+            ), width_mm, length_mm)
             rectangle_bounds = (min(p.x for p in corners), min(p.y for p in corners),
                                 max(p.x for p in corners), max(p.y for p in corners))
             bounds.append(rectangle_bounds)
@@ -6870,6 +6901,16 @@ def _draw_member_details(
     return (0.0, -HEIGHT * scale, WIDTH * scale, 0.0), len(items), layers
 
 
+def _place_footing(space: Any, centre: tuple[float, float], width: float, length: float, layer: str) -> Any:
+    """Insert one plan outline at its centre. Pads of the same size share one definition."""
+    x, y = centre
+    size = "x".join(str(value).removesuffix(".0") for value in (width, length))
+    return place_symbol(space, f"SC_S_FOOTING_{size}", [("loop", (
+        (x - width / 2, y - length / 2), (x + width / 2, y - length / 2),
+        (x + width / 2, y + length / 2), (x - width / 2, y + length / 2),
+    ))], centre, layer=layer, xdata=[])
+
+
 COLUMN_ATTRS = {
     "ITEM_ID": "column_id", "SOURCE_ID": "source_id", "TAG": "column_label",
     "GRID": "grid_ref", "FLOOR": "floor_number", "WIDTH_MM": "section_width_mm",
@@ -6893,16 +6934,16 @@ def _draw_structural_v2(
         _tag_direct_entity(entity, marker=marker, sheet=sheet, discipline="structural",
                            source_layer=layer, extra=("coordinate_frame=WCS", "civil_source=V2", *extra))
 
-    def rectangle(
-        layer: str, marker: str, x: float, y: float, w: float, depth: float, extra: tuple[str, ...],
-    ) -> None:
-        outline(layer, marker, [(x, y), (x + w, y), (x + w, y + depth), (x, y + depth)], extra)
-
     for row in _rows(source.get("footings")) if floor == ground else []:
         x, y, width, length = (float(row[key]) for key in ("x_mm", "y_mm", "width_mm", "length_mm"))
         code = str(row["id"])
         identity = (f"footing_id={code}", f"long_axis={row.get('long_axis') or '-'}")
-        rectangle("S-FOOT", "STRUCTURAL_FOOTING_SOURCE", x, y, width, length, identity)
+        pad = _place_footing(modelspace, (x + width / 2.0, y + length / 2.0), width, length, layers["S-FOOT"])
+        _tag_direct_entity(pad, marker="STRUCTURAL_FOOTING_SOURCE", sheet=sheet, discipline="structural",
+                           source_layer="S-FOOT", extra=("coordinate_frame=WCS", "civil_source=V2", *identity))
+        add_properties(pad, FOOTING_ATTRS, xdata_strings(
+            *identity, f"width_mm={width:g}", f"length_mm={length:g}", f"source_status={sheet.source_status}",
+        ), width, length)
         _draw_text(document, modelspace, code, (x + width / 2.0, y + length / 2.0),
                    height=165.0, base_layer="S-ANNO", marker="STRUCTURAL_FOOTING_LABEL",
                    sheet=sheet, discipline="structural", extra=identity)

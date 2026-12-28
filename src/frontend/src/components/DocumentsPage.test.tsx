@@ -125,8 +125,8 @@ describe("DocumentsPage", () => {
     const generateAllCodes = DOCUMENTS.filter(
       (document) => document.generateAll !== false,
     ).map((document) => document.code);
-    expect(generateAllCodes).toHaveLength(32);
-    expect(new Set(generateAllCodes).size).toBe(32);
+    expect(generateAllCodes).toHaveLength(31);
+    expect(new Set(generateAllCodes).size).toBe(31);
     expect(generateAllCodes).toEqual(
       expect.arrayContaining(["A-00", "A-11", "A-12", "A-24", "BIM-MODEL"]),
     );
@@ -309,7 +309,7 @@ describe("DocumentsPage", () => {
       wrapper: createWrapper(),
     });
 
-    expect(DOCUMENTS.length).toBe(32);
+    expect(DOCUMENTS.length).toBe(31);
     const cadSet = screen.getByRole("region", { name: "CAD Set" });
     for (const title of [
       "Cover & Drawing Index",
@@ -392,32 +392,34 @@ describe("DocumentsPage", () => {
     const unreadableBlob = new Blob(["unreadable".repeat(32)], {
       type: "text/plain",
     });
-    Object.defineProperty(unreadableBlob, "text", {
+    Object.defineProperty(unreadableBlob, "slice", {
       configurable: true,
-      value: vi.fn().mockRejectedValue(new Error("text parser failed")),
+      value: () => ({
+        text: vi.fn().mockRejectedValue(new Error("text parser failed")),
+      }),
     });
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([
       {
-        document_code: "AUTOLISP",
-        document_name: "AutoLISP Script",
+        document_code: "BIM-MODEL",
+        document_name: "BIM Model (IFC4)",
         exported_at: "2026-05-18T00:00:00Z",
-        file_format: "lsp",
+        file_format: "ifc",
         file_size_bytes: unreadableBlob.size,
-        id: "export-lsp",
+        id: "export-ifc",
       },
     ]);
     vi.spyOn(api, "downloadExportFile").mockResolvedValue({
       blob: unreadableBlob,
       contentType: "text/plain",
-      filename: "AUTOLISP.lsp",
+      filename: "BIM-MODEL.ifc",
     });
 
     render(<DocumentsPage projectId="proj-001" />, {
       wrapper: createWrapper(),
     });
 
-    const title = await screen.findByText("AutoLISP Script");
+    const title = await screen.findByText("BIM Model (IFC4)");
     const card = title.closest("[data-testid='document-card']");
     expect(card).not.toBeNull();
     await userEvent.click(
@@ -539,7 +541,7 @@ describe("DocumentsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens each of the 30 finished files while the CAD package and cover are missing", async () => {
+  it("opens each of the 29 finished files while the CAD package and cover are missing", async () => {
     // As seen on HIP right, where these two files were still being made.
     const missing = ["FLR-PLAN-DXF", "A-00"];
     const projectName = `บ้านตัวอย่าง ${"ชื่อโครงการยาว-".repeat(12)}V12`;
@@ -578,9 +580,9 @@ describe("DocumentsPage", () => {
 
     expect(
       await screen.findAllByRole("button", { name: "Preview" }),
-    ).toHaveLength(30);
+    ).toHaveLength(29);
     expect(screen.getByText(/พร้อมดาวน์โหลดแล้ว/)).toHaveTextContent(
-      "30/32 รายการ",
+      "29/31 รายการ",
     );
     expect(screen.getByText(projectName)).toBeInTheDocument();
 
@@ -605,7 +607,7 @@ describe("DocumentsPage", () => {
       fireEvent.click(within(dialog).getByText("Close"));
       expect(dialog).not.toBeInTheDocument();
     }
-    expect(download).toHaveBeenCalledTimes(30);
+    expect(download).toHaveBeenCalledTimes(29);
 
     const category = screen.getByTestId("generate-category-CAD Set");
     expect(category).toHaveTextContent("สร้างหมวดนี้ (2)");
@@ -615,7 +617,6 @@ describe("DocumentsPage", () => {
   }, 20_000);
 
   it.each([
-    ["AUTOLISP", "text/plain", "lsp", ""],
     ["BIM-MODEL", "application/x-step", "ifc", ""],
     // This package cannot be read, and the button must say so.
     ["FLR-PLAN-DXF", "application/zip", "zip", "unverified "],
@@ -721,11 +722,11 @@ describe("DocumentsPage", () => {
       progress,
     );
     await vi.advanceTimersByTimeAsync(7 * 60_000);
-    expect(progress).toHaveBeenLastCalledWith(26, 32);
+    expect(progress).toHaveBeenLastCalledWith(26, 31);
     fetchFiles.mockResolvedValue(files);
     await vi.advanceTimersByTimeAsync(5_000);
     await expect(result).resolves.toEqual(files);
-    expect(progress).toHaveBeenLastCalledWith(32, 32);
+    expect(progress).toHaveBeenLastCalledWith(31, 31);
     expect(fetchFiles).toHaveBeenLastCalledWith("run-001", undefined, "slow");
     client.clear();
   });
@@ -1257,16 +1258,19 @@ describe("DocumentsPage", () => {
     }));
     vi.spyOn(api, "fetchDesignRunExports").mockImplementation(async (run) => [
       {
-        document_code: "AUTOLISP",
-        document_name: "AutoLISP Script",
+        document_code: "BIM-MODEL",
+        document_name: "BIM Model (IFC4)",
         exported_at: "2026-05-18T00:00:00Z",
-        file_format: "lsp",
+        file_format: "ifc",
         file_size_bytes: 128,
         id: `file-${run}`,
       },
     ]);
     const file = (id: string): api.ExportDownload => ({
-      blob: new Blob([id]),
+      // jsdom may not read a blob as text.
+      blob: Object.assign(new Blob([id]), {
+        slice: () => ({ text: async () => id }) as Blob,
+      }),
       contentType: "application/zip",
       filename: `${id}.zip`,
     });
@@ -1334,7 +1338,7 @@ describe("DocumentsPage", () => {
         });
       },
       open: async () => {
-        const title = await screen.findByText("AutoLISP Script");
+        const title = await screen.findByText("BIM Model (IFC4)");
         const card = title.closest<HTMLElement>(
           "[data-testid='document-card']",
         )!;
@@ -2753,7 +2757,7 @@ describe("DocumentsPage", () => {
     const document = buildDocuments(
       await api.fetchDesignRunExports("run-v1"),
       schedule,
-    ).find((item) => item.code === "AUTOLISP")!;
+    ).find((item) => item.code === "BIM-MODEL")!;
     let drop = () => {};
     const view = render(
       <DocumentPreviewModal

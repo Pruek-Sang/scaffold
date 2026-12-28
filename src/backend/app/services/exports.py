@@ -62,7 +62,6 @@ from app.services.generators import (
     FloorPlanPDFGenerator,
     DXFGenerator,
     PipeLayoutGenerator,
-    AutoLISPGenerator,
     SectionGenerator,
     RoofPlanGenerator,
     FoundationPlanGenerator,
@@ -325,7 +324,6 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "FLR-PLAN-PDF": lambda: FloorPlanPDFGenerator(),
     "FLR-PLAN-DXF": lambda: DXFGenerator(),
     "PIPE-LAYOUT": lambda: PipeLayoutGenerator(),
-    "AUTOLISP": lambda: AutoLISPGenerator(),
     # Construction document generators (Phase 7C)
     "A6": lambda: SectionGenerator(),
     "A7": lambda: RoofPlanGenerator(),
@@ -2376,7 +2374,6 @@ class ExportService:
             "A2",
             "E3",
             "E4",
-            "AUTOLISP",
             "A-11",
             "A-12",
             "A-24",

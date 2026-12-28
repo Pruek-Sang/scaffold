@@ -50,7 +50,6 @@ DOCUMENT_GENERATOR_CODES: tuple[str, ...] = (
     "FLR-PLAN-PDF",
     "FLR-PLAN-DXF",
     "PIPE-LAYOUT",
-    "AUTOLISP",
 )
 
 PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
@@ -74,7 +73,6 @@ PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
         "BOQ-DW",
         "LOAD-SCHEDULE",
         "FIXTURE-SCHEDULE",
-        "AUTOLISP",
     ),
 }
 
@@ -86,7 +84,7 @@ OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
         "A2", "A3", "A4", "A6", "A7", "A-11", "A-12", "A-24", "C4", "E3", "E4",
         "PIPE-LAYOUT", "SLD", "BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC",
         "BOQ-DW", "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
-        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3", "AUTOLISP",
+        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3",
     ),
     "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
     "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
@@ -116,7 +114,6 @@ DOC_DISCIPLINE: dict[str, str] = {
     "FLR-PLAN-PDF": "architecture",
     "FLR-PLAN-DXF": "architecture",
     "PIPE-LAYOUT": "sanitary",
-    "AUTOLISP": "contractor",
     "VALIDATION-REPORT": "validation",
     "AUDIT-PACK": "audit",
     "CALC-APPENDIX": "calculation",
@@ -373,10 +370,7 @@ async def build_project_package(
         and _valid_export_content(export_map[code]) is not None
         and (not preview or (
             export_map[code].design_run_id == design_run.id
-            and (
-                export_map[code].format == "lsp" if code == "AUTOLISP"
-                else export_map[code].format in {"pdf", "xlsx", "dxf", "zip", "ifc"}
-            )
+            and export_map[code].format in {"pdf", "xlsx", "dxf", "zip", "ifc"}
         ))
     )
     if preview and not optional_codes:
@@ -565,7 +559,6 @@ async def build_project_package(
                 f"โครงการ {project.code} · รอบ {design_run.id}\n"
                 f"ไฟล์พร้อมดาวน์โหลด {len(bundled_codes)}/{len(expected_codes)} รายการ\n"
                 "ชุดนี้รวมเฉพาะไฟล์ที่สร้างเสร็จแล้วในรอบเดียวกัน อาจยังมีข้อมูลสมมติและเอกสารไม่ครบ\n"
-                "AUTOLISP.lsp เป็นสคริปต์สำหรับ CAD โปรดตรวจเนื้อหาก่อนเรียกใช้\n"
                 "เปิด PDF เพื่อดูแบบ แตกไฟล์ FLR-PLAN-DXF.zip ก่อนแก้แบบ CAD "
                 "นำเข้า IFC ในโปรแกรม BIM หรือแก้ปริมาณและราคาใน Excel ตามไฟล์ที่มี\n"
                 "ก่อนนำไปใช้งานจริง ให้ตรวจสภาพพื้นที่ ผลดิน แนวเขต ระดับท่อ และสเปกอุปกรณ์ "

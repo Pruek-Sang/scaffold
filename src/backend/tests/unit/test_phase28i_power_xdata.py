@@ -7,7 +7,7 @@ import ezdxf
 import pytest
 
 from app.services.generators import cad_quality as qa
-from app.services.generators.dxf_generator import ElectricalContributor
+from app.services.generators.dxf_generator import CompositeAssembler, ElectricalContributor
 
 
 def _panel():
@@ -21,8 +21,8 @@ def _panel():
 
 
 def _readback(source=None):
-    drawing = ezdxf.new("R2018")
-    drawing.appids.add(qa.APPID_SCAFFOLD)
+    # The assembler registers the reusable symbols that a delivered plan places.
+    drawing = CompositeAssembler().doc
     ElectricalContributor().contribute(
         drawing.modelspace(), [source or _panel()], 0, 0, "fixture-run", 1, drawing_set_hash="a" * 64,
     )

@@ -47,7 +47,8 @@ def test_parking_reader_detects_altered_actual_geometry(floor, tmp_path: Path, c
     document = actual(floor, tmp_path)
     record = parking_access_readback(document, floor)
     if corruption == "wrong_aperture":
-        document.entitydb[record["door_source_ink"][0]["arc_handle"]].dxf.radius += 50
+        symbol = document.entitydb[record["door_source_ink"][0]["symbol_handle"]]
+        symbol.block().query("ARC").first.dxf.radius += 50
     else:
         car = document.entitydb[record["vehicles"][0]["body_handle"]]
         assert data(car)["quantity_source"] == "false"

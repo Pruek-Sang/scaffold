@@ -144,7 +144,8 @@ def test_dxf_round_trip_rejects_changed_actual_records(actual_geometry_archive: 
         entity = next(iter(document.modelspace().query('LINE[layer=="A-WALL"]')))
         entity.dxf.start = entity.dxf.start + (1., 0., 0.)
     elif mutation == "arc_radius":
-        next(iter(document.modelspace().query("ARC"))).dxf.radius += 1.
+        # Door swings live inside their reusable block.
+        next(e for block in document.blocks if not block.is_any_layout for e in block.query("ARC")).dxf.radius += 1.
     elif mutation == "polyline_bulge":
         entity = next(iter(document.modelspace().query("LWPOLYLINE")))
         points = list(entity.get_points("xyseb"))
@@ -217,7 +218,7 @@ def test_dxf_exterior_wall_loop_is_closed_from_canonical_wall_model(actual_geome
 
 @pytest.mark.current
 def test_dxf_door_and_window_blocks_carry_object_xdata(actual_geometry_archive: tuple[bytes, Path]) -> None:
-    """Historical name retained; native LINE/ARC symbols need not be block INSERTs."""
+    """Each door, window and passage is one block with its own source ID and exact outlines."""
     content, directory = actual_geometry_archive
     result = verify_opening_geometry(content, json.loads((directory / "source-input.json").read_text()))
     assert result["verdict"] == "PASS" and result["archive_sha256"] == sha256(content).hexdigest()
@@ -350,12 +351,14 @@ def test_actual_plan_source_reader_rejects_changed_ink(actual_geometry_archive: 
         walls = {str(w["id"]): w for w in source["dxf_composition"]["floors"][0]["wall_segments"]}
         target = next(e for e in entities if abs(e.dxf.start.distance(e.dxf.end)-walls[plan_tags(e)["wall_id"]]["thickness_mm"]) < .001)
     elif mutation == "opening_radius":
-        target = next(e for e in entities if e.dxftype() == "ARC")
+        target = next(part for e in entities for part in doc.blocks[e.dxf.name].query("ARC"))
     elif mutation == "opening_swing_status":
         target = next(e for e in entities if "swing_status" in plan_tags(e))
     if mutation in {"wall_face_deleted", "wall_endcap", "opening_deleted", "copied_opening", "cropped_opening"}:
         msp.delete_entity(target)
-    elif mutation in {"wall_face_shifted", "opening_position", "copied_wall", "cropped_wall"}:
+    elif mutation == "opening_position":
+        target.dxf.insert += (1., 0., 0.)
+    elif mutation in {"wall_face_shifted", "copied_wall", "cropped_wall"}:
         target.dxf.start += (1., 0., 0.)
     elif mutation in {"wall_face_duplicate", "opening_duplicate"}:
         msp.add_entity(target.copy())
@@ -371,7 +374,7 @@ def test_actual_plan_source_reader_rejects_changed_ink(actual_geometry_archive: 
     elif mutation == "opening_layer":
         target.dxf.layer = "A-WALL"
     elif mutation == "opening_z":
-        target.dxf.start += (0., 0., 1.)
+        target.dxf.insert += (0., 0., 1.)
     else:
         key = {"wall_id": "wall_id", "wall_room": "room_id", "opening_id": "opening_id", "opening_host": "host_wall_id",
                "wall_status": "source_status", "opening_swing_status": "swing_status", "copied_rotation": "wcs_rotation_deg",

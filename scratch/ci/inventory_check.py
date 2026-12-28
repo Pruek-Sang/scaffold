@@ -23,11 +23,17 @@ def modules(root: Path = ROOT) -> set[str]:
 
 def named_by_ci(root: Path = ROOT) -> set[str]:
     """Modules that a suite or a runner script names."""
+    from q51 import registered_files
+
     files = [root / "scratch/ci/regression_suites.json", root / "scratch/ci/regression.py",
              root / ".github/workflows/scaffold.yml", *(root / "scratch/ci/github").glob("*.sh"),
              root / "scratch/ci/github/worker.py"]
-    return {name for path in files for line in path.read_text(encoding="utf8").splitlines()
-            if not line.lstrip().startswith("#") for name in MODULE.findall(line)}
+    registered = {name for path in files for line in path.read_text(encoding="utf8").splitlines()
+                  if not line.lstrip().startswith("#") for name in MODULE.findall(line)}
+    q51 = registered_files(root)
+    if overlap := registered & q51:
+        raise ValueError(f"Review duplicate Q51 registrations: {sorted(overlap)}")
+    return registered | q51
 
 
 def file_problems(present: set[str], named: set[str], unlisted: list[str]) -> list[str]:

@@ -151,7 +151,7 @@ THAI_SEISMIC_PROVINCE_PRESETS: dict[str, dict[str, float | str]] = {
     "chiang_rai": {"zone": "Northern High Seismic", "sds_g": 0.85, "sd1_g": 0.40, "soil_class": "D"},
     "kanchanaburi": {"zone": "Western Fault Zone", "sds_g": 0.67, "sd1_g": 0.38, "soil_class": "D"},
     "phuket": {"zone": "Southern Andaman", "sds_g": 0.35, "sd1_g": 0.20, "soil_class": "D"},
-    "chonburi": {"zone": "Eastern Low Seismic", "sds_g": 0.17, "sd1_g": 0.09, "soil_class": "D"},
+    "chonburi": {"zone": "Eastern Low Seismic", "sds_g": 0.18, "sd1_g": 0.09, "soil_class": "D"},
     "khon_kaen": {"zone": "Northeastern Low Seismic", "sds_g": 0.12, "sd1_g": 0.07, "soil_class": "D"},
     "nakhon_ratchasima": {"zone": "Northeastern Low Seismic", "sds_g": 0.14, "sd1_g": 0.07, "soil_class": "D"},
 }
@@ -164,7 +164,7 @@ def _finite_positive(value: Any) -> float | None:
     return f if math.isfinite(f) and f > 0 else None
 
 
-def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
+def resolve_civil_v2_profile(spec: dict[str, Any], *, storeys: int = 2) -> dict[str, Any]:
     """Build a frozen, deterministic Civil Level 2 profile from spec + optional Prompt/Brief fields."""
     profile = deepcopy(DEFAULT_CIVIL_V2_PROFILE)
     civil_spec = spec.get("civil")
@@ -264,16 +264,24 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
                 "note": "Explicit site seismic parameters supplied in spec.",
             }
 
-    # The province of the Brief gives reference values only. The frame has no lateral analysis, so the status stays
-    # open and the seismic combinations stay inactive until an engineer supplies the site values.
+    # The province of the Brief either exempts the house or gives the draft values of the lateral analysis. An engineer
+    # confirms the site class, and explicit site values above always win.
     if profile["seismic"]["status"] == "NEEDS_SITE_DATA":
         from app.services.calculators.province_basis import site_seismic
 
-        if (reference := site_seismic(spec.get("site"))) is not None:
+        if (reference := site_seismic(spec.get("site"), storeys)) is not None:
             profile["seismic"].update(
-                province=reference["province"], site_reference=reference,
-                note=f"Reference values for {reference['province']} only. Site class and lateral analysis pending.",
+                province=reference["province"], site_reference=reference, status=reference["status"],
+                design_category=reference["design_category"],
+                note=(f"Largest draft values of {reference['province']}, site class D assumed. Confirm district and soil."
+                      if reference["applied_to_frame"] else
+                      f"No seismic design needed for this house in {reference['province']}, {reference['exemption_clause']}. "
+                      "Engineer to confirm."),
             )
+            if reference["applied_to_frame"]:
+                profile["seismic"].update(sds_g=reference["sds_max_g"], sd1_g=reference["sd1_max_g"], soil_class="D")
+                if reference["basin"] == "ALL":
+                    profile["seismic"]["spectrum"] = reference["basin_spectrum"]
 
     # 4. Roof purlin section override
     purlin_sec = civil_spec.get("roof_purlin_section") or spec.get("roof_purlin_section")

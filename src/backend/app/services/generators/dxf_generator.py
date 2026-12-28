@@ -95,6 +95,7 @@ from app.services.generators.discipline_dxf_package import (
     _fit_elevation_presentation,
     _normalize_text_for_scale,
     _obstacle_segments,
+    _opening_parts,
     _place_room_label_group,
     _schedule_display_id,
     _segment_bbox_intersects,
@@ -162,7 +163,9 @@ from app.services.generators.electrical_panel_presentation import (
     build_panel_presentation,
 )
 from app.services.generators.dxf_instance_attributes import (
-    DEVICE_ATTRS, OPENING_ATTRS, add_properties, define_properties, spec_revision,
+    DEVICE_ATTRS, FURNITURE_ATTRS, OPENING_ATTRS, add_grid_label, add_properties, define_properties,
+    place_symbol,
+    spec_revision,
 )
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
@@ -896,8 +899,12 @@ def _fit_floor_room_names(
     # Reserve the complete opening envelope, including the inside of the swing.
     occupied = [
         _entity_bounds((entity,)) for entity in msp
-        if entity.dxf.layer in {"A-FIXT", "A-DOOR", "A-WIND"}
+        if entity.dxf.layer in {"A-DOOR", "A-WIND"}
     ]
+    occupied.extend(
+        _entity_bounds((part,)) for entity in msp if entity.dxf.layer == "A-FIXT"
+        for part in _opening_parts(entity)
+    )
     occupied.extend(
         _entity_bounds((part,)) for entity in msp if entity.dxftype() == "DIMENSION"
         for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}
@@ -1286,52 +1293,32 @@ class ArchitecturalDetailContributor:
     engineering sources. Their XDATA marks that boundary explicitly.
     """
 
-    @staticmethod
-    def _rect(
-        msp: Any,
-        x: float,
-        y: float,
-        width: float,
-        height: float,
-        xdata: list[tuple[int, str]],
-    ) -> int:
-        entity = msp.add_lwpolyline(
-            [
-                (x, y),
-                (x + width, y),
-                (x + width, y + height),
-                (x, y + height),
-            ],
-            close=True,
-            dxfattribs={"layer": "A-FIXT"},
-        )
-        entity.set_xdata(APPID_SCAFFOLD, xdata)
-        return 1
+    def __init__(self) -> None:
+        self._shapes: list[tuple[Any, ...]] = []
 
-    @staticmethod
-    def _line(
-        msp: Any,
-        start: tuple[float, float],
-        end: tuple[float, float],
-        xdata: list[tuple[int, str]],
-    ) -> int:
-        entity = msp.add_line(start, end, dxfattribs={"layer": "A-FIXT"})
-        entity.set_xdata(APPID_SCAFFOLD, xdata)
-        return 1
+    def _rect(self, x: float, y: float, width: float, height: float) -> None:
+        self._shapes.append(("loop", ((x, y), (x + width, y), (x + width, y + height), (x, y + height))))
 
-    @staticmethod
-    def _circle(
-        msp: Any,
-        center: tuple[float, float],
-        radius: float,
-        xdata: list[tuple[int, str]],
-    ) -> int:
-        entity = msp.add_circle(
-            center,
-            radius=max(radius, 20.0),
-            dxfattribs={"layer": "A-FIXT"},
-        )
-        entity.set_xdata(APPID_SCAFFOLD, xdata)
+    def _line(self, start: tuple[float, float], end: tuple[float, float]) -> None:
+        self._shapes.append(("line", start, end))
+
+    def _circle(self, center: tuple[float, float], radius: float) -> None:
+        self._shapes.append(("circle", center, max(radius, 20.0)))
+
+    def _place(self, msp: Any, kind: str, xdata: list[tuple[int, str]], item_id: str = "") -> int:
+        """Insert the collected outline as one movable item with its insertion point at the centre."""
+        points = [point for shape, *values in self._shapes for point in (
+            values if shape == "line" else values[0] if shape == "loop" else
+            [(values[0][0] + side * values[1], values[0][1] + side * values[1]) for side in (-1, 1)])]
+        left, right = min(p[0] for p in points), max(p[0] for p in points)
+        bottom, top = min(p[1] for p in points), max(p[1] for p in points)
+        data = [*xdata, *xdata_strings(
+            f"item_type={kind}", f"item_id={item_id}",
+            f"width_mm={right - left:g}", f"depth_mm={top - bottom:g}")]
+        item = place_symbol(msp, f"SC_A_{kind.upper()}", self._shapes, ((left + right) / 2, (bottom + top) / 2),
+                            layer="A-FIXT", xdata=data, sized=True)
+        add_properties(item, FURNITURE_ATTRS, data, right - left, top - bottom)
+        self._shapes = []
         return 1
 
     def contribute(
@@ -1367,16 +1354,26 @@ class ArchitecturalDetailContributor:
             from app.services.generators.arch_furniture_layout import build_room_furniture_layout
 
             ox, oy = offset_mm
+            items: dict[str, list[Any]] = {}
             for piece in build_room_furniture_layout(
                 room_id=room_id, room_type=normalized, x_m=(rx - ox) / 1000, y_m=(ry - oy) / 1000,
                 width_m=rw / 1000, depth_m=rh / 1000, fixtures=fixtures,
             ):
-                data = xdata if piece.presentation_fixture_type is None else [
-                    *xdata, (1000, f"presentation_fixture_type={piece.presentation_fixture_type}")]
-                x, y = piece.x_m * 1000 + ox, piece.y_m * 1000 + oy
-                w, d = piece.width_m * 1000, piece.depth_m * 1000
-                count += (self._circle(msp, (x + w / 2, y + d / 2), w / 2, data) if piece.shape == "circle"
-                          else self._rect(msp, x, y, w, d, data))
+                # The parts of one fixture, and the burners of one hob, are one item.
+                key = piece.fixture_id or (
+                    f"{room_id}:cooktop" if piece.category == "cooktop" else piece.item_id)
+                items.setdefault(key, []).append(piece)
+            for key, pieces in items.items():
+                for piece in pieces:
+                    x, y = piece.x_m * 1000 + ox, piece.y_m * 1000 + oy
+                    w, d = piece.width_m * 1000, piece.depth_m * 1000
+                    if piece.shape == "circle":
+                        self._circle((x + w / 2, y + d / 2), w / 2)
+                    else:
+                        self._rect(x, y, w, d)
+                fixture = pieces[0].presentation_fixture_type
+                count += self._place(msp, fixture or pieces[0].category, xdata if fixture is None else [
+                    *xdata, (1000, f"presentation_fixture_type={fixture}")], key)
             return count
 
         if "bed" in normalized:
@@ -1384,27 +1381,14 @@ class ArchitecturalDetailContributor:
             bed_h = min(max(rh * 0.56, 1400.0), 2100.0)
             bx = rx + (rw - bed_w) / 2.0
             by = ry + (rh - bed_h) / 2.0
-            count += self._rect(msp, bx, by, bed_w, bed_h, xdata)
-            count += self._line(msp, (bx, by + bed_h), (bx + bed_w, by + bed_h), xdata)
+            self._rect(bx, by, bed_w, bed_h)
+            self._line((bx, by + bed_h), (bx + bed_w, by + bed_h))
             pillow_gap = bed_w * 0.08
             pillow_w = (bed_w - pillow_gap * 3.0) / 2.0
             pillow_h = min(360.0, bed_h * 0.18)
-            count += self._rect(
-                msp,
-                bx + pillow_gap,
-                by + bed_h - pillow_h - pillow_gap,
-                pillow_w,
-                pillow_h,
-                xdata,
-            )
-            count += self._rect(
-                msp,
-                bx + pillow_gap * 2.0 + pillow_w,
-                by + bed_h - pillow_h - pillow_gap,
-                pillow_w,
-                pillow_h,
-                xdata,
-            )
+            self._rect(bx + pillow_gap, by + bed_h - pillow_h - pillow_gap, pillow_w, pillow_h)
+            self._rect(bx + pillow_gap * 2.0 + pillow_w, by + bed_h - pillow_h - pillow_gap, pillow_w, pillow_h)
+            count += self._place(msp, "bed", xdata, f"{room_id}:bed")
             return count
 
         if any(token in normalized for token in ("bath", "toilet", "wc")):
@@ -1417,49 +1401,24 @@ class ArchitecturalDetailContributor:
                 rx + margin + zone_w * 0.22,
                 ry + margin + zone_h * 0.28,
             )
-            count += self._circle(
-                msp,
-                toilet_center,
-                min(zone_w, zone_h) * 0.10,
-                toilet_xdata,
-            )
-            count += self._rect(
-                msp,
-                toilet_center[0] - min(zone_w * 0.11, 180.0),
-                toilet_center[1] + min(zone_h * 0.10, 180.0),
-                min(zone_w * 0.22, 360.0),
-                min(zone_h * 0.12, 220.0),
-                toilet_xdata,
-            )
+            self._circle(toilet_center, min(zone_w, zone_h) * 0.10)
+            self._rect(toilet_center[0] - min(zone_w * 0.11, 180.0), toilet_center[1] + min(zone_h * 0.10, 180.0),
+                       min(zone_w * 0.22, 360.0), min(zone_h * 0.12, 220.0))
+            count += self._place(msp, "water_closet", toilet_xdata, f"{room_id}:water_closet")
             shower_size = min(zone_w * 0.34, zone_h * 0.34, 900.0)
             shower_x = rx + rw - margin - shower_size
             shower_y = ry + margin
-            count += self._rect(
-                msp, shower_x, shower_y, shower_size, shower_size, shower_xdata
-            )
-            count += self._line(
-                msp,
-                (shower_x, shower_y),
-                (shower_x + shower_size, shower_y + shower_size),
-                shower_xdata,
-            )
-            count += self._line(
-                msp,
-                (shower_x + shower_size, shower_y),
-                (shower_x, shower_y + shower_size),
-                shower_xdata,
-            )
+            self._rect(shower_x, shower_y, shower_size, shower_size)
+            self._line((shower_x, shower_y), (shower_x + shower_size, shower_y + shower_size))
+            self._line((shower_x + shower_size, shower_y), (shower_x, shower_y + shower_size))
+            count += self._place(msp, "shower", shower_xdata, f"{room_id}:shower")
             vanity_w = min(zone_w * 0.30, 700.0)
             vanity_h = min(zone_h * 0.18, 450.0)
             vanity_x = rx + rw - margin - vanity_w
             vanity_y = ry + rh - margin - vanity_h
-            count += self._rect(msp, vanity_x, vanity_y, vanity_w, vanity_h, lavatory_xdata)
-            count += self._circle(
-                msp,
-                (vanity_x + vanity_w / 2.0, vanity_y + vanity_h / 2.0),
-                min(vanity_w, vanity_h) * 0.22,
-                lavatory_xdata,
-            )
+            self._rect(vanity_x, vanity_y, vanity_w, vanity_h)
+            self._circle((vanity_x + vanity_w / 2.0, vanity_y + vanity_h / 2.0), min(vanity_w, vanity_h) * 0.22)
+            count += self._place(msp, "lavatory", lavatory_xdata, f"{room_id}:lavatory")
             return count
 
         if "kitchen" in normalized:
@@ -1493,18 +1452,20 @@ class ArchitecturalDetailContributor:
                 if not draw_horizontal and not draw_vertical:
                     logger.warning("No preliminary kitchen counter clears the source door sweeps in room %s", room_id)
             if draw_horizontal:
-                count += self._rect(msp, *position(*horizontal), *horizontal[2:], xdata)
+                self._rect(*position(*horizontal), *horizontal[2:])
+                count += self._place(msp, "kitchen_counter", xdata, f"{room_id}:counter-h")
             if draw_vertical:
-                count += self._rect(msp, *position(*vertical), *vertical[2:], xdata)
+                self._rect(*position(*vertical), *vertical[2:])
+                count += self._place(msp, "kitchen_counter", xdata, f"{room_id}:counter-v")
             sink_w = min(max(rw * 0.20, 450.0), 800.0)
             sink_h = counter_depth * 0.58
             sink_x = rx + margin + min(rw * 0.14, 600.0)
             sink_y = ry + rh - margin - counter_depth / 2.0 - sink_h / 2.0
             if draw_horizontal:
-                count += self._rect(
-                    msp, *position(sink_x, sink_y, sink_w, sink_h), sink_w, sink_h,
-                    [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
-                )
+                self._rect(*position(sink_x, sink_y, sink_w, sink_h), sink_w, sink_h)
+                count += self._place(
+                    msp, "kitchen_sink", [*xdata, (1000, "presentation_fixture_type=kitchen_sink")],
+                    f"{room_id}:kitchen_sink")
             if not draw_vertical:
                 return count
             cook_x = rx + rw - margin - counter_depth / 2.0
@@ -1516,32 +1477,19 @@ class ArchitecturalDetailContributor:
                 (-ring * 1.3, ring * 1.3),
                 (ring * 1.3, ring * 1.3),
             ):
-                count += self._circle(
-                    msp, position(cook_x + delta_x, cook_y + delta_y, 0, 0), ring, xdata
-                )
+                self._circle(position(cook_x + delta_x, cook_y + delta_y, 0, 0), ring)
+            count += self._place(msp, "cooktop", xdata, f"{room_id}:cooktop")
             return count
 
         if "living" in normalized or "lounge" in normalized:
             sofa_w = min(max(rw * 0.46, 1200.0), 2400.0)
             sofa_h = min(max(rh * 0.16, 550.0), 850.0)
-            count += self._rect(
-                msp,
-                rx + margin,
-                ry + margin,
-                sofa_w,
-                sofa_h,
-                xdata,
-            )
+            self._rect(rx + margin, ry + margin, sofa_w, sofa_h)
+            count += self._place(msp, "sofa", xdata, f"{room_id}:sofa")
             table_w = min(max(rw * 0.22, 600.0), 1100.0)
             table_h = min(max(rh * 0.16, 450.0), 800.0)
-            count += self._rect(
-                msp,
-                rx + (rw - table_w) / 2.0,
-                ry + (rh - table_h) / 2.0,
-                table_w,
-                table_h,
-                xdata,
-            )
+            self._rect(rx + (rw - table_w) / 2.0, ry + (rh - table_h) / 2.0, table_w, table_h)
+            count += self._place(msp, "table", xdata, f"{room_id}:table")
             return count
 
         if "dining" in normalized:
@@ -1549,7 +1497,7 @@ class ArchitecturalDetailContributor:
             table_h = min(max(rh * 0.30, 700.0), 1100.0)
             tx = rx + (rw - table_w) / 2.0
             ty = ry + (rh - table_h) / 2.0
-            count += self._rect(msp, tx, ty, table_w, table_h, xdata)
+            self._rect(tx, ty, table_w, table_h)
             chair_radius = min(table_h * 0.12, 130.0)
             for center in (
                 (tx - margin * 0.45, ty + table_h / 2.0),
@@ -1559,7 +1507,8 @@ class ArchitecturalDetailContributor:
                 (tx + table_w * 0.30, ty + table_h + margin * 0.45),
                 (tx + table_w * 0.70, ty + table_h + margin * 0.45),
             ):
-                count += self._circle(msp, center, chair_radius, xdata)
+                self._circle(center, chair_radius)
+            count += self._place(msp, "dining_set", xdata, f"{room_id}:dining_set")
             return count
 
         if any(token in normalized for token in ("parking", "garage", "car")):
@@ -1567,7 +1516,7 @@ class ArchitecturalDetailContributor:
             car_h = min(max(rh * 0.62, 3200.0), 4800.0)
             cx = rx + (rw - car_w) / 2.0
             cy = ry + (rh - car_h) / 2.0
-            count += self._rect(msp, cx, cy, car_w, car_h, xdata)
+            self._rect(cx, cy, car_w, car_h)
             wheel_r = min(car_w * 0.06, 120.0)
             for center in (
                 (cx - wheel_r, cy + car_h * 0.24),
@@ -1575,13 +1524,15 @@ class ArchitecturalDetailContributor:
                 (cx - wheel_r, cy + car_h * 0.76),
                 (cx + car_w + wheel_r, cy + car_h * 0.76),
             ):
-                count += self._circle(msp, center, wheel_r, xdata)
+                self._circle(center, wheel_r)
+            count += self._place(msp, "car", xdata, f"{room_id}:car")
             return count
 
         if any(token in normalized for token in ("utility", "laundry")):
             from app.services.generators.arch_furniture_layout import utility_counter
 
-            count += self._rect(msp, *utility_counter(rx, ry, rw, rh, door_sweeps, unit=1000.0), xdata)
+            self._rect(*utility_counter(rx, ry, rw, rh, door_sweeps, unit=1000.0))
+            count += self._place(msp, "utility_counter", xdata, f"{room_id}:utility_counter")
         return count
 
 
@@ -3825,11 +3776,9 @@ class DXFGenerator(BaseGenerator):
             xdata = xdata_strings("GRID", f"axis={name}", audit_tag)
             line.set_xdata(APPID_SCAFFOLD, xdata)
             centre = end if vertical else start
-            bubble = msp.add_circle(centre, radius=120.0, dxfattribs={"layer": "A-GRID"})
-            bubble.set_xdata(APPID_SCAFFOLD, xdata)
-            label = msp.add_text(name, dxfattribs={"layer": "A-GRID", "height": 150})
-            label.set_placement(Vec2(centre), align=TextEntityAlignment.MIDDLE_CENTER)
-            label.set_xdata(APPID_SCAFFOLD, xdata)
+            head = place_symbol(msp, "SC_A_GRID_HEAD", [("circle", centre, 120.0)], centre,
+                                layer="A-GRID", xdata=xdata)
+            add_grid_label(head, name)
 
     def _draw_floor_plan_label(
         self,
@@ -4170,24 +4119,13 @@ class DXFGenerator(BaseGenerator):
         x = offset_x + total_w + 1200.0
         y = offset_y + max(1200.0, total_h - 1200.0)
         tip = (x + math.cos(angle) * size, y + math.sin(angle) * size)
-        base = (x, y)
-        stem = msp.add_line(base, tip, dxfattribs={"layer": "X-NORT"})
-        stem.set_xdata(
-            APPID_SCAFFOLD,
-            xdata_strings("NORTH", f"orientation={orientation}", audit_tag),
-        )
-        for head_angle in (angle + math.radians(150), angle - math.radians(150)):
-            head = (
-                tip[0] + math.cos(head_angle) * size * 0.35,
-                tip[1] + math.sin(head_angle) * size * 0.35,
-            )
-            line = msp.add_line(tip, head, dxfattribs={"layer": "X-NORT"})
-            line.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
-        label = msp.add_text("N", dxfattribs={"layer": "X-NORT", "height": 300})
-        label.set_placement(
-            Vec2(tip[0], tip[1] + 250), align=TextEntityAlignment.CENTER
-        )
-        label.set_xdata(APPID_SCAFFOLD, xdata_strings("NORTH", audit_tag))
+        heads = [(tip[0] + math.cos(head_angle) * size * 0.35, tip[1] + math.sin(head_angle) * size * 0.35)
+                 for head_angle in (angle + math.radians(150), angle - math.radians(150))]
+        # N stays upright, so the finished bearing is part of the symbol.
+        place_symbol(msp, "SC_A_NORTH", [
+            ("line", (x, y), tip), *(("line", tip, head) for head in heads),
+            ("text", "N", (tip[0], tip[1] + 250), 300., "Standard"),
+        ], (x, y), layer="X-NORT", xdata=xdata_strings("NORTH", f"orientation={orientation}", audit_tag), sized=True)
 
     def _draw_auxiliary_views(
         self,

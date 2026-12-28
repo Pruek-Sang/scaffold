@@ -20,7 +20,6 @@ from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerat
 from app.services.generators.sld_generator import SLDGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
 from app.services.generators.boq_generator import BOQGenerator
-from app.services.generators.autolisp_generator import AutoLISPGenerator
 from app.services.generators.structural_calc_generator import StructuralCalcGenerator
 from app.services.generators.pump_calc_generator import PumpCalcGenerator
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
@@ -64,7 +63,6 @@ class ArtifactOrchestrator:
             ("BOQ-SAN", BOQGenerator("BOQ-SAN")),
             ("BOQ-CONC", BOQGenerator("BOQ-CONC")),
             ("BOQ-DW", BOQGenerator("BOQ-DW")),
-            ("AUTOLISP", AutoLISPGenerator()),
             ("STR-CALC", StructuralCalcGenerator()),
             ("PUMP-CALC", PumpCalcGenerator()),
             ("PIPE-LAYOUT", PipeLayoutGenerator()),

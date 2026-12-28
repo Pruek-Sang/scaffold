@@ -44,6 +44,9 @@ Use Fast on push and the four Full + ROUND groups on main for closure. Require a
 
 #131 remains open. Follow #138 for MUJI/HIP proportions and recheck both hands before RF05 closure. The original queue stays at 7/12 and 37/61. No production, visual, engineering or construction approval.
 
+## Owner update · 28 December 2026 · CAD files with blocks
+The DXF package is a finished deliverable. Doors, windows, fixtures, furniture, lights, switches, devices, columns, footings, grid heads and north are named blocks with properties, and their counts match the model and BOQ. Current DXF readers run in CI through scratch/ci/q51_inventory.json and check_cad_blocks. AutoLISP is no longer issued. Its generator and files of earlier runs stay. This supersedes the DXF test retirement below. PRELIMINARY / NOT FOR CONSTRUCTION.
+
 ## Owner update · 17 December 2026 · documents, 2D and 3D
 DXF export remains available on request. Retire DXF-specific test and ticket closure requirements, including optional drawing ZIP/native readbacks, across all active and future RF issues. This supersedes historical DXF instructions below. Keep source geometry, engineering checks, section, elevation and floor PDFs, scales, schedules, BOQ, 3D and visual review. Use scratch/ci/document_scope.json and the CircleCI handoff. Earlier failures remain historical. Preview validation never authorizes an engineer or contractor release.
 

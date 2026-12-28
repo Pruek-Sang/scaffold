@@ -35,28 +35,15 @@ extra=(
   tests/services/test_phase28_mep_dxf_mapper.py::test_one_light_inventory_reaches_real_pdf_and_schedule_geometry
   tests/services/test_runtime_spec.py::test_brief_soil_units_and_explicit_value_survive_an_unrelated_revision
   tests/services/test_phase28_architectural_dxf_views.py::test_elevation_pdf_paints_roofs_and_walls_in_depth_order
-  # Read the issued workbooks and ZIP packages back on Fast. The main-only Full matrix owns both files too.
-  tests/semantic/test_xlsx_content.py
-  tests/semantic/test_zip_manifest.py
-  # Read printed sheets, placements and schedules in both Fast and Full.
-  tests/semantic/test_geometry_document_content.py
-  tests/semantic/test_pdf_architecture.py
-  tests/semantic/test_pdf_civil.py
-  tests/semantic/test_pdf_cross.py
-  tests/semantic/test_pdf_electrical.py
-  tests/semantic/test_pdf_sanitary.py
-  tests/semantic/test_phase28_electrical_placements.py
-  tests/semantic/test_xlsx_load_schedule.py
-  tests/semantic/test_xlsx_schedules.py
-  tests/semantic/test_document_controls.py
-  tests/semantic/test_document_text.py
-  tests/semantic/test_document_generators.py
-  tests/semantic/test_document_pdfs.py
-  tests/semantic/test_document_quality.py
+  # The Fast backend-documents matrix job owns the semantic modules in scaffold.yml.
   tests/unit/test_list_exports_metadata_query.py
   tests/unit/test_export_and_design_run_responsiveness.py
   tests/unit/test_brief_conversation_concurrency.py
   tests/unit/civil/test_civil_v2_benchmarks.py
+  tests/unit/civil/test_lateral_analysis.py
+  tests/unit/civil/test_rc_detailing_and_supports.py
+  tests/unit/test_roof_site_wind.py
+  tests/unit/test_structural_basis_register.py
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
   # Exercise the new BIM124 unit cases on Fast before they enter the main-only Full matrix.

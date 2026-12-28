@@ -14,6 +14,7 @@ from app.services.generators.discipline_dxf_package import _obstacle_segments
 from tests.helpers.report_rcp_cad import data, markers, rcp_control_convention, render_actual_rcp
 from tests.helpers.report_sanitary_cad import retained_sanitary_input
 from tests.helpers.report_rcp_export import verify_rcp_sheet_controls
+from tests.helpers.cad_symbols import symbol_parts
 
 
 @pytest.fixture
@@ -66,8 +67,8 @@ def test_actual_curved_controls_stay_inside_source_room_and_keep_every_value(act
             f"RCP_CURVE_ESCAPES_SOURCE_ROOM:{row['switch_id']}:{row['light_id']}")
         assert data(entity)["room_id"] == row["switch_room_id"]
         assert data(entity)["control_relation"] == "symbolic_not_physical_cable"
-        for symbol in document.modelspace().query("CIRCLE"):
-            if (not {"RCP_LIGHT", "RCP_SWITCH"}.intersection(markers(symbol))
+        for symbol in symbol_parts(document.modelspace()):
+            if (symbol.dxftype() != "CIRCLE" or not {"RCP_LIGHT", "RCP_SWITCH"}.intersection(markers(symbol))
                     or data(symbol)["device_id"] in {row["switch_id"], row["light_id"]}):
                 continue
             assert LineString(points).distance(Point(symbol.dxf.center.x, symbol.dxf.center.y)) >= symbol.dxf.radius+25.-1e-6, (

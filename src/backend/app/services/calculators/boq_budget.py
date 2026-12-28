@@ -95,6 +95,7 @@ def _unbilled_rate(
             "unbilled.gable_wall": "เทียบผนังมวลเบา 150 มม. ไม่รวมฉาบและทาสี",
             "unbilled.lintel": "เฉพาะคอนกรีต ไม่รวมแบบหล่อ เหล็กเสริมแยกแถว",
             "unbilled.short_column": "เฉพาะคอนกรีต ไม่รวมแบบหล่อและเหล็กเสริม",
+            "unbilled.porch": "เฉพาะคอนกรีต ไม่รวมแบบหล่อ เหล็กเสริม และผิว",
         }.get(ref, "คิดตามปริมาณสุทธิจากแบบ")
     if ref in book["site_pipes"]:
         basis = "ความยาวแนวแกน ไม่รวมข้อต่อและงานขุด"
@@ -297,7 +298,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                     raise ValueError(f"Duplicate rain pipe rate source {ref}")
                 rain_sizes[ref] = diameter
     unbilled = spec.get("unbilled_price_reference")
-    if unbilled is not None and unbilled != unbilled_price_snapshot():
+    if unbilled is not None and unbilled not in (unbilled_price_snapshot(), unbilled_price_snapshot(1)):
         raise ValueError("Invalid unbilled price reference")
     amounts: list[dict[str, Any]] = []
     covered: list[dict[str, Any]] = []

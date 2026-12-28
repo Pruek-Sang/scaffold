@@ -10,6 +10,7 @@ from ezdxf.path import make_path
 from shapely.geometry import LineString, Point, Polygon
 
 from tests.helpers.report_rcp_cad import data, markers
+from tests.helpers.cad_symbols import symbol_parts
 
 
 def verify_rcp_sheet_controls(document, sheet, floor, devices, rotation_deg, stair_sources=()):
@@ -39,7 +40,7 @@ def verify_rcp_sheet_controls(document, sheet, floor, devices, rotation_deg, sta
                and (str(row.room_id) in room_ids or str(row.id) in stair_polygons) and (row.device_type in {
                    "light", "light_fixture", "lighting_fixture"} or "switch" in row.device_type)}
     assert sources, ("RCP_EXPORT_EMPTY_SOURCE", identity)
-    circles = [entity for entity in entities if entity.dxftype() == "CIRCLE"
+    circles = [entity for entity in symbol_parts(entities) if entity.dxftype() == "CIRCLE"
                and {"RCP_LIGHT", "RCP_SWITCH"}.intersection(markers(entity))]
     assert Counter(data(entity)["device_id"] for entity in circles) == Counter({key: 1 for key in sources}), (
         "RCP_EXPORT_SYMBOL_INVENTORY", identity)

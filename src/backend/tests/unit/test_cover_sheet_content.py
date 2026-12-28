@@ -106,12 +106,12 @@ def test_package_keeps_whole_paths_and_counts_each_dxf_once():
     out = io.BytesIO()
     book.save(out)
     assert issued_sheets(out.getvalue(), "xlsx") == 2
-    formats = {"BIM-MODEL": "ifc", "FLR-PLAN-DXF": "zip", "AUTOLISP": "lsp"} | dict.fromkeys(WORKBOOKS, "xlsx")
+    formats = {"BIM-MODEL": "ifc", "FLR-PLAN-DXF": "zip"} | dict.fromkeys(WORKBOOKS, "xlsx")
     for codes in (tuple(DOCUMENTS), tuple(code for code in DOCUMENTS if code not in WORKBOOKS)):
         files = tuple((code, f"preview/PRELIMINARY_{at:02d}_{code}.{formats.get(code, 'pdf')}")
                       for at, code in enumerate(codes, 1))
         sheets = {code: issued_sheets(out.getvalue(), "xlsx") if code in WORKBOOKS else at + 10
-                  for at, code in enumerate(codes) if code not in {"BIM-MODEL", "AUTOLISP"}}
+                  for at, code in enumerate(codes) if code != "BIM-MODEL"}
         content = asyncio.run(CoverIndexGenerator().generate(GeneratorInput(
             project_id=UUID(int=1), project_name="Example", project_code="DRAFT", design_run_id=UUID(int=2),
             spec_version=1, drawing_index_files=files, drawing_index_sheets=sheets))).content

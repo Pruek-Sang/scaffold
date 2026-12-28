@@ -13,7 +13,7 @@ import pytest
 from shapely.geometry import Point, Polygon, box
 
 # Owner policy keeps CAD export callable but outside automated acceptance.
-RECORD_ONLY = {"FLR-PLAN-DXF", "AUTOLISP"}
+RECORD_ONLY = {"FLR-PLAN-DXF"}
 BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
 
 
@@ -34,9 +34,24 @@ def check_bearing_from_reactions(v2, pad):
             loads.append(f["D"] * rx["dead_kn"] + f["L"] * rx["live_kn"] +
                          f["Lr"] * rx["roof_live_kn"] + f["W"] * abs(rx[wind]))
         cases.setdefault(combo["limit_state"], {})[combo["id"]] = loads
+    # Wind and seismic force of the whole frame. A post outside the frame has no force of its own.
+    lateral = (v2.get("lateral_analysis") or {}).get("foot_axial") or {"cases": [], "p_kn": {}}
+    for index, combo in enumerate(lateral["cases"]):
+        f = {"L": 0.0, "Lr": 0.0, "W": 0.0, **combo["factors"]}
+        wind = "wind_uplift_kn" if f["W"] < 0 else "wind_down_kn"
+        loads = []
+        for label in labels:
+            rx = reactions[label]
+            push = lateral["p_kn"][label][index] if label in lateral["p_kn"] else 0.0
+            loads.append(f["D"] * rx["dead_kn"] + f["L"] * rx["live_kn"] + f["Lr"] * rx["roof_live_kn"]
+                         + f["W"] * abs(rx[wind]) + push)
+        # Both signs of the accidental torsion carry one name. The larger load governs.
+        known = cases[combo["limit_state"]].get(combo["combo_id"])
+        if known is None or sum(loads) > sum(known):
+            cases[combo["limit_state"]][combo["combo_id"]] = loads
     for state, key in (("SLS", "service_p_kn"), ("ULS", "factored_pu_kn")):
         loads = cases[state][pad[f"governing_{state.lower()}_id"]]
-        assert sum(loads) == max(map(sum, cases[state].values()))
+        assert sum(loads) == pytest.approx(max(map(sum, cases[state].values())), rel=0, abs=1e-9)
         assert round(sum(loads), 3) == pad[key]
     service = cases["SLS"][pad["governing_sls_id"]]
     area = pad["width_m"] * pad["length_m"]
@@ -82,7 +97,7 @@ def _register_pages(rcp):
     return [rcp[number] for number in held]
 
 
-async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair):
+async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair, *, delivery=None):
     """Return the run's output ledger. `rooms` is the current or historical room list by code."""
     from app.api.bim_lapin import _build_scene_for_run
     from app.models.run_results import DesignRun
@@ -105,11 +120,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if opening_schedule_type(opening) is not None:
             scheduled[str(opening["id"])] = opening
     kinds = Counter(str(o["opening_type"]) for o in openings.values())
+    if delivery:
+        delivery.pending = "Results"
+    result_rows = (await get(f"/design-runs/{run_id}/calc-results")).json()
+    calculations = {r["discipline"]: r["output_data"] for r in result_rows}
+    if delivery:
+        delivery.pending = "2D"
     canvas = (await get(f"/projects/{project}/canvas-data", params={"run_id": run_id})).json()
     drawn = {r["room_id"]: {**r, "floor": f["floor_number"]} for f in canvas["floors"] for r in f["rooms"]}
-    calculations = {r["discipline"]: r["output_data"]
-                    for r in (await get(f"/design-runs/{run_id}/calc-results")).json()}
+    if delivery:
+        delivery.pending = "3D"
+    scene, _ = await _build_scene_for_run(session, await session.get(DesignRun, UUID(run_id)))
+    viewer = (await get(f"/projects/{project}/design-runs/{run_id}/bim/scene.json")).json()
+    if delivery:
+        delivery.pending = "BOQ"
     boq = (await get(f"/design-runs/{run_id}/boq")).json()
+    if delivery:
+        await delivery.readback(session, result_rows, canvas, scene, viewer, boq)
     ledger = {}
 
     def check(output, test):
@@ -127,7 +154,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         ledger[output] = {"status": status, "detail": str(detail)}
 
     # Every document the product lists, through the same endpoints the Studio uses.
+    if delivery:
+        delivery.pending = "Registry"
     available = [row["code"] for row in (await get("/exports/available")).json()]
+    if delivery:
+        delivery.registry(available)
+        delivery.pending = "Documents"
+    export_ids = {}
     files, metadata = {}, {}
     keep = os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
     directory = Path(config.getoption("xmlpath")).resolve().parent if keep else None
@@ -161,6 +194,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 continue
             record = response.json()
             metadata[code] = record["metadata"]
+        export_ids[code] = record["id"]
         files[code] = (await get(f"/exports/{record['id']}/download")).content
         assert len(files[code]) == record["file_size_bytes"]
         if directory:
@@ -449,8 +483,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("2D-CANVAS", canvas_matches)
 
-    scene, _ = await _build_scene_for_run(session, await session.get(DesignRun, UUID(run_id)))
-    viewer = (await get(f"/projects/{project}/design-runs/{run_id}/bim/scene.json")).json()
     outlines = {s["room_id"]: Polygon(s["polygon_m"]) for s in scene["spaces"]}
 
     def scene_matches():
@@ -1117,6 +1149,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("BOQ-DW", opening_quantities)
 
+    def cad_blocks_match():
+        from tests.helpers.cad_block_readback import check_cad_blocks
+
+        return check_cad_blocks(
+            files["FLR-PLAN-DXF"], run_id=run_id, rooms=[str(room["id"]) for room in geometry["rooms"]],
+            openings=openings, scheduled=scheduled, lines=lines,
+            devices={d["id"]: d["type"] for d in calculations["electrical"]["coordination_devices"]},
+            fixtures=[f["fixture_id"] for f in calculations["sanitary"]["fixtures"]],
+            footings=[p["footing_code"] for p in calculations["civil"]["civil_v2"]["foundations"]],
+            columns=[(c["floor_number"], c["column_label"]) for c in geometry["ancillary_geometry"]["columns_v2"]])
+
+    if case.startswith(("hip", "muji")) and "FLR-PLAN-DXF" in files:
+        check("CAD-BLOCKS", cad_blocks_match)
+
     def finish_quantities():
         rows = {key: row["quantity"] for row in lines if row["kind"] == "floor_finish"
                 for key in row["quantity_trace"]}
@@ -1131,6 +1177,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         values = _workbook_values(files[code])
         assert values["design_run_id"] == run_id
         rows = json.loads(values["boq_truth_payload_json"])
+        if delivery:
+            delivery.prices(code, rows, values["boq_truth_status"])
         # A document without one priced line has proved no price, so it may not say PASS.
         assert values["boq_truth_status"] == ("PASS" if rows else "PRICE_PENDING"), values["boq_truth_status"]
         assert metadata[code]["boq_truth_status"] == values["boq_truth_status"]
@@ -1362,8 +1410,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
-                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber"} | (
-                {"unbilled.gable_wall"} if case.startswith("muji") else {"unbilled.guard_bars", "unbilled.guard_glass"})
+                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber",
+                                       "unbilled.porch", "unbilled.cladding"} | (
+                {"unbilled.gable_wall"} if case.startswith("muji") else {
+                    "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
             allowed = {r["ref"]: r for r in budget["items"] if r["group"] == "unbilled"}
             assert allowed.keys() == unbilled.keys()
@@ -3208,6 +3258,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
         assert not found["FOOTING_PLACE"]["rows"], found["FOOTING_PLACE"]["rows"]
         assert found["WET_ROOM_OUTLET"]["rows"]
+        # No outlet of a bathroom stays at the low level of the other rooms.
+        assert all(row["value"] >= 1200 for row in found["WET_ROOM_OUTLET"]["rows"]), found["WET_ROOM_OUTLET"]["rows"]
         from app.services.calculators.roof_beam_boxes import beams_through_ceilings, roof_beam_bodies
 
         # No beam passes through a board: each one stands in a wall or in its own box.
@@ -3241,6 +3293,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("CALCULATIONS", calculated)
 
+    # Preserve the result of the file and quantity checks separately from the
+    # pricing disposition below. An empty priced schedule needs measured lines.
+    if delivery:
+        delivery.documents(export_ids, files, metadata, ledger)
     for code in BOQ_CODES:
         # The summary repeats what the document says about itself: no price is not a pass.
         if ledger[code]["status"] == "PASS" and metadata[code]["boq_truth_status"] == "PRICE_PENDING":

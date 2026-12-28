@@ -20,6 +20,7 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+from tests.helpers.cad_symbols import symbol_parts
 
 
 @pytest.fixture(autouse=True)
@@ -161,7 +162,7 @@ async def test_dxf_room_polygons_are_unique_and_snapped(
             assert y % 100 == 0
 
     assert list(msp.query('LINE[layer=="A-GRID"]'))
-    assert list(msp.query('LINE[layer=="X-NORT"]'))
+    assert [part for part in symbol_parts(msp.query('INSERT[layer=="X-NORT"]')) if part.dxftype() == "LINE"]
     assert list(doc.layout("Layout1").query('LWPOLYLINE[layer=="X-SCBAR"]'))
 
     drawing_titles = [

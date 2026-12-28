@@ -146,6 +146,12 @@ def test_public_elevation_pdf_verifier_requires_source_dimension_ink_on_every_fa
                                     *(f"A2:{d}:storey_geometry" for d in ("SOUTH", "NORTH", "WEST", "EAST"))}
     source, = [r for r in result["checks"] if r["check"] == "cad_source_truth"]
     truth = gate.verify_cad_package_truth(actual[0])
+    assert source["pass"] is False and source["detail"] == truth["errors"]
+
+
+def test_archived_dxf_package_exact_defect_inventory(actual):
+    """Optional native archive inventory, independent of the four PDF dimension checks."""
+    truth = gate.verify_cad_package_truth(actual[0])
     sanitary_failures = assert_archived_sanitary_defects(actual[0], truth,
         expected_sheets=set("P-000 P-201 P-211 P-212 P-202 P-213 P-401 P-601 P-602 P-602-02 P-602-03 P-701 P-702 P-703 P-704".split()),
         expected_openings=(("P-701", "db69bf47-336b-4d9c-9451-6efeb5fbdcd1"),
@@ -182,7 +188,6 @@ def test_public_elevation_pdf_verifier_requires_source_dimension_ink_on_every_fa
         "A-ARCH.dxf B-B section joinery: section assembly gap is false, missing or unreadable",
         "A-ARCH.dxf SOUTH joinery: false opening assembly gap without unresolved source",
     ]
-    assert source["pass"] is False and source["detail"] == truth["errors"]
 
 
 @pytest.mark.parametrize("mutation", [None, "missing_line", "shifted_line", "short_line", "white_line", "duplicate_line",

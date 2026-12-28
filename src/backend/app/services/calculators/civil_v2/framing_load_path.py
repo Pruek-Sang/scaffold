@@ -676,6 +676,7 @@ def build_multi_storey_framing_and_load_path(
     prepare_roof: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
     roof_supports: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
     column_sections_m: dict[tuple[str, int], tuple[float, float]] | None = None,
+    beam_lateral: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Synthesize realistic multi-storey grid, column stacks, beams, and tributary load path.
 
@@ -1272,6 +1273,8 @@ def build_multi_storey_framing_and_load_path(
         # uses wall and slab loads and adds its own candidate self-weight.
         prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
         b["depth_m"] = round(prelim_depth, 3)
+        if (beam_lateral or {}).get(b["id"]):
+            b["lateral_demand"] = (beam_lateral or {})[b["id"]]
         section = design_rc_beam(b, profile)
         headroom = _beam_headroom(b, floor_by_num, rooms, room_polys, framing_policy,
                                   grid.stair_polys_by_floor.get(int(b["floor_number"])) or ())
@@ -1282,6 +1285,7 @@ def build_multi_storey_framing_and_load_path(
             if b["width_m"] > float(framing_policy["default_column_section_m"]) + 1e-9:
                 headroom["joint_note"] = "ENGINEER_VERIFY: outer bars pass beside a narrower column"
             b["headroom"] = headroom
+        b.pop("lateral_demand", None)  # The design row keeps it. The model holds geometry only.
         beam_designs.append(section)
         b["depth_m"] = section["depth_m"]
         b["self_weight_basis"] = "selected_section" if section["passed"] else "span_estimate_unverified"

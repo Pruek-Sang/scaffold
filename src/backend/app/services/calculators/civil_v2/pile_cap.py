@@ -101,6 +101,7 @@ def design_pile_cap_aci318(
     forced_pile_count: int | None = None,
     cover_height_m: float = 0.0,
     pedestal_m: float = 0.0,
+    min_depth_m: float = 0.0,
 ) -> dict[str, Any]:
     """Design an isolated 1- to 9-pile RC cap per ACI 318-19 / EIT."""
     mat = profile["materials"]
@@ -143,7 +144,8 @@ def design_pile_cap_aci318(
                 for px, py in coords
             ]
 
-        for depth_mm in range(500 if selected_n == 1 else (600 if selected_n <= 3 else 700), MAX_DEPTH_MM + 1, 50):
+        for depth_mm in range(max(500 if selected_n == 1 else (600 if selected_n <= 3 else 700), round(1000 * min_depth_m)),
+                              MAX_DEPTH_MM + 1, 50):
             cap_h_m = depth_mm / 1000.0
             d_mm = depth_mm - pile_embed_mm - cover_mm - 16.0
             cap_self_kn = cap_w_m * cap_l_m * cap_h_m * concrete_gamma + above_kn

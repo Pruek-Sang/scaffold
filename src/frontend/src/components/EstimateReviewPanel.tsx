@@ -455,6 +455,7 @@ export function EstimateReviewPanel({
   // unchanged here; a new edition only arrives on success and remounts it.
   const estimateDraftHeld =
     isError && isTransientReadError(error) && !!data && data.run === runId;
+  const draftLocked = readOnly || estimateDraftHeld;
   return (
     <section className="estimate-review" aria-label="ประมาณการของแบบ">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -479,12 +480,18 @@ export function EstimateReviewPanel({
         data.optional_scope.edition === data.edition && (
           <div hidden={!open}>
             <fieldset
-              disabled={readOnly || estimateDraftHeld}
+              disabled={draftLocked}
               style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
             >
               <OptionalScopePanel
-                key={runId + data.edition}
+                key={JSON.stringify([
+                  data.optional_scope.project_id,
+                  data.optional_scope.spec_id,
+                  runId,
+                  data.edition,
+                ])}
                 context={data.optional_scope}
+                locked={draftLocked}
               />
             </fieldset>
           </div>

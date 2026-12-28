@@ -99,6 +99,27 @@ def _pad_bar_mm(pad: Row) -> int:
     return int(rebar.get("diameter_mm") or max(int(r["diameter_mm"]) for r in rebar["bar_sets"]))
 
 
+def _joint_steel_mm2(column: Row, design: Row, side: float, factored_pu_kn: float, material: Row) -> float:
+    """Bars needed across the column joint and the pedestal to pad joint."""
+    fc, fy = float(material["fc_mpa"]), float(material["fy_main_mpa"])
+    # The grade beams join the column at the pedestal head, so the full load crosses the pedestal to pad joint and
+    # only the storey load crosses the column joint. No credit for confinement by the wider part below.
+    areas = (float(column["section_width_m"]) * float(column["section_depth_m"]) * 1e6, 1e6 * side ** 2)
+    return max(max(MIN_PEDESTAL_RATIO * area, max(0.0, load - 0.65 * 0.85 * fc * area / 1000) * 1000 / (0.65 * fy))
+               for area, load in zip(areas, (float(design["pu_kn"]), factored_pu_kn), strict=True))
+
+
+def least_pad_depth_m(*, column: Row, design: Row, pad: Row, side: float, factored_pu_kn: float, factored_min_kn: float,
+                      material: Row, covers: Row) -> float:
+    """Pad depth, in 50 mm steps, that develops the starter bars in compression and hooks them for net uplift."""
+    count, dia = int(design["bar_count"]), int(design["bar_diameter_mm"])
+    steel = count * math.pi * dia ** 2 / 4
+    need = compression_development_mm(dia, material, excess=_joint_steel_mm2(column, design, side, factored_pu_kn, material) / steel)
+    if factored_min_kn < 0:
+        need = max(need, hook_development_mm(dia, material))
+    return round(0.05 * math.ceil((need + float(covers["footing_earth"]) + 2 * _pad_bar_mm(pad)) / 50 - 1e-9), 3)
+
+
 def design_pedestal(
     *, label: str, column: Row, design: Row, pad: Row, underside_m: float, side: float, factored_pu_kn: float,
     factored_min_kn: float, material: Row, covers: Row,
@@ -107,12 +128,7 @@ def design_pedestal(
     height = round(underside_m - float(pad["top_z_m"]), 4)
     count, dia = int(design["bar_count"]), int(design["bar_diameter_mm"])
     steel = count * math.pi * dia ** 2 / 4
-    fc, fy = float(material["fc_mpa"]), float(material["fy_main_mpa"])
-    # The grade beams join the column at the pedestal head, so the full load crosses the pedestal to pad joint and
-    # only the storey load crosses the column joint. No credit for confinement by the wider part below.
-    areas = (float(column["section_width_m"]) * float(column["section_depth_m"]) * 1e6, 1e6 * side ** 2)
-    needed = max(max(MIN_PEDESTAL_RATIO * area, max(0.0, load - 0.65 * 0.85 * fc * area / 1000) * 1000 / (0.65 * fy))
-                 for area, load in zip(areas, (float(design["pu_kn"]), factored_pu_kn), strict=True))
+    needed = _joint_steel_mm2(column, design, side, factored_pu_kn, material)
     embed = 1000 * float(pad["depth_m"]) - float(covers["footing_earth"]) - 2 * _pad_bar_mm(pad)
     develop = compression_development_mm(dia, material, excess=needed / steel)
     hook = hook_development_mm(dia, material)

@@ -8,6 +8,7 @@ EDITION = "coordination-2026-12-21/1"
 DAIKIN = "https://daikin.co.th/assets/uploads/product/59/product_manual/FTKQ-Y.pdf#page=32"
 SHOWER = "https://www.panasonic.com/content/dam/panasonic/th/th/pdf/Operating-Instructions-DH-3WL2TW.pdf#page=14"
 SHOWER_REFERENCE = "DH-3WL2TW"  # Replaces DH-3WL1TW, which the shop lists as discontinued.
+SHOWER_WATTS, SHOWER_CORD_MM2 = 3500, 2.5  # Rated input and the supply cord in the same manual. It gives no breaker size.
 SHOWER_LEVEL_M = 1.60  # Planning datum at the unit, not a measured inlet elevation.
 # The manual covers DH-3WL2 and gives 9.8 kPa for the non-pump W series by the earlier code DH-3WL1.
 SHOWER_PRESSURE_KPA = (9.8, 380.0)  # Manual EN13, before installation.

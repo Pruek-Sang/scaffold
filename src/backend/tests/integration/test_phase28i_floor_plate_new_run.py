@@ -22,6 +22,7 @@ from tests.integration.test_phase28h_design_run_roundtrip import (
     _create_brief_spec, _generate_export, _run_design,
     canonical_standard_profile as canonical_standard_profile,
 )
+from tests.helpers.cad_symbols import symbol_parts
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
@@ -62,10 +63,23 @@ async def test_stair_side_reaches_frozen_geometry_and_downloaded_model(request, 
     assert model["content"].count(b"=IFCSTAIR(") == 1
     assert model["content"].count(b"=IFCSTAIRFLIGHT(") == 2
     cutaway = await _generate_export(client, headers, run["id"], "A-12")
+    # The two stair sheets precede three model views and paired Civil V2 sections.
+    ancillary = arch["ancillary_geometry"]
+    cuts = sorted(str(row["section_id"]).strip() for row in ancillary["section_lines"]) if (
+        ancillary.get("structural_grids_v2")
+    ) else []
+    views = [(identity, f"A-12/{6 + i // 2}") for i, identity in enumerate(cuts)]
+    metadata = cutaway["metadata"]
+    assert [(view["section_id"], view["sheet"]) for view in metadata["section_views"]] == views
+    additional = ["A-12/3", "A-12/4", "A-12/5", *dict.fromkeys(sheet for _, sheet in views)]
+    assert metadata["sheet_ids"] == ["A-12/1", "A-12/2", *additional]
     with pymupdf.open(stream=cutaway["content"], filetype="pdf") as pdf:
-        assert len(pdf) == 2
+        assert len(pdf) == metadata["sheet_count"] == len(metadata["sheet_ids"])
+        assert len(pdf) - len(additional) == 2
         assert "A-12/1" in pdf[0].get_text()
         assert "A-12/2" in pdf[1].get_text()
+        for index, sheet in enumerate(additional, start=2):
+            assert sheet in pdf[index].get_text()
     (tmp_path / f"{side}.ifc").write_bytes(model["content"])
     (tmp_path / f"{side}-A12.pdf").write_bytes(cutaway["content"])
     (tmp_path / f"{side}-readback.json").write_text(json.dumps({
@@ -206,12 +220,14 @@ async def test_actual_new_run_prices_masonry_and_selected_ceiling(request, tmp_p
                 rate_to_restore.source_meta = saved_meta
                 await db.commit()
     register = run["input_snapshot"]["preliminary_boq_parameter_register"]
-    masonry = [row for row in register if row["catalog_code"] == "wall_brick_150_nonbearing"]
+    masonry = [row for row in register if row["section"] == "masonry"]
+    assert all(row["catalog_code"] == "wall_brick_150_nonbearing" for row in masonry)
     if ceiling_case == "automatic":
         defaults = run["input_snapshot"]["preliminary_ceiling_parameter_register"]
         assert len(defaults) == 13 and all(row["overhead_sources"] for row in defaults)
         assert sum("stair_passage_clearance_sources" in row for row in defaults) == 2
-        parking, = [row for row in register if row["catalog_code"] == "CLG-FIBRECEMENT-VENTED-4"]
+        parking, = [row for row in register if row["section"] == "ceiling_finish"
+                    and row["catalog_code"] == "CLG-FIBRECEMENT-VENTED-4"]
         assert parking["unit_price_thb"] == 344 and parking["price_status"] == "PROVISIONAL"
         selected, = [row for row in defaults if row["room_id"] == finish["room_id"]]
         finish_id = selected["finish_id"]
@@ -796,7 +812,10 @@ async def test_new_run_brief_budget_and_east_site_match_exported_documents(reque
     assert f"ROOF AREA {roof['area_m2']:.2f}m2" in roof_text
     workbook = openpyxl.load_workbook(io.BytesIO(architecture_boq["content"]), data_only=True)
     price_register = snapshot["preliminary_boq_parameter_register"]
-    ceiling_prices = {entry["source_ids"][0]: entry for entry in price_register if entry["source_ids"][0] in ceilings}
+    ceiling_rows = [entry for entry in price_register if entry["section"] == "ceiling_finish"]
+    assert len(ceiling_rows) == len(ceilings)
+    assert all(len(entry["source_ids"]) == 1 for entry in ceiling_rows)
+    ceiling_prices = {entry["source_ids"][0]: entry for entry in ceiling_rows}
     assert set(ceiling_prices) == set(ceilings)
     for finish_id, finish in ceilings.items():
         price = ceiling_prices[finish_id]
@@ -1051,7 +1070,7 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
 
     arch_price = read_boq_workbook(arch_export["content"], "BOQ-ARCH", mapped.boq_items, {
         "project_id": project["id"], "spec_id": brief["spec_id"], "design_run_id": run["id"],
-    })
+    }, expect_house_review=True, current_source=mapped)
     assert arch_price["rows"] > 0
     faces = arch_export["metadata"]["wall_surface_takeoff"]
     surface_rows = {(r["wall_id"], r["face"]): r for r in faces["rows"]}
@@ -1072,7 +1091,7 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
     for row in rendered_volumes:
         volume = volumes[row[10]]
         price_row, = [entry for entry in snapshot["preliminary_boq_parameter_register"]
-                      if entry["catalog_code"] == "wall_brick_150_nonbearing"
+                      if entry["section"] == "masonry" and entry["catalog_code"] == "wall_brick_150_nonbearing"
                       and set(entry["source_ids"]) == set(volume["wall_ids"])]
         assert (price_row["quantity"], price_row["unit"], price_row["price_status"]) == (
             round(volume["net_volume_m3"] / .15, 3), "m2", "PROVISIONAL",
@@ -1181,8 +1200,8 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
         from app.services.generators.drawing_conventions import APPID_SCAFFOLD
         structural = ezdxf.read(io.StringIO(archive.read("S-STRUCTURAL-PRELIM.dxf").decode("utf-8")))
         contours = {}
-        for entity in structural.modelspace().query("LWPOLYLINE"):
-            if not entity.has_xdata(APPID_SCAFFOLD):
+        for entity in symbol_parts(structural.modelspace()):
+            if entity.dxftype() != "LWPOLYLINE" or not entity.has_xdata(APPID_SCAFFOLD):
                 continue
             tags = [str(t.value) for t in entity.get_xdata(APPID_SCAFFOLD)]
             if "STRUCTURAL_FOOTING_SOURCE" in tags:

@@ -137,7 +137,7 @@ def closeout(tested: Path, binding: dict[str, list[str]]) -> dict:
                 runs.add(run)
                 ledger = owner.get("outputs", {})
                 for code in sorted(required | ledger.keys()):
-                    if code in {"FLR-PLAN-DXF", "AUTOLISP"}:
+                    if code == "FLR-PLAN-DXF":
                         continue
                     status = ledger.get(code, {}).get("status", "MISSING")
                     if status != "PASS":

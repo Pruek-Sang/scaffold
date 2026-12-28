@@ -106,8 +106,11 @@ def laps_billed(civil_v2: Mapping[str, Any]) -> bool:
     return bool((civil_v2.get("rebar_takeoff") or {}).get("bar_length_basis"))
 
 
+_OPEN_SEISMIC = {"NEEDS_SITE_DATA", "PENDING", "None", ""}
+
+
 def _seismic_text(reference: Any) -> str:
-    """Name the province and its reference values. The frame is not checked against them."""
+    """Name the province and its reference values, for a Run whose frame was not checked against them."""
     if not isinstance(reference, Mapping):
         return "ยังไม่ได้คำนวณ รอจังหวัดและชั้นดิน"
     place = str(reference["province"])
@@ -122,6 +125,44 @@ def _seismic_text(reference: Any) -> str:
     return values + " ต้องวิเคราะห์แรงด้านข้างหรือให้วิศวกรยืนยันข้อยกเว้น"
 
 
+def seismic_basis_text(seismic: Mapping[str, Any]) -> str:
+    """One line on the seismic basis of this Run: calculated, exempt or still open."""
+    status, place = str(seismic.get("status")), str(seismic.get("province") or "ค่าที่ระบุ")
+    reference = seismic.get("site_reference") or {}
+    if status in {"EXEMPT_LOW_RISE_HOUSE", "CATEGORY_A_NOT_REQUIRED"}:
+        why = ("บ้านเดี่ยวไม่เกิน 2 ชั้น ได้รับยกเว้นตาม มยผ. 1301/1302-61 ข้อ 1.1.2.3" if status == "EXEMPT_LOW_RISE_HOUSE"
+               else "ประเภท ก ไม่ต้องออกแบบต้านแผ่นดินไหว")
+        return f"{place} SDS ไม่เกิน {float(reference['sds_max_g']):g} g ประเภท {reference['design_category']} {why} รอวิศวกรยืนยัน"
+    if status in _OPEN_SEISMIC or seismic.get("sds_g") is None:
+        return _seismic_text(seismic.get("site_reference"))
+    basis = "ค่าสูงสุดของจังหวัด ชั้นดิน D สมมติ รออำเภอ ผลเจาะดิน และวิศวกร" if reference else "ค่าที่ระบุ รอวิศวกรยืนยัน"
+    return f"คำนวณแรงด้านข้างเบื้องต้นแล้ว {place} SDS {float(seismic['sds_g']):g} g · {basis}"
+
+
+def lateral_rows(civil_v2: Mapping[str, Any]) -> list[Row]:
+    """Wind and seismic result of the whole frame. Empty for a Run made before the analysis existed."""
+    record = civil_v2.get("lateral_analysis") or {}
+    wind, quake = record.get("wind") or {}, record.get("seismic") or {}
+    if not wind:
+        return []
+    rows = [["แรงลมด้านข้างทั้งหลัง", f"{wind['pressure_kpa']:.2f} kPa · X {wind['base_shear_x_kn']:.2f} kN · Y {wind['base_shear_y_kn']:.2f} kN"]]
+    if quake.get("applied"):
+        rows += [
+            ["แรงเฉือนที่ฐานจากแผ่นดินไหว V", f"{quake['base_shear_kn']:.2f} kN = Cs {quake['cs']:.4f} x W {quake['effective_weight_kn']:.2f} kN"],
+            ["SDS / SD1 / ประเภท", f"{quake['sds_g']:g} g / {quake['sd1_g']:g} g / {quake['design_category']}"],
+            ["R / Ω0 / Cd / I", f"{quake['response_factor']:g} / {quake['overstrength']:g} / {quake['deflection_factor']:g} / {quake['importance']:g}"],
+            ["ทิศทางและตัวคูณกำลังองค์อาคาร", f"{quake['directions']} · x{quake['member_factor']:g}"],
+        ]
+    slide = record.get("sliding")
+    if slide:
+        verdict = {True: "ผ่าน", False: "ไม่ผ่าน", None: "รอกำลังด้านข้างของเสาเข็ม"}[slide["passed"]]
+        rows.append(["การไถลของฐานราก", f"ต้องการ {max(slide['wind_kn'], slide['seismic_kn']):.2f} kN · ต้านได้ {slide['capacity_kn']:.2f} kN · {verdict}"])
+    failed = record.get("failed") or []
+    rows.append(["ผลตรวจรวม", "ไม่ผ่าน ต้องแก้แบบ: " + ", ".join(failed) if failed
+                 else "ผ่านเบื้องต้น รอวิศวกรรับรอง" if record.get("passed") else "ยังไม่ได้ตรวจ"])
+    return rows
+
+
 def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list[Row]:
     profile = civil_v2["profile"]
     soil, material = profile["soil"], profile["materials"]
@@ -130,8 +171,11 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
     if soil.get("soil_test_required", True):
         rows.append(["กำลังรับน้ำหนักดิน", f"{float(soil['allowable_bearing_kpa']):g} kPa · {status}",
                      "C4, STR-CALC ข้อ 6.2, REBAR-SCHEDULE, BOQ-CONC"])
-    if str(profile["seismic"].get("status")) in {"NEEDS_SITE_DATA", "PENDING", "None"}:
-        rows.append(["แผ่นดินไหว", _seismic_text(profile["seismic"].get("site_reference")), "C3 ชุด U5 U6, STR-CALC ข้อ 6.1"])
+    rows.append(["แผ่นดินไหว", seismic_basis_text(profile["seismic"]), "C3 ชุด U5 U6, STR-CALC ข้อ 6.1"])
+    lateral = civil_v2.get("lateral_analysis") or {}
+    if lateral.get("failed"):
+        rows.append(["แรงด้านข้าง องค์อาคารที่ไม่ผ่าน", ", ".join(lateral["failed"]), "STR-CALC ข้อ 6.1"])
+    rows += [["แรงด้านข้าง", str(gap), "STR-CALC ข้อ 6.1"] for gap in lateral.get("gaps") or ()]
     if _roof_checks(civil_v2):
         sited = any("Wind: " in str(check["loads"].get("load_source")) for check in _roof_checks(civil_v2))
         rows.append(["แรงลมบนหลังคา", "คำนวณจากจังหวัดอ้างอิง รอที่ตั้งจริงและสภาพโดยรอบ" if sited
@@ -169,6 +213,8 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
 
 def standard_role(name: str, seismic_status: str) -> str:
     """What a cited standard did in this result. A reference without site data did not check anything."""
+    if "1301" in name and seismic_status in {"EXEMPT_LOW_RISE_HOUSE", "CATEGORY_A_NOT_REQUIRED"}:
+        return "ใช้ตรวจข้อยกเว้น บ้านหลังนี้ไม่ต้องคำนวณแรงแผ่นดินไหว รอวิศวกรยืนยัน"
     if "1301" in name:
         return ("ยังไม่ได้คำนวณ รอข้อมูลพื้นที่" if seismic_status in {"NEEDS_SITE_DATA", "PENDING", ""}
                 else "ใช้ในโปรไฟล์การคำนวณรอบนี้ (Frozen Run Profile)")

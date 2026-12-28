@@ -449,10 +449,12 @@ def plan_electrical_devices(
             placement_model, calc_results, ceiling_heights, room_floors, str(design_run.id),
         )
     if locate_lights and spec.get("sanitary_layout"):
-        from app.services.wall_outlet_review import with_counter_outlets
+        from app.services.wall_outlet_review import with_counter_outlets, with_wet_room_outlets
 
         placement_model = with_counter_outlets(
             placement_model, spec["sanitary_layout"], snap_walls, snap_openings, room_floors)
+        wet_rooms = {str(room.id) for room in rooms if room.room_type == "bathroom"} | showers.keys()
+        placement_model = with_wet_room_outlets(placement_model, wet_rooms, snap_walls, snap_openings, room_floors)
     return placement_model, scene
 
 
