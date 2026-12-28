@@ -543,33 +543,41 @@ def test_shop_price_covers_only_an_unselected_bathroom_door_of_its_own_size():
         _wet_doors(spec, [row])
 
 
-@pytest.mark.parametrize("phases, amps, circuits, total", [(3, 40, 34, "18024.19"), (1, 80, 16, "7864.55")])
-def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, amps, circuits, total):
+@pytest.mark.parametrize("phases, amps, modules, circuits, total", [
+    (3, 40, None, 24, "18727"), (1, 80, None, 18, "9100"), (3, 40, 72, 34, "18024.19"), (1, 80, 36, 16, "7864.55")],
+    ids=["3p-plugon", "1p-plugon", "3p-din", "1p-din"])
+def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, amps, modules, circuits, total):
     from app.services.calculators.boq_budget import _panel_rates
     from app.services.calculators.boq_selection import panel_selection
     from app.services.calculators.public_price_reference import panel_price_snapshot
 
     row = dict(quantity_evidence_id="panel", kind="distribution_panel", unit="set", quantity=1,
                **panel_selection({"phase_count": phases, "main_breaker_a": amps}))
+    def panel(rows, size=modules):
+        return {"circuits": rows, "panel_basis": {"module_capacity": size}}
+
     branches = [{"poles": 1}] * circuits
     # Runs from before the price keep their own result.
-    assert _panel_rates({}, [row], branches) == {}
+    assert _panel_rates({}, [row], panel(branches)) == {}
     spec = dict(panel_price_reference=panel_price_snapshot())
-    price = _panel_rates(spec, [row], branches)["panel"]
+    price = _panel_rates(spec, [row], panel(branches))["panel"]
     assert price["material"] + price["labor"] == Decimal(total) and "ASSUMED" in price["note"] and price["url"]
     for bad in ([], [*branches, {"poles": 1}], [{"poles": 3}] * circuits, [{}]):
-        assert _panel_rates(spec, [row], bad) == {}, len(bad)
+        assert _panel_rates(spec, [row], panel(bad)) == {}, len(bad)
     for delta in (dict(required_rating={"phase_count": phases, "main_breaker_a": amps + 10}), dict(quantity=2),
                   dict(unit="each"), dict(kind="pump"), dict(catalog_code="ELEC-MDB-3PH-80A")):
-        assert _panel_rates(spec, [dict(row, **delta)], branches) == {}, delta
-    # A Run that froze the first edition keeps its plug-on panel and its number of ways.
+        assert _panel_rates(spec, [dict(row, **delta)], panel(branches)) == {}, delta
+    # A Run that froze the first edition keeps its plug-on panel. So does a drawn enclosure of another size.
     first = panel_price_snapshot(1)
-    earlier = _panel_rates(dict(panel_price_reference=first), [row], [{"poles": 1}] * 13)["panel"]
-    assert earlier["version"] != price["version"] and "modules" not in first["rates"][row["catalog_code"]]
+    few = [{"poles": 1}] * 13
+    earlier = _panel_rates(dict(panel_price_reference=first), [row], panel(few))["panel"]
+    assert earlier["version"] != price["version"] and "din_rates" not in first
+    other = _panel_rates(spec, [row], panel(few, 24))["panel"]
+    assert (other["material"], other["source"]) == (earlier["material"], earlier["source"])
     assert earlier["material"] + earlier["labor"] == {3: 18727, 1: 9100}[phases]
     spec["panel_price_reference"]["rates"][row["catalog_code"]]["material"] = 1
     with pytest.raises(ValueError, match="panel price"):
-        _panel_rates(spec, [row], branches)
+        _panel_rates(spec, [row], panel(branches))
 
 
 def test_din_breaker_price_needs_the_exact_protection_and_keeps_regional_labour():
@@ -869,6 +877,7 @@ def test_regional_ac_requires_one_matching_room_circuit_wattage_and_rating(btu, 
 
 
 def test_plug_on_does_not_substitute_din_or_promote_mcb_for_6a():
+    from app.services.calculators import hip_panel
     from app.services.calculators.estimate_reference import preliminary_basis, regional_reference, regional_snapshot
 
     spec = {"regional_cost_reference": regional_snapshot(),
@@ -891,6 +900,13 @@ def test_plug_on_does_not_substitute_din_or_promote_mcb_for_6a():
         else:
             assert result["code"] == "ELEC-RCBO-QOVS"
             assert result["status"] == "REFERENCE_ONLY"
+        # The three-phase load center takes the same plug-on family, never a DIN rail price.
+        center = dict(spec, preliminary_basis=preliminary_basis("central_bkk", "three_phase_load_center"))
+        match = regional_reference(held, source, center, calc, None)
+        assert (match or {}).get("code") == (None if amps == 6 else "ELEC-RCBO-QOVS")
+        # The panel that the two-storey sheets draw has a DIN rail, which takes every rating.
+        rail = dict(spec, preliminary_basis=preliminary_basis("central_bkk", hip_panel.PROFILE))
+        assert regional_reference(held, source, rail, calc, None)["code"] == "ELEC-RCBO-DIN"
         circuit["breaker_type"] = "MCB"
         assert regional_reference(held, source, spec, calc, None) is None
 

@@ -135,17 +135,25 @@ def _wet_doors(spec: dict[str, Any], measured: list[dict[str, Any]]) -> set[str]
 
 
 def _panel_rates(
-    spec: dict[str, Any], measured: list[dict[str, Any]], circuits: list[dict[str, Any]],
+    spec: dict[str, Any], measured: list[dict[str, Any]], electrical: dict[str, Any],
 ) -> dict[str, dict[str, Any]]:
-    """The comparable panel for a measured panel of the same phase count and main rating with room for every pole."""
+    """The comparable panel for a measured panel of the same phase count and main rating with room for every pole.
+
+    A drawn DIN rail enclosure takes the comparable of the same number of modules. Any other panel is priced by way.
+    """
     if "panel_price_reference" not in spec:
         return {}
     book = spec["panel_price_reference"]
     if book not in (panel_price_snapshot(), panel_price_snapshot(1)):
         raise ValueError("Invalid panel price reference")
+    circuits = electrical.get("circuits") or []
+    modules = (electrical.get("panel_basis") or {}).get("module_capacity")
     found = {}
     for row in measured:
-        price = book["rates"].get(row.get("catalog_code"))
+        code = row.get("catalog_code")
+        price = book.get("din_rates", {}).get(code)
+        if price is None or price["modules"] != modules:
+            price = book["rates"].get(code)
         if (price is None or row.get("kind") != "distribution_panel" or row.get("unit") != "set"
                 or row.get("quantity") != 1
                 or row.get("required_rating") != {key: price[key] for key in ("phase_count", "main_breaker_a")}
@@ -153,8 +161,8 @@ def _panel_rates(
                 or sum(c["poles"] for c in circuits) > price["ways"]):
             continue
         found[row["quantity_evidence_id"]] = dict(
-            code=row["catalog_code"], source=price["source"], url=price["url"], version=book["version"],
-            origin="bundled", vat_basis=book["vat_basis"], note=book["note"],
+            code=code, source=price["source"], url=price["url"], version=book["version"],
+            origin="bundled", vat_basis=book["vat_basis"], note=price.get("note", book["note"]),
             material=Decimal(str(price["material"])), labor=Decimal(price["labor"]))
     return found
 
@@ -329,7 +337,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     measured = (data.calc_results.get("boq") or {}).get("items") or []
     kinds = {r.get("kind") for r in measured}
     wet_doors = _wet_doors(spec, measured)
-    sourced = _panel_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or [])
+    sourced = _panel_rates(spec, measured, data.calc_results.get("electrical") or {})
     sourced.update(_floor_rates(spec, measured))
     sourced.update(_fan_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or []))
     breakers = _breaker_rates(spec, measured, Decimal(str(regional["rates"]["ELEC-RCBO-DIN"]["labor_thb"])) * lf)

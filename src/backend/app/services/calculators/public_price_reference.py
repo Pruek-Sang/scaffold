@@ -214,9 +214,9 @@ def breaker_price_snapshot() -> dict[str, Any]:
 def panel_price_snapshot(edition: int = 2) -> dict[str, Any]:
     """Comparable main panels with their main breaker, by final phase count and main rating. Branches are extra.
 
-    Edition 1 prices plug-on panels by way and stays readable for Runs that froze it. Edition 2 prices a DIN rail
-    enclosure with as many modules as the drawn one. Its ways are the two-module places that rows of 18 leave beside
-    a main of three modules.
+    Edition 1 prices plug-on panels by way and stays readable for Runs that froze it. Edition 2 adds DIN rail
+    enclosures with as many modules as the drawn ones. Their ways are the two-module places that rows of 18 leave
+    beside a main of three modules.
     """
     obec = "https://pattani2.go.th/web/download/1465/1794987528.pdf"
     retailer = "https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf"
@@ -244,18 +244,21 @@ def panel_price_snapshot(edition: int = 2) -> dict[str, Any]:
     if edition == 1:
         return book
     book.update(version="th-main-panel-20261228-v2", captured_date="2026-12-28")
-    book["note"] = ("ASSUMED ตู้ DIN เทียบเคียงที่จำนวนโมดูลเท่าแบบ พร้อมราคาเมนพิกัดเดียวกัน ไม่ใช่รุ่นที่เขียนในแบบ "
-                    "ไม่รวมเบรกเกอร์ย่อย ราคาเมนไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคาตามรุ่นจริง")
+    din_note = ("ASSUMED ตู้ DIN เทียบเคียงที่จำนวนโมดูลเท่าแบบ พร้อมราคาเมนพิกัดเดียวกัน ไม่ใช่รุ่นที่เขียนในแบบ "
+                "ไม่รวมเบรกเกอร์ย่อย ราคาเมนไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคาตามรุ่นจริง")
     shop = "https://th.rs-online.com/web/p/consumer-units/"
-    for code, ways, modules, material, page, model, main, labour in (
-        ("ELEC-MDB-3PH-40A", 34, 72, 9174.19 + 7650, 8111919, "1SL1209A00 72 โมดูล 9,174.19",
-         "3P 40 A EZC100H3040 Schneider Retailer 2024 หน้า C13 7,650", "ค่าแรงเทียบ สพฐ. 2570 D3006 1,200"),
-        ("ELEC-MDB-1PH-80A", 16, 36, 3864.55 + 3100, 8111909, "1SL1205A00 36 โมดูล 3,864.55",
-         "2P 80 A QO280MBXT Schneider Retailer 2024 หน้า C07 3,100", "ค่าแรงเทียบ สพฐ. 2570 D3003 900"),
-    ):
-        book["rates"][code].update(
-            ways=ways, modules=modules, material=round(material, 2), url=f"{shop}{page}",
-            source=f"RS Thailand · ตู้ ABB Mistral65 {model} ก่อน VAT + เมน {main} + {labour}")
+    book["din_rates"] = {
+        code: {**book["rates"][code], "ways": ways, "modules": modules, "material": material, "url": f"{shop}{page}",
+               "source": f"RS Thailand · ตู้ ABB Mistral65 {parts}", "note": din_note}
+        for code, ways, modules, material, page, parts in (
+            ("ELEC-MDB-3PH-40A", 34, 72, 16824.19, 8111919,
+             "1SL1209A00 72 โมดูล 9,174.19 ก่อน VAT + เมน 3P 40 A EZC100H3040 Schneider Retailer 2024 หน้า C13 7,650 "
+             "+ ค่าแรงเทียบ สพฐ. 2570 D3006 1,200"),
+            ("ELEC-MDB-1PH-80A", 16, 36, 6964.55, 8111909,
+             "1SL1205A00 36 โมดูล 3,864.55 ก่อน VAT + เมน 2P 80 A QO280MBXT Schneider Retailer 2024 หน้า C07 3,100 "
+             "+ ค่าแรงเทียบ สพฐ. 2570 D3003 900"),
+        )
+    }
     return book
 
 

@@ -1651,7 +1651,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 # The 70 public rates hold no equal item. The budget must use the frozen, dated price of this very item.
                 book = run["input_snapshot"][
                     "panel_price_reference" if source["kind"] == "distribution_panel" else "floor_price_reference"]
-                price = book["rates"][source["catalog_code"]]
+                # A drawn DIN rail enclosure is priced by one with the same number of modules.
+                price = book.get("din_rates", book["rates"])[source["catalog_code"]]
                 quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
                 assert not codes and quote["code"] == source["catalog_code"] and quote["status"] == "PROVISIONAL"
                 assert (quote["source"], quote["url"], quote["version"], quote["vat_basis"]) == (
