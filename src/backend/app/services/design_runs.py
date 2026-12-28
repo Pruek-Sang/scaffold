@@ -1712,16 +1712,21 @@ async def execute_design_run(
         from app.services.mep_design_basis import has_explicit_panel
 
         saved_panel = (spec.spec_json.get("program") or {}).get("panel_profile")
-        hip_auto = (hip_fixed and isinstance(electrical, dict) and bool(electrical.get("circuits"))
-                    and not selected and not (saved_panel.get("value") if isinstance(saved_panel, dict) else saved_panel)
-                    and not has_explicit_panel(electrical, runtime_snapshot["mep_design_basis"]))
+        hip_draft = (hip_fixed and isinstance(electrical, dict) and bool(electrical.get("circuits"))
+                     and not (saved_panel.get("value") if isinstance(saved_panel, dict) else saved_panel)
+                     and not has_explicit_panel(electrical, runtime_snapshot["mep_design_basis"]))
+        hip_auto = hip_draft and not selected
         if selected and isinstance(electrical, dict) and electrical.get("circuits"):
             from app.services.calculators import din_panel
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
             from app.services.mep_design_basis import apply_preliminary_panel
 
             if (initial_snapshot or {}).get("auto_panel") and electrical.get("phase_count") == 3:
-                selected = preliminary_basis(selected["region"]["region_code"], THREE_PHASE_PANEL)
+                # The plug-on load center has no 6 A RCBO, so it cannot take the branches of this house. Without an
+                # owner's choice the drawn DIN rail panel serves with a regional price table as it does without one.
+                hip_auto = hip_draft and hip_panel.layout(electrical) is not None
+                selected = preliminary_basis(
+                    selected["region"]["region_code"], hip_panel.PROFILE if hip_auto else THREE_PHASE_PANEL)
                 runtime_snapshot["preliminary_basis"] = selected
                 runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
             elif (draft and draft.get("lp1_candidate") == din_panel.PROFILE
@@ -1732,7 +1737,8 @@ async def execute_design_run(
                 selected = preliminary_basis(selected["region"]["region_code"], din_panel.PROFILE)
                 runtime_snapshot["preliminary_basis"] = selected
                 runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
-            apply_preliminary_panel(electrical, runtime_snapshot["mep_design_basis"])
+            if not hip_auto:
+                apply_preliminary_panel(electrical, runtime_snapshot["mep_design_basis"])
         # Automatic panel selection can rebuild the basis. Freeze the resolved
         # JSONB value before device planning and the independent stair hash check.
         run.input_snapshot = deepcopy(runtime_snapshot)
@@ -2153,8 +2159,8 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot,
-                resolve_public_snapshot,
+                breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
+                masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
                 septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
             )
 
@@ -2162,6 +2168,7 @@ async def execute_design_run(
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
             runtime_snapshot["wet_door_price_reference"] = wet_door_price_snapshot()
             runtime_snapshot["panel_price_reference"] = panel_price_snapshot()
+            runtime_snapshot["breaker_price_reference"] = breaker_price_snapshot()
             runtime_snapshot["floor_price_reference"] = floor_price_snapshot()
             runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()

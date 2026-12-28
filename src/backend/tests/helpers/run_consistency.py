@@ -1379,6 +1379,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len(set(project_keys)) == len(project_keys)
             assert len(additions) == len(budget["items"]) and len(covered) == len(budget["covered"])
             assert not (set(project_keys) & additions.keys() or covered.keys() & additions.keys())
+            from app.services.calculators.equipment_selection import SHOWER_REFERENCE
+
+            # Every printed heater price names its own model beside the drawn one: the machine, its source and its
+            # installation, which is a separate line that no machine row repeats.
+            machines = [r for r in review["prices"] if r["code"] == "ELEC-WATER-HEATER"]
+            installs = [r for r in budget["items"] if r["code"] == "HEATER-INSTALL"]
+            assert machines and sum(r["quantity"] for r in machines) == sum(r["quantity"] for r in installs)
+            electrical_book = load_workbook(io.BytesIO(files["BOQ-ELEC"]), data_only=True)
+            printed = [
+                [row[9] for row in electrical_book[PR4].values
+                 if type(row[0]) is int and str(row[1]).startswith("เครื่องทำน้ำอุ่น")],
+                [row[7] for row in workbook["ที่มาราคา"].values if str(row[2]).startswith("เครื่องทำน้ำอุ่น")],
+                [row[9] for row in workbook["งบประมาณทั้งหลัง"].values if row[1] == "HEATER-INSTALL"]]
+            assert [len(texts) for texts in printed] == [len(machines), len(machines), len(installs)], printed
+            assert all("TURBORA P3500" in text and SHOWER_REFERENCE in text for texts in printed for text in texts)
             scope_rows = list(workbook["ขอบเขตงาน"].iter_rows(min_row=5, values_only=True))
             for raw, cells in zip([*review["pending"], *review["scope"]], scope_rows, strict=True):
                 if raw["ref"] in additions:
@@ -1645,12 +1660,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 # The 70 public rates hold no equal item. The budget must use the frozen, dated price of this very item.
                 book = run["input_snapshot"][
                     "panel_price_reference" if source["kind"] == "distribution_panel" else "floor_price_reference"]
-                price = book["rates"][source["catalog_code"]]
+                # A drawn DIN rail enclosure is priced by one with the same number of modules.
+                price = book.get("din_rates", book["rates"])[source["catalog_code"]]
                 quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
                 assert not codes and quote["code"] == source["catalog_code"] and quote["status"] == "PROVISIONAL"
                 assert (quote["source"], quote["url"], quote["version"], quote["vat_basis"]) == (
                     price["source"], price["url"], book["version"], book["vat_basis"])
-                total = Decimal(str(item["quantity"])) * (price["material"] + price["labor"])
+                total = Decimal(str(item["quantity"])) * (Decimal(str(price["material"])) + price["labor"])
                 assert Decimal(str(quote["total_price_thb"])) == total.quantize(Decimal(".01"), rounding="ROUND_HALF_UP")
                 assert "ASSUMED" in quote["note"]
                 if source["kind"] == "floor_finish":
@@ -1661,6 +1677,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert price["use"] == floor_code(room["room_type"])
                 else:
                     assert source["required_rating"] == {k: price[k] for k in ("phase_count", "main_breaker_a")}
+                    # The priced enclosure has as many modules as the drawn one.
+                    assert price["modules"] == calculations["electrical"]["panel_basis"]["module_capacity"]
             elif source.get("kind") == "ventilation_fan":
                 # The public table holds no wall fan. The budget uses the frozen shop price of the drawn model.
                 shop = run["input_snapshot"]["fan_price_reference"]
@@ -1672,6 +1690,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     shop["material"] + shop["labor"])
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
+                shop = run["input_snapshot"]["breaker_price_reference"]
+                price = {float(k): v for k, v in shop["rates"].items()}[source["required_protection"]["rating_a"]]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert (quote["url"], quote["version"], quote["vat_basis"]) == (
+                    price["url"], shop["version"], shop["vat_basis"])
+                assert quote["material_thb"] == price["material"] and quote["labor_thb"] > 0
             else:
                 assert codes, item["ref"]
         assert not set(matches) - {row["ref"] for row in review["pending"]}

@@ -429,6 +429,9 @@ describe("BriefChat", () => {
     expect(formatValue("panel_profile", "thai_standard_plugon")).toBe(
       "1 เฟส Plug-on",
     );
+    expect(formatValue("panel_profile", "hip_3p40_72m_v1")).toBe(
+      "3 เฟส DIN 72 โมดูล ตามแบบบ้าน",
+    );
     expect(formatValue("ac_target_rooms", [])).toBe("ไม่ติดแอร์");
     expect(
       engineerReviewText({

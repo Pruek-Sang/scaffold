@@ -9,6 +9,7 @@ import math
 from typing import Any
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.calculators.equipment_selection import heater_price_note
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.generators.base import GeneratorInput
 from app.services.generators.estimate_scope import (
@@ -946,10 +947,17 @@ def _attach_public_rates(book: Any, review: dict[str, Any], whole_house: bool, d
     style(links)
 
 
-def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
+def _heater_notes(review: dict[str, Any]) -> str:
+    """The model behind the heater price of this Run, for the rows that charge its installation apart."""
+    notes = {heater_price_note(row.get("code"), row.get("source_url")) for row in review["prices"]}
+    return " · ".join(sorted(notes - {""}))
+
+
+def _attach_budget(workbook: Any, review: dict[str, Any]) -> None:
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
+    budget = review["boq_budget"]
     if budget.get("pipe_accessories"):
         detail = workbook.create_sheet("จุดติดตั้งอุปกรณ์ท่อ")
         detail.sheet_view.showGridLines = False
@@ -1011,14 +1019,15 @@ def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
                 cell.alignment = Alignment(vertical="center", wrap_text=True)
                 cell.fill = PatternFill("solid", fgColor="193B4A" if i <= 3 else "F1F6F5" if i % 2 else "FFFFFF")
 
-    _budget_rows(workbook, budget)
+    _budget_rows(workbook, review)
 
 
-def _budget_rows(workbook: Any, budget: dict[str, Any], *, structure: bool = False) -> None:
+def _budget_rows(workbook: Any, review: dict[str, Any], *, structure: bool = False) -> None:
     """Print a subset of the frozen whole-house budget without repricing it or adding tax again."""
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
+    budget = review["boq_budget"]
     items = budget["items"]
     if structure:
         items = [r for r in items if r["group"] == "formwork" or r["ref"].startswith("boq.civil_v2.")]
@@ -1064,11 +1073,15 @@ def _budget_rows(workbook: Any, budget: dict[str, Any], *, structure: bool = Fal
     ), 5):
         sheet.merge_cells(start_row=pos, end_row=pos, start_column=1, end_column=13)
         sheet.cell(pos, 1, label)
+    heater = _heater_notes(review)
     sheet.append(["รายการเพิ่มเติม", "รหัสเทียบ", "ปริมาณ", "หน่วย", "วัสดุ/หน่วย", "แรง/หน่วย", "ราคา/หน่วย",
                   "รวม (บาท)", "ฐาน VAT", "วิธีประมาณ", "แหล่งราคา", "รุ่น", "รหัสปริมาณ"])
     for item in items:
         sheet.append([item[key] for key in ("name", "code", "quantity", "unit", "material_thb", "labor_thb",
                       "unit_price_thb", "total_price_thb", "vat_basis", "basis", "source", "version", "ref")])
+        if item["code"] == "HEATER-INSTALL" and heater:
+            # The frozen line holds the installation only. Its machine is priced in the project rows.
+            sheet.cell(sheet.max_row, 10, f"{item['basis']} · {heater}")
         if item.get("url"):
             sheet.cell(sheet.max_row, 11).hyperlink = item["url"]
     sheet.auto_filter.ref = f"A7:M{sheet.max_row}"
@@ -1134,10 +1147,10 @@ def attach_estimate_review(
         _attach_regional_reference(book, {**review, "pending": own}, caches, scope="เฉพาะหมวดนี้")
     if not whole_house:
         if "civil" in disciplines and review.get("boq_budget"):
-            _budget_rows(book, review["boq_budget"], structure=True)
+            _budget_rows(book, review, structure=True)
         return
     if review.get("boq_budget"):
-        _attach_budget(book, review["boq_budget"])
+        _attach_budget(book, review)
     states = {"PROVISIONAL": "ราคาอ้างอิง", "VERIFIED": "ราคาตรวจแล้ว", "UNPRICED": "รอราคา",
               "INCLUDED": "รวมในแถวราคาแล้ว",
               "UNMEASURED": "ยังวัดไม่ได้", "NOT_APPLICABLE": "นอกขอบเขต", "EXCLUDED": "ยกเว้น",
@@ -1212,7 +1225,9 @@ def attach_estimate_review(
         sheet.append(headers)
         for idx, entry in enumerate(rows, 1):
             status = states.get(entry["status"], "รอตรวจที่มา")
-            tail = ([entry["rate"], entry["unit_label"], entry["region_label"], entry["date"], entry["supplier"]]
+            heater = heater_price_note(entry.get("code"), entry.get("source_url")) if "rate" in entry else ""
+            tail = ([entry["rate"], entry["unit_label"], entry["region_label"], entry["date"],
+                     f"{entry['supplier']} · {heater}" if heater else entry["supplier"]]
                     if "rate" in entry else [entry["quantity"], entry["unit_label"], entry["reason"]])
             if "rate" not in entry and entry["ref"] in missing_rates:
                 status = "รออัตราอ้างอิง"

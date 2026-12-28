@@ -13,6 +13,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.services.calculators.equipment_selection import heater_price_note
 from app.services.generators.estimate_scope import PRICE_PENDING_LABEL, additional_vat, included_amount, includes_vat
 from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
 
@@ -400,9 +401,11 @@ def add_thai_boq_forms(
             if not pending and includes_vat(item):
                 remark += " · รวมภาษีแล้ว"
                 included_cells.append(f"'{PR4}'!I{row}")
+            snapshot = item.get("price_snapshot") or {}
+            source_url = (snapshot.get("source_meta") or {}).get("source_url")
+            if heater := heater_price_note((snapshot.get("catalog_presentation") or {}).get("code"), source_url):
+                remark += f" · {heater}"
             _text(detail, row, 10, remark)
-            source = (item.get("price_snapshot") or {}).get("source_meta") or {}
-            source_url = source.get("source_url")
             if isinstance(source_url, str) and source_url.startswith("https://"):
                 detail.cell(row, 10).hyperlink = source_url
             detail.row_dimensions[row].height = max(32, 15 * math.ceil(max(len(name) / 48, len(remark) / 40)))

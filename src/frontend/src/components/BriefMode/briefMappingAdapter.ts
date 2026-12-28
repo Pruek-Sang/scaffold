@@ -275,6 +275,8 @@ export function formatValue(key: string, value: unknown): string {
       thai_standard_plugon: "1 เฟส Plug-on",
       full_rcbo_din_rail: "1 เฟส DIN-Rail",
       three_phase_load_center: "3 เฟส Load Center",
+      muji_din_36_v1: "1 เฟส DIN 36 โมดูล ตามแบบบ้าน",
+      hip_3p40_72m_v1: "3 เฟส DIN 72 โมดูล ตามแบบบ้าน",
       isolated: "ฐานแผ่",
       pile_cap: "ฐานเสาเข็ม",
       ready: "เตรียมรองรับ",

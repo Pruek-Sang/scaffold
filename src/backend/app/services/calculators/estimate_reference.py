@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from app.services.calculators import din_panel
+from app.services.calculators import din_panel, hip_panel
 
 _LEGACY = "TH-2026-12-12-v1"
 _V2 = "TH-2026-12-13-v2"
@@ -529,6 +529,8 @@ def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
     panel = _load_center() if panel_profile == THREE_PHASE_PANEL else source["lp1_panel_profiles"].get(panel_profile)
     if panel_profile == din_panel.PROFILE:
         panel = din_panel.profile()
+    if panel_profile == hip_panel.PROFILE:
+        panel = hip_panel.envelope()["panel"]
     if not region or not panel:
         raise ValueError("Unknown preliminary design profile")
     return {
@@ -682,7 +684,12 @@ def _electrical_alternative(held, source, spec, calc, *, public_pump=False):
     if basis is not None:
         if not isinstance(basis, dict) or basis.get("sha256") != _REGIONAL_HASH:
             return None
-        if basis.get("panel_profile") == "thai_standard_plugon":
+        if basis.get("panel_profile") == hip_panel.PROFILE:
+            return "ELEC-RCBO-DIN", "LP-1 DIN 72M ร่าง 1P+N เฉพาะลูกย่อย รอทวนรุ่นตู้และอุปกรณ์"
+        if basis.get("panel_profile") == "thai_standard_plugon" or (
+                # A Run from before the breaker prices left every branch of the load center open. It keeps that budget.
+                basis.get("panel_profile") == THREE_PHASE_PANEL and "breaker_price_reference" in spec):
+            # The plug-on family starts at 10 A. A 6 A branch in such a panel has no product to price.
             if amps not in (10, 16):
                 return None
             return "ELEC-RCBO-QOVS", "ตู้ปลั๊กออน เทียบ 1 ขั้วกับ 1P+N รอตรวจรุ่นและขนาดช่อง"

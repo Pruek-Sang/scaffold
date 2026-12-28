@@ -189,31 +189,72 @@ def unbilled_price_snapshot(edition: int = 2) -> dict[str, Any]:
     return book
 
 
-def panel_price_snapshot() -> dict[str, Any]:
-    """Comparable main panels with their main breaker, by final phase count and main rating. Branches are extra."""
+def breaker_price_snapshot() -> dict[str, Any]:
+    """Shop prices of the DIN rail RCBO that the regional rate describes, by rating. Labour stays regional."""
+    shop = "https://www.onestockhome.com/th/products/"
     return {
+        "version": "th-rcbo-din-20261228-v1", "captured_date": "2026-12-28", "vat_basis": "VAT_EXCLUDED",
+        "code": "ELEC-RCBO-DIN",
+        "protection": {"type": "RCBO 30mA", "poles": 1, "ic_ka": 6, "requires_rcd": True},
+        "note": ("ราคาหน้าร้านก่อน VAT ณ 28 ธ.ค. 2569 เทียบ 1 ขั้วกับ 1P+N Type AC กว้าง 2 โมดูล "
+                 "ค่าแรงใช้อัตราภาค รอยืนยันรุ่นให้เข้ากับตู้"),
+        "rates": {
+            str(amps): {"material": 2428.04, "url": f"{shop}{page}/rcbo-type-ac-abb-1-pole-{amps}a-ds201_abb",
+                        "source": f"OneStockHome · ABB DS201 1P+N {amps} A 30 mA 6 kA 2,428.04 บาท"}
+            for amps, page in ((6, 99946077), (10, 29314953), (16, 98319576))
+        },
+    }
+
+
+def panel_price_snapshot(edition: int = 2) -> dict[str, Any]:
+    """Comparable main panels with their main breaker, by final phase count and main rating. Branches are extra.
+
+    Edition 1 prices plug-on panels by way and stays readable for Runs that froze it. Edition 2 adds DIN rail
+    enclosures with as many modules as the drawn ones. Their ways are the two-module places that rows of 18 leave
+    beside a main of three modules.
+    """
+    obec = "https://pattani2.go.th/web/download/1465/1794987528.pdf"
+    retailer = "https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf"
+    book: dict[str, Any] = {
         "version": "th-main-panel-20261226-v1", "captured_date": "2026-12-26", "vat_basis": "ASSUMED_EXCLUDED",
         "note": ("ASSUMED ตู้เทียบเคียงพร้อมเบรกเกอร์เมน ไม่ใช่รุ่นที่เขียนในแบบ ไม่รวมเบรกเกอร์ย่อย "
                  "ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคาตามรุ่นจริง"),
         "source_sha256": {
-            "https://pattani2.go.th/web/download/1465/1794987528.pdf":
-                "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
-            "https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf":
-                "ce32ba05452a0af45157ad57cc7d956cf482d705f3b1fa82a5ced416f208cc56",
+            obec: "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
+            retailer: "ce32ba05452a0af45157ad57cc7d956cf482d705f3b1fa82a5ced416f208cc56",
         },
         "rates": {
             "ELEC-MDB-3PH-40A": dict(
                 phase_count=3, main_breaker_a=40, ways=24, material=9877 + 7650, labor=1200,
                 source=("ตู้ 24 ช่อง สพฐ. 2570 หน้า 60 D3006 วัสดุ 9,877 ค่าแรง 1,200 + เมน 3P 40 A EZC100H3040 "
                         "Schneider Retailer 2024 หน้า C13 7,650"),
-                url="https://pattani2.go.th/web/download/1465/1794987528.pdf#page=64"),
+                url=f"{obec}#page=64"),
             "ELEC-MDB-1PH-80A": dict(
                 phase_count=1, main_breaker_a=80, ways=18, material=5100 + 3100, labor=900,
                 source=("ตู้ 18 ช่อง S9HCL118 5,100 + เมน 2P 80 A QO280MBXT 3,100 Schneider Retailer 2024 หน้า C03 C07 "
                         "+ ค่าแรงเทียบตู้ 14 ช่อง สพฐ. 2570 หน้า 60 D3003 900"),
-                url="https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf"),
+                url=retailer),
         },
     }
+    if edition == 1:
+        return book
+    book.update(version="th-main-panel-20261228-v2", captured_date="2026-12-28")
+    din_note = ("ASSUMED ตู้ DIN เทียบเคียงที่จำนวนโมดูลเท่าแบบ พร้อมราคาเมนพิกัดเดียวกัน ไม่ใช่รุ่นที่เขียนในแบบ "
+                "ไม่รวมเบรกเกอร์ย่อย ราคาเมนไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคาตามรุ่นจริง")
+    shop = "https://th.rs-online.com/web/p/consumer-units/"
+    book["din_rates"] = {
+        code: {**book["rates"][code], "ways": ways, "modules": modules, "material": material, "url": f"{shop}{page}",
+               "source": f"RS Thailand · ตู้ ABB Mistral65 {parts}", "note": din_note}
+        for code, ways, modules, material, page, parts in (
+            ("ELEC-MDB-3PH-40A", 34, 72, 16824.19, 8111919,
+             "1SL1209A00 72 โมดูล 9,174.19 ก่อน VAT + เมน 3P 40 A EZC100H3040 Schneider Retailer 2024 หน้า C13 7,650 "
+             "+ ค่าแรงเทียบ สพฐ. 2570 D3006 1,200"),
+            ("ELEC-MDB-1PH-80A", 16, 36, 6964.55, 8111909,
+             "1SL1205A00 36 โมดูล 3,864.55 ก่อน VAT + เมน 2P 80 A QO280MBXT Schneider Retailer 2024 หน้า C07 3,100 "
+             "+ ค่าแรงเทียบ สพฐ. 2570 D3003 900"),
+        )
+    }
+    return book
 
 
 def floor_price_snapshot() -> dict[str, Any]:
