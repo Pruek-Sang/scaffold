@@ -29,6 +29,7 @@ SILL_DEPTH = 100
 WAY_REVIEW = 600
 GLASS_REVIEW = 800
 UPPER_SILL_REVIEW = 900
+PASSAGE_HEAD = 2000  # The usual door height. A lower beam over a stair passage stays a conflict.
 WALKWAYS = frozenset({"hallway", "corridor", "foyer"})
 OPEN_ROOMS = frozenset({"parking", "carport", "terrace", "balcony"})
 TOUCH = 10.0
@@ -262,7 +263,10 @@ def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, A
         outside = bool(wall.get("is_exterior")) or row["type"] == "window" or bool(beyond & OPEN_ROOMS)
         row["lintel"] = _lintel(row, _mm(wall["height_m"]), sides, outside, wind_kpa)
         if row["over"] and row["over"]["clear_mm"] < 0:
-            row["checks"].append("head_in_beam")
+            # A stair passage has no frame and is stored at the full wall height, so the beam itself ends it.
+            net = sill + height + row["over"]["clear_mm"]
+            row["over"]["ends_at_beam"] = row["subtype"] == "stair_passage" and net >= PASSAGE_HEAD
+            row["checks"].append("head_at_beam" if row["over"]["ends_at_beam"] else "head_in_beam")
         side, direction = str(o.get("swing_side") or ""), str(o.get("swing_direction") or "")
         if row["type"] == "door" and side in {"left", "right"} and direction in {"inward", "outward"}:
             hinge, normal, sweep = door_sweep(frame, side, direction)

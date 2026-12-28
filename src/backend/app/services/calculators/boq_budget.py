@@ -191,7 +191,7 @@ def _equipment_lines(
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
-    if book not in (equipment_price_snapshot(), equipment_price_snapshot(1)):
+    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3)]:
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []

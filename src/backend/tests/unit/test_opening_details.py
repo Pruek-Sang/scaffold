@@ -171,6 +171,19 @@ def test_a_beam_close_to_the_head_replaces_the_lintel(height: float, clear: int,
     assert ("head_in_beam" in row["checks"]) == (clear < 0)
 
 
+@pytest.mark.parametrize(("depth", "check", "words"), [
+    (0.4, "head_at_beam", "จบใต้คาน สูง 2800"), (1.3, "head_in_beam", "หัวช่องชนคาน 1150")], ids=["headroom", "too-low"])
+def test_a_stair_passage_ends_at_the_beam_while_there_is_headroom(depth: float, check: str, words: str) -> None:
+    geometry = _house()
+    geometry["openings"][1].update(opening_type="opening", opening_subtype="stair_passage", height_m=3.05,
+                                   sill_height_m=0.0, properties={})
+    geometry["ancillary_geometry"]["beams_v2"][0]["depth_m"] = depth
+    row = _rows(geometry)["window"]
+    assert row["lintel"] is None and lintel_text(row) == words
+    assert [c for c in row["checks"] if c.startswith("head_")] == [check]
+    assert ("สูงสุทธิ 2800" in " ".join(plan_notes([row]))) == (check == "head_at_beam")
+
+
 def test_door_conflicts_name_the_panel_and_the_other_door() -> None:
     geometry = _house(hall_depth=2.0)
     geometry["openings"].append(_opening("second", "hall-3", "door", 0.4, 0.9, 2.0, room_id="hall", swing_side="right",

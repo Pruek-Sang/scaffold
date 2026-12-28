@@ -655,9 +655,12 @@ def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
     # The tank allowance already pays for V-02.
     assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
     assert _equipment_lines({}, calc, valves, ["GT-01"]) == ([], [])
-    # A Run that froze the earlier heater keeps its book.
-    earlier = _equipment_lines({"equipment_price_reference": equipment_price_snapshot(1)}, calc, valves, ["GT-01"])
-    assert [row["ref"] for row, *_ in earlier[0]] == [row["ref"] for row, *_ in lines]
+    # A Run that froze an earlier book keeps it. Only the newest names the model behind the catalogue price.
+    for edition in (1, 2):
+        earlier = _equipment_lines({"equipment_price_reference": equipment_price_snapshot(edition)}, calc, valves, ["GT-01"])
+        assert [row["ref"] for row, *_ in earlier[0]] == [row["ref"] for row, *_ in lines]
+        assert "TURBORA" not in equipment_price_snapshot(edition)["heater_install"]["note"]
+    assert "TURBORA P3500" in equipment_price_snapshot()["heater_install"]["note"]
     spec["equipment_price_reference"]["cooling"]["base"] = 1
     with pytest.raises(ValueError):
         _equipment_lines(spec, calc, valves, [])
