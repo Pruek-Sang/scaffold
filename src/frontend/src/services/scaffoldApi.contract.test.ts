@@ -305,6 +305,32 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     expect(message).not.toContain("internal detail");
   });
 
+  it("keeps the field a Brief turn was refused for", async () => {
+    mockFetch(
+      new Response(
+        JSON.stringify({
+          detail: {
+            code: "NEEDS_CLARIFICATION",
+            message: "internal detail",
+            field_path: "site.layout",
+            values: { lot_width_m: 16, lot_depth_m: 22 },
+          },
+        }),
+        { status: 422 },
+      ),
+    );
+    await expect(
+      submitBriefTurn("project-1", {
+        conversation_id: null,
+        input: { type: "text", content: "house" },
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "NEEDS_CLARIFICATION",
+      fieldPath: "site.layout",
+    });
+  });
+
   it.each([
     [409, "preliminary_basis", "คำนวณรอบใหม่"],
     [403, "preliminary_basis", "ไม่มีสิทธิ์"],

@@ -414,9 +414,9 @@ function Editor({
                 text,
                 cards,
                 close,
-                () => {
+                (reason) => {
                   setPilotChoice("off");
-                  setError("ส่งไม่สำเร็จ โปรดทวนค่าอีกครั้ง");
+                  setError(reason ?? "ส่งไม่สำเร็จ โปรดทวนค่าอีกครั้ง");
                 },
                 current && data?.review.pilot && pilotChoice !== "off"
                   ? {

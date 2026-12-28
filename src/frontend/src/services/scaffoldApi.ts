@@ -286,6 +286,8 @@ export class ApiError extends Error {
     code: string | null = null,
     readonly lockReason?: string,
     readonly retryAfterSeconds?: number,
+    /** The input the server refused, when it names one. */
+    readonly fieldPath?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -1807,7 +1809,12 @@ async function toApiError(response: Response): Promise<ApiError> {
     const payload = (await response.json()) as {
       detail?:
         | string
-        | { code?: string; message?: string; lock_reason?: string };
+        | {
+            code?: string;
+            message?: string;
+            lock_reason?: string;
+            field_path?: string;
+          };
     };
     if (typeof payload.detail === "object" && payload.detail !== null) {
       return new ApiError(
@@ -1817,6 +1824,7 @@ async function toApiError(response: Response): Promise<ApiError> {
         payload.detail.code ?? null,
         payload.detail.lock_reason,
         retryAfter,
+        payload.detail.field_path,
       );
     }
     if (typeof payload.detail === "string") {

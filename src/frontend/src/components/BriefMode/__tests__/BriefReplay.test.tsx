@@ -133,6 +133,28 @@ it("expires only the submitting session and never retries an unauthorized turn",
   expect(send).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["another field", 422, "NEEDS_CLARIFICATION", "site.setbacks"],
+  ["another code", 422, "E422001", "site.layout"],
+  ["a server fault", 500, "E500001", undefined],
+] as const)(
+  "does not call %s a layout refusal",
+  async (_name, status, code, field) => {
+    session();
+    vi.spyOn(api, "submitBriefTurn").mockRejectedValue(
+      new api.ApiError("raw", status, code, undefined, undefined, field),
+    );
+    const { result } = mount();
+    act(() => result.current.handleAnswerChoice("first"));
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.content).toContain(
+        "ตอบกลับไม่สำเร็จ",
+      ),
+    );
+    expect(result.current.messages.at(-1)?.content).not.toContain("ลงแปลง");
+  },
+);
+
 it("reuses a lost run intent across reload and advances only on success", async () => {
   session();
   vi.spyOn(console, "error").mockImplementation(() => {});
