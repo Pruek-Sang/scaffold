@@ -286,6 +286,8 @@ export class ApiError extends Error {
     code: string | null = null,
     readonly lockReason?: string,
     readonly retryAfterSeconds?: number,
+    /** The input the server refused, when it names one. */
+    readonly fieldPath?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -1592,6 +1594,9 @@ type PackageScope =
 
 export function packageDownloadError(error: unknown): string {
   if (error instanceof ApiError) {
+    // The request already tried to renew the session, so pressing again cannot help.
+    if (error.status === 401)
+      return "เซสชันหมดอายุหรือยืนยันตัวตนไม่ได้ จึงยังไม่ได้ดาวน์โหลด กรุณาโหลดหน้านี้ใหม่เพื่อเข้าสู่ระบบอีกครั้ง แล้วกดดาวน์โหลด";
     if (error.status === 403) return "ไม่มีสิทธิ์ดาวน์โหลดเอกสารชุดนี้";
     switch (error.code) {
       case "server_busy":
@@ -1807,7 +1812,12 @@ async function toApiError(response: Response): Promise<ApiError> {
     const payload = (await response.json()) as {
       detail?:
         | string
-        | { code?: string; message?: string; lock_reason?: string };
+        | {
+            code?: string;
+            message?: string;
+            lock_reason?: string;
+            field_path?: string;
+          };
     };
     if (typeof payload.detail === "object" && payload.detail !== null) {
       return new ApiError(
@@ -1817,6 +1827,7 @@ async function toApiError(response: Response): Promise<ApiError> {
         payload.detail.code ?? null,
         payload.detail.lock_reason,
         retryAfter,
+        payload.detail.field_path,
       );
     }
     if (typeof payload.detail === "string") {

@@ -173,8 +173,11 @@ it.each([["loading"], ["finished"]])(
     // Until the new name arrives the header shows the new id, not the old name.
     expect(dialog.getByText("p2")).toBeInTheDocument();
     expect(dialog.queryByText("First house")).toBeNull();
+    // A pending or completed project request cannot establish API readiness.
+    expect(screen.queryByText(/API ready/i)).toBeNull();
     await act(async () => nameSecond());
     expect(await dialog.findByText("Second house")).toBeInTheDocument();
+    expect(screen.queryByText(/API ready/i)).toBeNull();
     expect(dialog.getByText("A · รุ่นฐาน")).toBeInTheDocument();
     expect(dialog.getByText("B · รุ่นเทียบ")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "เปรียบเทียบ" })).toBeDisabled();

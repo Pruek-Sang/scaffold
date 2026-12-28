@@ -85,6 +85,13 @@ function runConflictCode(error: unknown): RunConflictCode | null {
 function describeDesignRunError(error: unknown): string {
   const conflict = runConflictCode(error);
   if (conflict) return RUN_CONFLICTS[conflict];
+  // The server may have saved a run even if the response never reached us.
+  if (
+    error instanceof TypeError ||
+    (error instanceof ApiError && [408, 502, 503, 504].includes(error.status))
+  ) {
+    return "ยังยืนยันผลคำนวณไม่ได้ เปิด Canvas 2D → ประวัติและเทียบรุ่น เพื่อตรวจรอบล่าสุดก่อนกดคำนวณอีกครั้ง";
+  }
   if (error instanceof ApiError) {
     if (error.code === "RUN_IN_PROGRESS")
       return "รอบเดิมกำลังคำนวณ กรุณาตรวจอีกครั้งเมื่อคำนวณเสร็จ";
@@ -99,6 +106,20 @@ function describeDesignRunError(error: unknown): string {
   }
 
   return "สร้าง design model ไม่สำเร็จค่ะ ระบบไม่สามารถสร้างจากข้อมูลปัจจุบันได้ โปรดลองอีกครั้งหรือตรวจ Engineer Review";
+}
+
+/** The house does not fit the plot. The service itself answered normally. */
+const LAYOUT_REFUSED =
+  "จัดห้องหรือบันไดลงแปลงนี้ไม่ได้ ระบบไม่ได้ลดขนาดห้องหรือแก้ขนาดแปลงให้";
+const LAYOUT_REFUSED_IN_CHAT = `${LAYOUT_REFUSED} ข้อความที่พิมพ์ยังอยู่ครบ วิธีทำต่อ 1) กด "ปรับแบบด้วยการ์ด" 2) กด "ทวนผลกระทบ" 3) ถ้ามีหัวข้อ "ผังทดลอง" ให้เลือกผังจอดซ้ายหรือจอดขวา แล้วกด "ยืนยันส่งร่าง" ถ้าไม่มีหัวข้อนี้ ให้ตรวจขนาดแปลง ระยะร่น และจำนวนห้องในการ์ดให้ตรงกับข้อมูลจริง`;
+const LAYOUT_REFUSED_IN_CARDS = `${LAYOUT_REFUSED} ข้อความและค่าในการ์ดยังอยู่ครบ กด "กลับไปแก้" เพื่อตรวจขนาดแปลง ระยะร่น และจำนวนห้องให้ตรงกับข้อมูลจริง แล้วกด "ทวนผลกระทบ" ถ้ามีหัวข้อ "ผังทดลอง" ให้เลือกผังจอดซ้ายหรือจอดขวาก่อนส่ง`;
+
+function isLayoutRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === "NEEDS_CLARIFICATION" &&
+    error.fieldPath === "site.layout"
+  );
 }
 
 interface PersistedBrief {
@@ -185,7 +206,7 @@ export interface UseBriefConversationReturn {
     text: string,
     cards: CardEdits,
     done: () => void,
-    failed: () => void,
+    failed: (reason?: string) => void,
     pilot?: PilotLayoutRequest,
   ) => void;
   messages: ChatMessage[];
@@ -441,7 +462,9 @@ export function useBriefConversation(
     onError: (error) => {
       if (!guard.accept(error)) return;
       addErrorMessage(
-        "ระบบ brief API ตอบกลับไม่สำเร็จค่ะ ค่าที่อ่านได้ก่อนหน้านี้ยังคงอยู่ ลองส่งอีกครั้งหรือเติมข้อมูลให้สั้นลง",
+        isLayoutRefusal(error)
+          ? LAYOUT_REFUSED_IN_CHAT
+          : "ระบบ brief API ตอบกลับไม่สำเร็จค่ะ ค่าที่อ่านได้ก่อนหน้านี้ยังคงอยู่ ลองส่งอีกครั้งหรือเติมข้อมูลให้สั้นลง",
       );
     },
   });
@@ -694,7 +717,7 @@ export function useBriefConversation(
       answer: string,
       cards?: CardEdits,
       done?: () => void,
-      failed?: () => void,
+      failed?: (error: unknown) => void,
       pilot?: PilotLayoutRequest,
     ) => {
       const trimmed = answer.trim();
@@ -725,7 +748,7 @@ export function useBriefConversation(
           },
         );
       } else {
-        turnMutation.mutate(trimmed);
+        turnMutation.mutate(trimmed, { onError: failed });
       }
       return true;
     },
@@ -734,8 +757,14 @@ export function useBriefConversation(
 
   const handleSubmit = useCallback(() => {
     if (!projectId || !inputValue.trim() || turnMutation.isPending) return;
-    if (sendAnswer(inputValue)) setInputValue("");
-  }, [projectId, inputValue, sendAnswer, turnMutation.isPending]);
+    const restore = (error: unknown) => {
+      // Another tab may own the draft by now. Its text must stay as it is.
+      if (isLayoutRefusal(error) && guard.current())
+        setInputValue((draft) => draft || inputValue);
+    };
+    if (sendAnswer(inputValue, undefined, undefined, restore))
+      setInputValue("");
+  }, [guard, projectId, inputValue, sendAnswer, turnMutation.isPending]);
 
   const handleInputChange = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -1008,7 +1037,12 @@ export function useBriefConversation(
             setInputValue("");
             done();
           },
-          failed,
+          (error) => {
+            if (!isLayoutRefusal(error) || !guard.current()) return failed();
+            // Text typed in the cards must survive closing them too.
+            if (text.trim()) setInputValue(text);
+            failed(LAYOUT_REFUSED_IN_CARDS);
+          },
           pilot,
         )
       )

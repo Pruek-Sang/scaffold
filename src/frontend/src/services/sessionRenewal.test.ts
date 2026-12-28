@@ -6,7 +6,9 @@ import {
   configureAuthTokenRenewal,
   createDesignRun,
   downloadExportFile,
+  downloadProjectPackage,
   fetchDesignRunExports,
+  packageDownloadError,
 } from "./scaffoldApi";
 
 const jwt = (sub: string, serial: number) =>
@@ -91,6 +93,19 @@ describe("an access token that expires during work", () => {
       });
     }
     expect(calls.refresh).toBe(1);
+  });
+
+  it("asks for a new sign-in when a package cannot renew the session", async () => {
+    const calls = server(() => refused());
+    const result = downloadProjectPackage("project-1", "preview", "run-1");
+    await expect(result).rejects.toMatchObject({ status: 401 });
+    const message = await result.catch(packageDownloadError);
+    expect(message).toContain("เซสชันหมดอายุ");
+    expect(message).toContain("เข้าสู่ระบบ");
+    expect(message).not.toContain("กรุณาลองใหม่");
+    expect(message).not.toContain("Token expired");
+    expect(calls.refresh).toBe(1);
+    expect(calls.sent).toEqual([`GET Bearer ${OLD}`]);
   });
 
   it("tries again after a lost connection", async () => {

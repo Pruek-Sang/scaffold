@@ -103,6 +103,68 @@ describe("DocumentsPage", () => {
     revokeObjectUrlMock.mockClear();
   });
 
+  it("waits for both reads before reporting a missing run or a count of ready files", async () => {
+    let confirm!: (value: api.ProjectScheduleResponse) => void;
+    let list!: (value: api.ExportRead[]) => void;
+    const current = new Promise<api.ProjectScheduleResponse>((resolve) => {
+      confirm = resolve;
+    });
+    const pendingFiles = new Promise<api.ExportRead[]>((resolve) => {
+      list = resolve;
+    });
+    vi.spyOn(api, "fetchProjectSchedule").mockReturnValue(current);
+    const exportsRead = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockReturnValue(pendingFiles);
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    expect(
+      screen.getByText("กำลังตรวจสอบรุ่นแบบของโครงการ…"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/ยังไม่มีผลคำนวณ|Run model first/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("export-lapin-3d-button")).toBeDisabled();
+    expect(exportsRead).not.toHaveBeenCalled();
+    confirm(schedule);
+    await screen.findByText(/รุ่นแบบ RUN-001 · กำลังโหลดรายการเอกสาร/);
+    expect(
+      screen.queryByText(/พร้อมดาวน์โหลดแล้ว|0\/31 รายการ/),
+    ).not.toBeInTheDocument();
+    list(exportsList);
+    await screen.findByText(
+      /รุ่นแบบ RUN-001 · พร้อมดาวน์โหลดแล้ว 1\/31 รายการ/,
+    );
+  });
+
+  it("does not recommend a new calculation after the schedule request fails", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockRejectedValue(
+      new Error("offline"),
+    );
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await screen.findByText(/โหลดข้อมูลรุ่นแบบไม่สำเร็จ/);
+    expect(
+      screen.queryByText(/ยังไม่มีผลคำนวณ|Run model first/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate all" })).toBeDisabled();
+  });
+
+  it("recommends calculation only after a schedule confirms there is no run", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue({
+      ...schedule,
+      design_run_id: null,
+    });
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await screen.findByText(/ยังไม่มีผลคำนวณแบบจำลอง/);
+    expect(screen.getByTestId("export-lapin-3d-button")).toBeDisabled();
+  });
+
   it("allows the browser to start the download before revoking its URL", () => {
     vi.useFakeTimers();
     const click = vi

@@ -133,6 +133,81 @@ it("expires only the submitting session and never retries an unauthorized turn",
   expect(send).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["another field", 422, "NEEDS_CLARIFICATION", "site.setbacks"],
+  ["another code", 422, "E422001", "site.layout"],
+  ["a server fault", 500, "E500001", undefined],
+] as const)(
+  "does not call %s a layout refusal",
+  async (_name, status, code, field) => {
+    session();
+    vi.spyOn(api, "submitBriefTurn").mockRejectedValue(
+      new api.ApiError("raw", status, code, undefined, undefined, field),
+    );
+    const { result } = mount();
+    act(() => result.current.handleAnswerChoice("first"));
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.content).toContain(
+        "ตอบกลับไม่สำเร็จ",
+      ),
+    );
+    expect(result.current.messages.at(-1)?.content).not.toContain("ลงแปลง");
+  },
+);
+
+it.each(["chat", "cards"] as const)(
+  "leaves another tab's draft alone when a %s turn is refused late",
+  async (from) => {
+    session();
+    let refuse!: (error: Error) => void;
+    const send = vi.spyOn(api, "submitBriefTurn").mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const { result } = mount();
+    const failed = vi.fn();
+    act(() => result.current.setInputValue("old text"));
+    act(() => {
+      if (from === "chat") result.current.handleSubmit();
+      else
+        result.current.submitCards(
+          "card text",
+          { fields: {}, resolved: [] },
+          vi.fn(),
+          failed,
+        );
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const before = result.current.inputValue;
+    expect(before).toBe(from === "chat" ? "" : "old text");
+    const other = '{"conversationId":"other"}';
+    localStorage.setItem("scaffold.brief.v2.a.p", other);
+    await act(async () =>
+      refuse(
+        new api.ApiError(
+          "raw",
+          422,
+          "NEEDS_CLARIFICATION",
+          undefined,
+          undefined,
+          "site.layout",
+        ),
+      ),
+    );
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(result.current.inputValue).toBe(before);
+    expect(
+      result.current.messages.some((row) => row.content.includes("ลงแปลง")),
+    ).toBe(false);
+    // The cards only learn that sending failed, not a reason for another draft.
+    if (from === "cards") expect(failed.mock.calls).toEqual([[]]);
+    expect(result.current.designRunError).toContain("อีกแท็บ");
+    expect(localStorage.getItem("scaffold.brief.v2.a.p")).toBe(other);
+    expect(send).toHaveBeenCalledOnce();
+  },
+);
+
 it("reuses a lost run intent across reload and advances only on success", async () => {
   session();
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -329,6 +404,26 @@ it("never sends a superseded spec again until new data makes another spec", asyn
   await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
   expect(run.mock.calls[1]?.[1]).toBe("new");
 });
+
+it.each([
+  new TypeError("Failed to fetch"),
+  new api.ApiError("Gateway Timeout", 504),
+])(
+  "directs the reader to history after a lost run response (%s)",
+  async (error) => {
+    vi.spyOn(api, "submitBriefTurn").mockResolvedValue(response);
+    const run = vi.spyOn(api, "createDesignRun").mockRejectedValue(error);
+    const { result } = await begin();
+    act(() => result.current.handleRunDesignModel());
+    await waitFor(() =>
+      expect(result.current.designRunError).toContain("ประวัติและเทียบรุ่น"),
+    );
+    expect(result.current.designRunError).not.toContain("Engineer Review");
+    expect(result.current.inputValue).toBe("unsent text");
+    expect(result.current.runConflict).toBeNull();
+    expect(run).toHaveBeenCalledOnce();
+  },
+);
 
 it("really runs again after the plan changed during a run", async () => {
   vi.spyOn(api, "submitBriefTurn").mockResolvedValue(response);
