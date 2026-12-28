@@ -1435,14 +1435,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 [row[9] for row in workbook["งบประมาณทั้งหลัง"].values if row[1] == "HEATER-INSTALL"]]
             assert [len(texts) for texts in printed] == [len(machines), len(machines), len(installs)], printed
             assert all("TURBORA P3500" in text and SHOWER_REFERENCE in text for texts in printed for text in texts)
-            scope_rows = list(workbook["ขอบเขตงาน"].iter_rows(min_row=5, values_only=True))
-            for raw, cells in zip([*review["pending"], *review["scope"]], scope_rows, strict=True):
+            assert workbook["metadata"].sheet_state == "hidden"
+            saved = {r[0]: r[1] for r in workbook["metadata"].values if r[0]}
+            scope = workbook["ขอบเขตงาน"]
+            scope_rows = scope.iter_rows(min_row=5, values_only=True)
+            pairs = zip([*review["pending"], *review["scope"]], scope_rows, strict=True)
+            for number, (raw, cells) in enumerate(pairs, 5):
+                note = saved.get(f"source:{scope.title}!F{number}", cells[5])
+                if note is not None:
+                    short = re.sub(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+                                   lambda m: m[0][:8].upper(), note, flags=re.I)
+                    assert cells[5] == material_label(short)
                 if raw["ref"] in additions:
                     actual = additions[raw["ref"]]
                     assert cells[1] == "งบเบื้องต้น" and cells[3] == pytest.approx(actual["quantity"])
-                    assert actual["code"] in cells[5] and f"{actual['total_price_thb']:,.2f}" in cells[5]
+                    assert actual["code"] in note and material_label(actual["code"]) in cells[5]
+                    assert all(f"{actual['total_price_thb']:,.2f}" in text for text in (note, cells[5]))
                 elif raw["ref"] in covered:
-                    assert cells[1] == "ไม่นับซ้ำ" and cells[5] == covered[raw["ref"]]["basis"]
+                    assert cells[1] == "ไม่นับซ้ำ" and note == covered[raw["ref"]]["basis"]
                 else:
                     assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
             decisions = {r["ref"]: r for r in budget["scope_resolution"]}
@@ -1450,7 +1460,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             trace = workbook["ตรวจขอบเขตงบ"]
             _check_run_label(workbook, trace, "A2", run_id)
             assert trace.max_row == len(decisions) + 3
-            saved = {r[0]: r[1] for r in workbook["metadata"].values if r[0]}
             for number, values in enumerate(trace.iter_rows(min_row=4, values_only=True), 4):
                 label, name, quantity, unit, state, decision, basis = values
                 assert label == f"QTY-{number - 3:03d}"

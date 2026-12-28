@@ -464,7 +464,7 @@ def test_preview_requires_both_dispatch_confirmations(preview_module, field):
         preview_module.check_dispatch()
 
 
-@pytest.mark.parametrize("fault", ["production", "schema", "marker", "none"])
+@pytest.mark.parametrize("fault", ["production", "old_database", "schema", "marker", "none"])
 def test_preview_requires_isolated_site_and_stable_schema(preview_module, monkeypatch, fault):
     p = preview_module
     old = {name: name + "-gh-333-1" for name in r.ORDER}
@@ -483,10 +483,14 @@ def test_preview_requires_isolated_site_and_stable_schema(preview_module, monkey
                                "head_branch": "main", "head_sha": "b" * 40})
         return SHA
 
-    entries = [{"name": name, "valueFrom": {"secretKeyRef": {"name": value.split(":")[0], "key": "1"}}}
-               for name, value in r.bindings(r.GATEWAY).items()]
+    entries = [
+        {"name": "DATABASE_URL", "valueFrom": {"secretKeyRef": {"name": "scaffold-agy-database-url", "key": "2"}}},
+        {"name": "SECRET_KEY", "valueFrom": {"secretKeyRef": {"name": "scaffold-agy-secret-key", "key": "1"}}},
+    ]
     if fault == "production":
         entries[0]["valueFrom"]["secretKeyRef"]["name"] = "scaffold-database-url"
+    if fault == "old_database":
+        entries[0]["valueFrom"]["secretKeyRef"]["key"] = "1"
     monkeypatch.setattr(p, "read", read)
     monkeypatch.setattr(r, "service", service)
     monkeypatch.setattr(r, "cloud", lambda *args: {"spec": {"containers": [{"env": entries}]}})
