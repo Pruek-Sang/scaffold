@@ -159,8 +159,9 @@ function index(rows: RevisionLine[]) {
 const GENERATED_ID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 
 /** A generated measurement belongs to its own discipline and type of work. */
-function idFamily({ discipline, ref }: RevisionLine) {
-  if (!ref) return null;
+function idFamily(row: RevisionLine | undefined) {
+  if (!row?.ref) return null;
+  const { discipline, ref } = row;
   const at = ref.search(GENERATED_ID);
   return at < 0 ? null : JSON.stringify([discipline, ref.slice(0, at)]);
 }
