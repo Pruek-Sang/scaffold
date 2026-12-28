@@ -21,6 +21,10 @@ POLICY = (
 SCOPES = {
     "claude": (
         "tests/unit/test_phase28i_roof_source_eligibility.py",
+        "tests/unit/test_phase28i_roof_drainage_delivery.py::test_cad_handoff_rejects_hydraulics_stale_after_outlet_design_change",
+        "tests/unit/test_phase28i_roof_drainage_delivery.py::test_hydraulic_notes_in_saved_cad_ink_and_viewport",
+        "tests/unit/test_phase28i_roof_drainage_delivery.py::test_saved_cad_reader_rejects_capacity_ink_corruption",
+        "tests/unit/test_phase28i_roof_drainage_delivery.py::test_two_roof_reports_reflow_as_a_group_without_overlap",
         "tests/services/test_pdf_archival.py::test_actual_roof_notes_continue_without_losing_source_or_scale",
         "tests/services/test_phase27_sanitary_route_model.py::test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale",
         "tests/test_generators.py::TestOwnerSummaryGenerator",

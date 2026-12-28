@@ -3634,6 +3634,15 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         gap_pdf = bundle.read("assumptions-and-gaps.pdf")
         readme = bundle.read("README-CAD.txt").decode("utf-8-sig")
         assert "PRELIMINARY / NOT FOR CONSTRUCTION" in readme and "fonts/Sarabun-Regular.ttf" in bundle.namelist()
+        # The file note must stay true for the package that carries it.
+        for line in (
+            "ไฟล์แบบคือไฟล์นามสกุล .dxf ชุดนี้ไม่มีไฟล์ .dwg", "ใช้ Save As เลือกชนิด DWG",
+            "SCAFFOLD.dws เป็นไฟล์มาตรฐานเลเยอร์และตัวอักษร ไม่ใช่แบบบ้าน",
+            "The drawings are the .dxf files. This package has no .dwg file.",
+            "SCAFFOLD.dws is the layer and text standards file, not a drawing of the house.",
+        ):
+            assert line in readme
+        assert not [name for name in names if name.lower().endswith(".dwg")]
         dws = bundle.read("SCAFFOLD.dws")
         ctb = bundle.read("plot-styles/SCAFFOLD-MONO.ctb")
 

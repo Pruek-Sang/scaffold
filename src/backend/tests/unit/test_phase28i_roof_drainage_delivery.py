@@ -582,6 +582,10 @@ def _write_hydraulic_pair(tmp_path_factory, *, conveyance=False, rated_receiver=
     pdf = root / "hydraulic-roof.pdf"
     pdf.write_bytes(asyncio.run(RoofPlanGenerator().generate(source)).content)
     assert plane == before
+    return plane, pdf, _outlet_capacity_lines(plane, hydraulic)
+
+
+def _outlet_capacity_lines(plane, hydraulic):
     # This test gable has two equal projected catchments.
     vertices = plane["vertices"]
     width, depth = [max(p[i] for p in vertices) - min(p[i] for p in vertices) for i in (0, 1)]
@@ -590,12 +594,25 @@ def _write_hydraulic_pair(tmp_path_factory, *, conveyance=False, rated_receiver=
     for rating, status in zip(hydraulic["outlet_capacities"], ("SUFFICIENT", "SHORTFALL"), strict=True):
         lines.append(f"{rating['outlet_id']} | AREA {area:.9g} m2 | DESIGN {area * 1.5:.9g} L/min"
                      f" | RATED {rating['capacity_lpm']:.9g} L/min | {status}")
-    return plane, pdf, lines
+    return lines
 
 
 @pytest.fixture(scope="module")
 def hydraulic_drawing_pair(tmp_path_factory):
     return _write_hydraulic_pair(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def hydraulic_cad_package():
+    """Deliver the same declared roof through the real CAD package."""
+    source = _make_auxiliary_input()
+    plane, = source.dxf_composition.roof.planes
+    hydraulic = _declare_hydraulic_source(plane)
+    before = deepcopy(plane)
+    with ZipFile(io.BytesIO(real_trace_export(source, fresh=True))) as archive:
+        bundle = {name: archive.read(name) for name in archive.namelist()}
+    assert plane == before
+    return plane, json.loads(bundle["manifest.json"]), bundle, _outlet_capacity_lines(plane, hydraulic)
 
 
 @pytest.mark.parametrize("paper_height,side_fits", [(202, True), (100, False)])
@@ -748,8 +765,8 @@ def test_shared_run_shortfall_is_readable_in_saved_conveyance_pdf(tmp_path_facto
 
 
 @pytest.mark.parametrize("discipline_file", [False, True], ids=["auxiliary", "architecture"])
-def test_hydraulic_notes_in_saved_cad_ink_and_viewport(hydraulic_drawing_pair, discipline_file):
-    plane, manifest, bundle, _, expected = hydraulic_drawing_pair
+def test_hydraulic_notes_in_saved_cad_ink_and_viewport(hydraulic_cad_package, discipline_file):
+    plane, manifest, bundle, expected = hydraulic_cad_package
     if discipline_file:
         doc = ezdxf.read(io.StringIO(bundle["A-ARCH.dxf"].decode()))
         layout_name = "A-301"
@@ -797,8 +814,8 @@ def test_hydraulic_notes_in_saved_cad_ink_and_viewport(hydraulic_drawing_pair, d
     ("crop", "paper_bounds_or_text_height"),
     ("shrink", "paper_bounds_or_text_height"),
 ])
-def test_saved_cad_reader_rejects_capacity_ink_corruption(hydraulic_drawing_pair, mutation, diagnostic):
-    _, manifest, bundle, _, _ = hydraulic_drawing_pair
+def test_saved_cad_reader_rejects_capacity_ink_corruption(hydraulic_cad_package, mutation, diagnostic):
+    _, manifest, bundle, _ = hydraulic_cad_package
     name, doc = roof_document(manifest, bundle)
     notes = [row for row in doc.modelspace() if "ROOF_OUTLET_CAPACITY" in tags(row)]
     assert len(notes) == 1, "CAD_HYDRAULIC_NOTES_NOT_PRINTED"
