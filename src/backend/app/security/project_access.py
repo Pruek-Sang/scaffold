@@ -188,6 +188,7 @@ def require_design_run_access(
     *,
     metadata_only: bool = False,
     snapshot_only: bool = False,
+    scene_identity_only: bool = False,
 ) -> Callable[..., Awaitable[DesignRun]]:
     """FastAPI dependency factory that enforces project-level access via a
     design_run_id path parameter.
@@ -203,6 +204,7 @@ def require_design_run_access(
         policy: Required access level (default: READ).
         metadata_only: Load only the run identity and project ownership link.
         snapshot_only: Load the frozen run for BOQ and scene reads without its result summary.
+        scene_identity_only: Check access and completion before loading any large inputs.
 
     Returns:
         A FastAPI dependency that returns the validated ``DesignRun``.
@@ -219,6 +221,10 @@ def require_design_run_access(
         stmt = select(DesignRun).where(DesignRun.id == design_run_id)
         if metadata_only:
             stmt = stmt.options(load_only(DesignRun.id, DesignRun.project_id, raiseload=True))
+        elif scene_identity_only:
+            stmt = stmt.options(load_only(
+                DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.status, raiseload=True,
+            ))
         elif snapshot_only:
             stmt = stmt.options(load_only(
                 DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.status,
