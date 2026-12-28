@@ -1,10 +1,12 @@
 """Fail-closed production comparison contracts. No network requests."""
 import importlib.util
+import io
 import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
 from uuid import uuid4
+import zipfile
 
 import pytest
 import yaml
@@ -196,7 +198,9 @@ def test_live_audit_issues_one_batch_instead_of_a_request_per_document(monkeypat
     assert posts == [("POST", f"{root}/A2"), ("POST", root)]
     assert set(issued.by_code) == set(audit.EXPECTED_CODES)
     assert not issued.failures and issued.a2_gaps == ["GAP"] and issued.seen_at is not None
+    assert set(issued.record_only) == {"FLR-PLAN-DXF"}
     issued, _, _ = _issue(audit, status="failed", failed=("FLR-PLAN-DXF",))
+    assert audit.cad_delivery("https://example.invalid", issued.record_only, "token") == "FAIL: not generated"
     assert not issued.failures and set(issued.by_code) == set(audit.EXPECTED_CODES)
 
 
@@ -213,3 +217,27 @@ def test_live_audit_does_not_hide_a_missing_document(monkeypatch):
     audit = _live_audit(monkeypatch)
     issued, _, _ = _issue(audit, drop=("SLD",))
     assert set(audit.EXPECTED_CODES) - set(issued.by_code) == {"SLD"}
+
+
+@pytest.mark.parametrize("status,members,expected", [
+    (200, {"A-ARCH.dxf": "ink"}, "PASS: 1 drawings"), (200, {"manifest.json": "{}"}, "FAIL: package"),
+    (200, None, "FAIL: BadZipFile"), (500, None, "FAIL: download HTTP 500"),
+])
+def test_cad_failure_is_shown_without_its_response_or_a_verdict(monkeypatch, tmp_path, status, members, expected):
+    from cad_result import lines
+
+    audit, content = _live_audit(monkeypatch), io.BytesIO(b"private body")
+    if members is not None:
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as package:
+            for name, text in members.items():
+                package.writestr(name, text)
+    monkeypatch.setattr(audit.HttpClient, "request", lambda *a, **k: (status, content.getvalue(), {}))
+    result = audit.cad_delivery("https://example.invalid", {"FLR-PLAN-DXF": {"id": "one"}}, "token")
+    assert result.startswith(expected) and "private" not in result
+    report = tmp_path / "audit.json"
+    assert "no audit report" in lines(report)[0]
+    report.write_text(json.dumps({"scenarios": {"house": {"cad_delivery": result}, "stopped": {}}}), encoding="utf8")
+    shown = lines(report)
+    assert result in shown[0] and ("❌" in shown[0]) == (not result.startswith("PASS"))
+    assert "❌" in shown[1] and "not checked" in shown[1]

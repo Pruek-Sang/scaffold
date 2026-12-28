@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -604,6 +604,28 @@ class IssuedDocuments:
     a2_gaps: list[str]
     failures: list[str]
     seen_at: float | None = None
+    record_only: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def cad_delivery(base_url: str, items: dict[str, dict[str, Any]], token: str) -> str:
+    """Download the issued CAD package. The text is public, so it never carries a response body."""
+    item = items.get("FLR-PLAN-DXF")
+    if item is None:
+        return "FAIL: not generated"
+    try:
+        # A separate client keeps a CAD failure out of the 5xx gate, which decides a rollback.
+        status, content, _ = HttpClient(base_url).request(
+            "GET", f"/api/v1/exports/{item['id']}/download", token=token, timeout=180,
+        )
+        if status != 200:
+            return f"FAIL: download HTTP {status}"
+        with zipfile.ZipFile(io.BytesIO(content)) as package:
+            drawings = [row for row in package.infolist() if row.filename.lower().endswith(".dxf") and row.file_size]
+            if package.testzip() is not None or not drawings:
+                return "FAIL: package holds no readable drawing"
+    except Exception as exc:
+        return f"FAIL: {type(exc).__name__}"
+    return f"PASS: {len(drawings)} drawings, {len(content)} bytes"
 
 
 def issue_documents(
@@ -649,7 +671,7 @@ def issue_documents(
         if status == 200:
             state = json.loads(body)
 
-    # CAD export stays callable but is outside automated acceptance.
+    # CAD is a delivered file. Its failure is reported on its own and does not decide a rollback.
     failed = [code for code in state["failed_codes"] if code not in RECORD_ONLY_CODES]
     only_record_only_failed = state["status"] == "failed" and state["failed_codes"] and not failed
     if state["status"] != "completed" and not only_record_only_failed:
@@ -662,7 +684,8 @@ def issue_documents(
     issued.seen_at = clock()
     for item in json.loads(body):
         code = item["document_code"]
-        if code in RECORD_ONLY_CODES:
+        if code in RECORD_ONLY_CODES and item.get("batch_id") == batch_id:
+            issued.record_only[code] = item
             continue
         if item.get("batch_id") != batch_id or not item.get("id") or code in issued.by_code:
             issued.failures.append(f"{code}: invalid identity")
@@ -841,6 +864,8 @@ def run_scenario(
         report["requested_exports"] = requested
         exact_inventory = not failures and set(requested) == set(EXPECTED_CODES)
         inventory_seen_at = issued.seen_at
+        report["cad_delivery"] = cad_delivery(client.base_url, issued.record_only, current_token())
+        print(f"    [CAD] {report['cad_delivery']}", flush=True)
         record("issued_document_ids", exact_inventory, time.monotonic() - t0,
                f"{len(requested)}/{len(EXPECTED_CODES)} issued, failures={failures}")
         report["responsiveness"] = {
