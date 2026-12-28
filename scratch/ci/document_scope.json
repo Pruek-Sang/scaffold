@@ -211,12 +211,6 @@
     "tests/unit/test_phase28h_solar_boq_contract.py": [
       "test_electrical_dxf_parity_rejects_single_field_tamper"
     ],
-    "tests/unit/test_phase28i_roof_drainage_delivery.py": [
-      "test_cad_handoff_rejects_hydraulics_stale_after_outlet_design_change",
-      "test_hydraulic_notes_in_saved_cad_ink_and_viewport",
-      "test_saved_cad_reader_rejects_capacity_ink_corruption",
-      "test_two_roof_reports_reflow_as_a_group_without_overlap"
-    ],
     "tests/integration/test_phase28h_design_run_roundtrip.py": [
       "test_phase28i_report_actual_architectural_contributors",
       "test_phase28i_report_actual_rcp_contributors",
