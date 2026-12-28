@@ -1564,16 +1564,18 @@ describe("DocumentsPage", () => {
   function heldPackages() {
     const sent: { run: string; signal: AbortSignal | undefined }[] = [];
     const answers: ((blob: Blob) => void)[] = [];
+    const refusals: ((error: Error) => void)[] = [];
     const request = (run: string, signal?: AbortSignal) =>
-      new Promise<Blob>((resolve) => {
+      new Promise<Blob>((resolve, reject) => {
         sent.push({ run, signal });
         answers.push(resolve);
+        refusals.push(reject);
       });
     vi.spyOn(api, "downloadProjectPackage").mockImplementation(
       (_project, _audience, run, signal) => request(run, signal),
     );
     vi.spyOn(api, "downloadLapin3dPackage").mockImplementation(request);
-    return { sent, answers };
+    return { sent, answers, refusals };
   }
 
   const press = async (name: string | RegExp) => {
@@ -1615,6 +1617,104 @@ describe("DocumentsPage", () => {
       answers[1]!(new Blob(["run-v2"]));
       await waitFor(() => expect(page.saved).toEqual([filename]));
       expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+    },
+  );
+
+  const runPackages: [string | RegExp][] = [
+    ["owner zip"],
+    [/ดาวน์โหลดแบบตัวอย่าง/],
+    [/Export 3D for Lapin/],
+  ];
+  const incomplete = () =>
+    new api.ApiError("incomplete", 409, "package_incomplete");
+  const incompleteMessage = /เอกสารยังไม่ครบ/;
+
+  it.each(runPackages)(
+    "drops the failure of %s when the main design changes after it",
+    async (name) => {
+      const page = previewSession();
+      const { sent, refusals } = heldPackages();
+      page.show();
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      refusals[0]!(incomplete());
+      expect(await screen.findByText(incompleteMessage)).toBeInTheDocument();
+      // Reading the same run again keeps the reason.
+      await page.replace("run-v1");
+      expect(screen.getByText(incompleteMessage)).toBeInTheDocument();
+
+      await page.replace("run-v2");
+      expect(screen.getByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.queryByText(incompleteMessage)).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+      // It does not come back with its run either.
+      await page.replace("run-v1");
+      expect(screen.queryByText(incompleteMessage)).not.toBeInTheDocument();
+
+      // A failure of the run on the page is still explained.
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(2));
+      refusals[1]!(incomplete());
+      expect(await screen.findByText(incompleteMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+    },
+  );
+
+  it.each(runPackages)(
+    "does not show a late failure of %s under the new main design",
+    async (name) => {
+      const page = previewSession();
+      const { sent, refusals } = heldPackages();
+      page.show();
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await page.replace("run-v2");
+      expect(sent[0]!.signal?.aborted).toBe(true);
+      // The refusal was already on its way when the request was cancelled.
+      refusals[0]!(incomplete());
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      await settle();
+      expect(screen.queryByText(incompleteMessage)).not.toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+    },
+  );
+
+  it.each(
+    runPackages.flatMap(([name]) =>
+      ["file", "failure"].map((answer) => ({ name, answer })),
+    ),
+  )(
+    "keeps a late $answer of $name out of another project",
+    async ({ name, answer }) => {
+      const page = previewSession();
+      const { sent, answers, refusals } = heldPackages();
+      page.schedules.mockImplementation(async (project) => ({
+        ...schedule,
+        project_id: project,
+        design_run_id: project === "proj-001" ? "run-v1" : "run-p2",
+      }));
+      const view = page.show();
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]!.run).toBe("run-v1");
+
+      view.rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <DocumentsPage projectId="proj-002" />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText(/รุ่นแบบ RUN-P2/)).toBeInTheDocument();
+      expect(sent[0]!.signal?.aborted).toBe(true);
+      if (answer === "file") answers[0]!(new Blob(["run-v1"]));
+      else refusals[0]!(incomplete());
+      await settle();
+      for (const id of ["package-download-error", "lapin-download-error"])
+        expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
     },
   );
 
