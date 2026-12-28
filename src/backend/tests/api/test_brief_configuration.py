@@ -873,6 +873,41 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
                     assert all(row[4] is None and row[6] is None and row[10] == priced[key]["unit_price_thb"]
                                for key, row in printed.items())
                 book.close()
+
+            # A Run from before the breaker prices chose the plug-on load center and left all 23 branches open.
+            # Exporting it again must reproduce that budget and print the same 23 gaps.
+            from copy import deepcopy
+            from dataclasses import replace
+
+            from app.services.calculators.boq_budget import build_budget
+            from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+            from app.services.calculators.public_price_reference import panel_price_snapshot
+            from app.services.generators.estimate_review import estimate_review
+
+            older = deepcopy(model.spec_json)
+            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate"):
+                older.pop(key)
+            older["panel_price_reference"] = panel_price_snapshot(1)
+            older["preliminary_basis"] = preliminary_basis(
+                older["preliminary_basis"]["region"]["region_code"], THREE_PHASE_PANEL)
+            past = replace(model, spec_json=older)
+            first = estimate_review(past, include_supplement=True)
+            older["preliminary_estimate"] = first["preliminary_estimate"]
+            older["boq_budget"] = kept = build_budget(past, first)
+            older["boq_budget_review_version"] = 1
+            assert kept["status"] == "INCOMPLETE" and set(kept["unmatched"]) == breakers
+            assert not breakers & {r["ref"] for r in kept["items"]}
+            total = kept["budget_total_thb"]
+            for code in ("BOQ-ARCH", "BOQ-ELEC"):
+                _, raw, _ = await asyncio.to_thread(_render_export, past, code, uuid4())
+                book = load_workbook(BytesIO(raw), read_only=True)
+                assert "INCOMPLETE · ทั้งโครงการขาดอัตรา 23 แถว" in book[PR4]["A5"].value
+                if code == "BOQ-ARCH":
+                    assert book["งบประมาณทั้งหลัง"]["D1"].value == total
+                else:
+                    gaps = {row[12] for row in book[PR4].values if "รออัตราอ้างอิง" in str(row[9])}
+                    assert gaps == breakers
+                book.close()
         basis = build_mep_design_basis(frozen)
         assert basis["design_basis_hash"] == frozen["mep_design_basis"]["design_basis_hash"]
         assert basis["design_basis_hash"] == source.result_summary["mep_design_basis_hash"]

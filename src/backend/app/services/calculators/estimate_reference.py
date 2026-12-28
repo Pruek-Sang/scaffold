@@ -686,7 +686,9 @@ def _electrical_alternative(held, source, spec, calc, *, public_pump=False):
             return None
         if basis.get("panel_profile") == hip_panel.PROFILE:
             return "ELEC-RCBO-DIN", "LP-1 DIN 72M ร่าง 1P+N เฉพาะลูกย่อย รอทวนรุ่นตู้และอุปกรณ์"
-        if basis.get("panel_profile") in ("thai_standard_plugon", THREE_PHASE_PANEL):
+        if basis.get("panel_profile") == "thai_standard_plugon" or (
+                # A Run from before the breaker prices left every branch of the load center open. It keeps that budget.
+                basis.get("panel_profile") == THREE_PHASE_PANEL and "breaker_price_reference" in spec):
             # The plug-on family starts at 10 A. A 6 A branch in such a panel has no product to price.
             if amps not in (10, 16):
                 return None

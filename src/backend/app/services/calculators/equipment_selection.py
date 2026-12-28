@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 EDITION = "coordination-2026-12-21/1"
@@ -13,9 +14,24 @@ SHOWER_LEVEL_M = 1.60  # Planning datum at the unit, not a measured inlet elevat
 # The manual covers DH-3WL2 and gives 9.8 kPa for the non-pump W series by the earlier code DH-3WL1.
 SHOWER_PRESSURE_KPA = (9.8, 380.0)  # Manual EN13, before installation.
 SHOWER_PRESSURE_SOURCE = SHOWER.partition("#")[0] + "#page=13"
+# Shop page of a priced heater to its maker and model.
+_HEATERS = {"291915": "TURBORA P3500", "1329359": f"Panasonic {SHOWER_REFERENCE}"}
 # Nominal class to suffix, cooling kW, rated input W and outdoor mass in kg.
 SPLITS = {9000: ("09", 2.7, 860, 21), 12000: ("12", 3.6, 1130, 24),
           18000: ("18", 5.3, 1740, 32)}
+
+
+def heater_price_note(catalog_code: Any, source_url: Any) -> str:
+    """Name the heater behind a printed price beside the drawn one. The price row of each Run decides, not the drawing."""
+    page = re.match(r"https://www\.homepro\.co\.th/p/(\d+)(?:\?|$)", str(source_url or ""))
+    model = _HEATERS.get(page[1]) if page else None
+    if catalog_code != "ELEC-WATER-HEATER" or page is None or model is None:
+        return ""
+    drawn = f"Panasonic {SHOWER_REFERENCE}"
+    if model == drawn:
+        return f"ราคาเครื่องเป็นของ {model} (HomePro {page[1]}) ตรงกับรุ่นในแบบ"
+    return (f"ราคาเครื่องเป็นของ {model} (HomePro {page[1]}) ส่วนรุ่นเทียบในแบบคือ {drawn} "
+            "เป็นคนละรุ่น ให้เลือกรุ่นเดียวก่อนสั่งซื้อ")
 
 
 def split_reference(capacity: int) -> dict[str, Any]:

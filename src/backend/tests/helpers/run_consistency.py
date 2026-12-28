@@ -1216,12 +1216,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not review["conflicts"] and not review["unmatched_ids"]
         assert all(row["amount"] is None and row["price_class"] for row in review["pending"])
         if case.startswith(("hip", "muji")):
-            from app.services.calculators.equipment_selection import SHOWER_REFERENCE
-
-            # The drawings, the catalogue and the bill name one heater.
-            heaters = [sku for r in boq["items"]
-                       if (sku := r["price_snapshot"].get("catalog_presentation") or {}).get("code") == "ELEC-WATER-HEATER"]
-            assert heaters and {sku["model"] for sku in heaters} == {SHOWER_REFERENCE}, heaters
             civil_refs = {r["ref"]: r for r in review["pending"] if r["ref"].startswith("boq.civil_v2.")}
             for key, row in civil_refs.items():
                 expected_code = ("STR-CONC-240" if ".concrete." in key else
@@ -1385,6 +1379,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len(set(project_keys)) == len(project_keys)
             assert len(additions) == len(budget["items"]) and len(covered) == len(budget["covered"])
             assert not (set(project_keys) & additions.keys() or covered.keys() & additions.keys())
+            from app.services.calculators.equipment_selection import SHOWER_REFERENCE
+
+            # Every printed heater price names its own model beside the drawn one: the machine, its source and its
+            # installation, which is a separate line that no machine row repeats.
+            machines = [r for r in review["prices"] if r["code"] == "ELEC-WATER-HEATER"]
+            installs = [r for r in budget["items"] if r["code"] == "HEATER-INSTALL"]
+            assert machines and sum(r["quantity"] for r in machines) == sum(r["quantity"] for r in installs)
+            electrical_book = load_workbook(io.BytesIO(files["BOQ-ELEC"]), data_only=True)
+            printed = [
+                [row[9] for row in electrical_book[PR4].values
+                 if type(row[0]) is int and str(row[1]).startswith("เครื่องทำน้ำอุ่น")],
+                [row[7] for row in workbook["ที่มาราคา"].values if str(row[2]).startswith("เครื่องทำน้ำอุ่น")],
+                [row[9] for row in workbook["งบประมาณทั้งหลัง"].values if row[1] == "HEATER-INSTALL"]]
+            assert [len(texts) for texts in printed] == [len(machines), len(machines), len(installs)], printed
+            assert all("TURBORA P3500" in text and SHOWER_REFERENCE in text for texts in printed for text in texts)
             scope_rows = list(workbook["ขอบเขตงาน"].iter_rows(min_row=5, values_only=True))
             for raw, cells in zip([*review["pending"], *review["scope"]], scope_rows, strict=True):
                 if raw["ref"] in additions:

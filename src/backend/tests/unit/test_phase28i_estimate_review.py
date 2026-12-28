@@ -602,21 +602,45 @@ def test_din_breaker_price_needs_the_exact_protection_and_keeps_regional_labour(
         _breaker_rates(spec, rows, Decimal(150))
 
 
-def test_catalogue_heater_is_the_model_that_the_drawings_name():
-    from importlib.util import module_from_spec, spec_from_file_location
-    from pathlib import Path
+@pytest.mark.parametrize("page, model, same", [("291915?lang=th", "TURBORA P3500", False),
+                                               ("1329359", "Panasonic DH-3WL2TW", True)], ids=["catalogue", "drawn"])
+def test_saved_workbook_names_the_heater_behind_its_own_price(page, model, same):
+    from io import BytesIO
 
-    from app.services.calculators.equipment_selection import SHOWER_REFERENCE
-    from app.services.calculators.public_price_reference import equipment_price_snapshot
+    from openpyxl import Workbook, load_workbook
 
-    path = Path(__file__).parents[3] / "database/migrations/versions/034_single_heater_model.py"
-    source = spec_from_file_location("single_heater_model", path)
-    assert source is not None and source.loader is not None
-    migration = module_from_spec(source)
-    source.loader.exec_module(migration)
-    note = equipment_price_snapshot()["heater_install"]["note"]
-    assert migration._DRAWN["model"] == SHOWER_REFERENCE and SHOWER_REFERENCE in note
-    assert f"{migration._DRAWN['price']:,}" in note
+    from app.services.calculators.equipment_selection import SHOWER_REFERENCE, heater_price_note
+    from app.services.generators.estimate_review import _budget_rows, _price
+    from app.services.generators.thai_boq_forms import PR4, add_thai_boq_forms
+
+    url, rate = f"https://www.homepro.co.th/p/{page}", 2390 if same else 3290
+    snapshot = {"catalog_presentation": {"code": "ELEC-WATER-HEATER"},
+                "source_meta": {"supplier": "HomePro", "source_url": url, "vat_basis": "VAT_INCLUDED"}}
+    item = dict(description="Water heater", discipline="electrical", section="equipment", quantity=1, unit="each",
+                unit_price_thb=rate, total_price_thb=rate, quantity_evidence_id="heater", price_snapshot=snapshot)
+    line = dict(name="ติดตั้งเครื่องทำน้ำอุ่น วงจร C-09", code="HEATER-INSTALL", quantity=1, unit="each", material_thb=1140,
+                labor_thb=0, unit_price_thb=1140, total_price_thb=1140, vat_basis="VAT_INCLUDED", basis="ค่าติดตั้ง",
+                source="HomePro", version="1", ref="heater_install.C-09", group="equipment", url=url)
+    fan = dict(line, name="พัดลม", code="FAN", ref="fan")
+    budget = dict(run="T", region="กรุงเทพฯ", items=[line, fan], unmatched=[], budget_total_thb=1, project_total_thb=1,
+                  subtotal_thb=1, vat_thb=0)
+    book = Workbook()
+    add_thai_boq_forms(book, title="T", items=[item], all_items=[item], rooms={}, measured=[], whole_house=False,
+                       header=dict(project_name="T", project_code="T", generated_at="2026-12-28"))
+    _budget_rows(book, {"boq_budget": budget, "prices": [_price(item, {})]})
+    saved = BytesIO()
+    book.save(saved)
+    book = load_workbook(BytesIO(saved.getvalue()))
+    machine, = [row for row in book[PR4].values if type(row[0]) is int]
+    install, other = list(book["งบประมาณทั้งหลัง"].values)[-2:]
+    assert machine[4] == rate and install[7] == 1140
+    for text in (machine[9], install[9]):
+        assert model in text and SHOWER_REFERENCE in text and ("ตรงกับรุ่นในแบบ" in text) == same
+        assert ("คนละรุ่น" in text) != same
+    assert other[9] == "ค่าติดตั้ง"
+    # An unknown page or another product gets no model name.
+    assert heater_price_note("ELEC-WATER-HEATER", "https://www.homepro.co.th/p/2919150") == ""
+    assert heater_price_note("ELEC-WATER-PUMP", url) == heater_price_note("ELEC-WATER-HEATER", None) == ""
 
 
 def test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name():
@@ -707,12 +731,11 @@ def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
     # The tank allowance already pays for V-02.
     assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
     assert _equipment_lines({}, calc, valves, ["GT-01"]) == ([], [])
-    # A Run that froze an earlier book keeps it. Only the third names another model behind the catalogue price.
+    # A Run that froze an earlier book keeps it. Only the third names the model behind the catalogue price.
     for edition in (1, 2, 3):
         earlier = _equipment_lines({"equipment_price_reference": equipment_price_snapshot(edition)}, calc, valves, ["GT-01"])
         assert [row["ref"] for row, *_ in earlier[0]] == [row["ref"] for row, *_ in lines]
         assert ("TURBORA" in equipment_price_snapshot(edition)["heater_install"]["note"]) == (edition == 3)
-    assert "TURBORA" not in equipment_price_snapshot()["heater_install"]["note"]
     spec["equipment_price_reference"]["cooling"]["base"] = 1
     with pytest.raises(ValueError):
         _equipment_lines(spec, calc, valves, [])
@@ -879,6 +902,7 @@ def test_regional_ac_requires_one_matching_room_circuit_wattage_and_rating(btu, 
 def test_plug_on_does_not_substitute_din_or_promote_mcb_for_6a():
     from app.services.calculators import hip_panel
     from app.services.calculators.estimate_reference import preliminary_basis, regional_reference, regional_snapshot
+    from app.services.calculators.public_price_reference import breaker_price_snapshot
 
     spec = {"regional_cost_reference": regional_snapshot(),
             "preliminary_basis": preliminary_basis("central_bkk", "thai_standard_plugon")}
@@ -900,8 +924,11 @@ def test_plug_on_does_not_substitute_din_or_promote_mcb_for_6a():
         else:
             assert result["code"] == "ELEC-RCBO-QOVS"
             assert result["status"] == "REFERENCE_ONLY"
-        # The three-phase load center takes the same plug-on family, never a DIN rail price.
+        # The three-phase load center takes the same plug-on family, never a DIN rail price. A Run from before the
+        # breaker prices left all of its branches open, and it must replay to the same budget.
         center = dict(spec, preliminary_basis=preliminary_basis("central_bkk", "three_phase_load_center"))
+        assert regional_reference(held, source, center, calc, None) is None
+        center["breaker_price_reference"] = breaker_price_snapshot()
         match = regional_reference(held, source, center, calc, None)
         assert (match or {}).get("code") == (None if amps == 6 else "ELEC-RCBO-QOVS")
         # The panel that the two-storey sheets draw has a DIN rail, which takes every rating.

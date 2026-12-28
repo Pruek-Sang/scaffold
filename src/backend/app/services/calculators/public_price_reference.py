@@ -79,22 +79,17 @@ def fan_price_snapshot() -> dict[str, Any]:
     }
 
 
-def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
+def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
     """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner.
 
-    Editions 1 to 3 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
-    also names the heater that the catalogue price belonged to, because it was another model of the same power. From
-    edition 4 the catalogue holds the drawn model, so the note names one heater.
+    Editions 1 and 2 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
+    also names the heater that the catalogue price belongs to, because it is another model of the same power.
     """
     heater = {1: ("DH-3WL1TW", "2,277")}.get(edition, ("DH-3WL2TW", "2,390"))
     heater_note = (
         f"รุ่นที่เขียนในแบบ Panasonic {heater[0]} ราคาหน้าร้าน {heater[1]} บาทต่อเครื่อง "
         "ยอดโครงการยังใช้ราคาเครื่อง 3,500 W ในแคตตาล็อก รอเลือกรุ่นจริง")
-    if edition >= 4:
-        heater_note = (
-            f"รุ่นเดียวกันทั้งแบบ แคตตาล็อก และ BOQ คือ Panasonic {heater[0]} 3,500 W หน้าร้าน {heater[1]} บาทต่อเครื่อง "
-            "(HomePro 1329359) ณ 28 ธ.ค. 2569 แถวนี้เป็นค่าติดตั้งเท่านั้น")
-    elif edition == 3:
+    if edition >= 3:
         heater_note = (
             "ราคาเครื่องในยอดโครงการเป็นของ TURBORA P3500 3,500 W (HomePro 291915) ไม่ใช่รุ่นเทียบในแบบ "
             f"Panasonic {heater[0]} ที่หน้าร้าน {heater[1]} บาท ให้เลือกรุ่นเดียวก่อนสั่งซื้อ")
