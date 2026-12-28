@@ -607,16 +607,14 @@ class FoundationPlanGenerator(BaseGenerator):
 
         # ── Draw columns ──────────────────────────────────────────────────
         for col in geo.columns:
-            col_w_pt = col.section_width_m / total_w_m * paper_w_mm * mm
-            col_h_pt = col.section_depth_m / total_h_m * paper_h_mm * mm
-            cx_pdf, cy_pdf = _to_pdf(
-                col.x_m - col.section_width_m / 2.0,
-                col.y_m - col.section_depth_m / 2.0,
-            )
+            # A column is a scaled section. Enlarging it from one corner shifts its axis.
+            col_w_pt = col.section_width_m * MM_PER_M * mm / scale
+            col_h_pt = col.section_depth_m * MM_PER_M * mm / scale
+            cx_pdf, cy_pdf = _to_pdf(col.x_m, col.y_m)
             c.setFillColor(SLATE_HEADER)
             c.setStrokeColor(INK_PRIMARY)
             c.setLineWidth(0.5)
-            c.rect(cx_pdf, cy_pdf, max(col_w_pt, 2.5 * mm), max(col_h_pt, 2.5 * mm), fill=1, stroke=1)
+            c.rect(cx_pdf - col_w_pt / 2, cy_pdf - col_h_pt / 2, col_w_pt, col_h_pt, fill=1, stroke=1)
 
         for index, beam in enumerate(draft_grade_beams, start=1):
             start = (beam["start_x_m"], beam["start_y_m"])

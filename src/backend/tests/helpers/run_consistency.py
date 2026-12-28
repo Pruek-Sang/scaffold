@@ -2831,11 +2831,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def framing_sheets_match():
         from app.services.calculators.civil_v2.framing_register import column_lines, floor_framing
+        from tests.helpers.column_readback import check_c4_plan_columns
 
         v2, ancillary = calculations["civil"]["civil_v2"], geometry["ancillary_geometry"]
         lines, floors = column_lines(geometry, v2), floor_framing(geometry, v2)
         pages = {}
         with _pdf(files["C4"]) as doc:
+            plan_columns = check_c4_plan_columns(doc[0], ancillary)
             for page in doc:
                 text = " ".join(page.get_text().split())
                 sheet = re.search(r"\b([CS]-[A-Z0-9-]+) \(\d+/\d+\)", text)
@@ -2866,7 +2868,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 span = slab["design_span"]
                 assert f"DB{slab['bar_diameter_mm']}@{slab['bar_spacing_mm']}@{span['room_bar_spacing_mm']}" in report
         review = [f"{bay['bay']} {bay['status']}" for bay in bays]
-        return f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; bays {', '.join(review)}"
+        return (f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; "
+                f"{plan_columns} C4 column centres and sizes at scale; bays {', '.join(review)}")
 
     check("C4-FRAMING", framing_sheets_match)
 
