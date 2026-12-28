@@ -10,7 +10,8 @@ from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
     breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
-    masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
+    masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot,
+    unbilled_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
