@@ -78,6 +78,8 @@ PaperBounds = tuple[float, float, float, float]
 PaperSegment = tuple[PaperPoint, PaperPoint]
 # A leader starts inside its own symbol, which can stand against a wall.
 SYMBOL_CLEAR_MM = 3.2
+# The switch leader starts at the apex, not the centre of a lamp.
+SWITCH_TIP_CLEAR_MM = 0.6
 # A clear leader also stays this far from every wall and door line, so rounding cannot make them touch.
 LEADER_GAP_MM = 0.4
 # The tag of a stair symbol is looked for this near to it first.
@@ -201,6 +203,8 @@ def _room_captions(
             if stacked:
                 captions.append(_RoomCaption(stacked, height, fine=True))
 
+    # Prefer a full-height caption (even a short one) to shrinking the room name to tag size.
+    captions.sort(key=lambda caption: -caption.height_mm)
     # Tight rooms use a key matched to a full name in the register, never a leader through a wall.
     for height in dict.fromkeys((room_text_mm, tag_text_mm)):
         captions.append(_RoomCaption([room_key], height, is_key=True, fine=True))
@@ -447,6 +451,55 @@ def _point_segment_distance(point: PaperPoint, segment: PaperSegment) -> float:
     return math.hypot(point[0] - x0 - share * dx, point[1] - y0 - share * dy)
 
 
+def _keep_lamp_clear(c: pdf_canvas.Canvas, centre: PaperPoint, page_size: PaperPoint) -> None:
+    """Knock out a 6 mm lamp and a small gap from the current stroke or fill only."""
+    mask = c.beginPath()
+    mask.rect(0, 0, *page_size)
+    mask.circle(*centre, SYMBOL_CLEAR_MM * mm)
+    c.clipPath(mask, fill=0, stroke=0, fillMode=0)
+
+
+def _draw_switch_symbol(
+    c: pdf_canvas.Canvas, apex: PaperPoint, lamps: Sequence[PaperPoint], page_size: PaperPoint,
+) -> None:
+    """Separate a switch base from an adjacent lamp, keeping the source apex and leader."""
+    x, y = apex
+    base = ((x - 2 * mm, y - 3 * mm), (x + 2 * mm, y - 3 * mm))
+    c.saveState()
+    for lamp in lamps:
+        # Only trim the edge facing a nearby lamp. Never mask the switch itself.
+        if (lamp[1] < base[0][1] and _point_segment_distance(lamp, base) < SYMBOL_CLEAR_MM * mm
+                and math.dist(lamp, (x, y - 1.5 * mm)) > SYMBOL_CLEAR_MM * mm):
+            _keep_lamp_clear(c, lamp, page_size)
+    symbol = c.beginPath()
+    symbol.moveTo(x, y)
+    symbol.lineTo(*base[0])
+    symbol.lineTo(*base[1])
+    symbol.close()
+    c.drawPath(symbol, fill=1, stroke=1)
+    c.restoreState()
+
+
+def _draw_control_path(
+    c: pdf_canvas.Canvas, points: Sequence[PaperPoint], other_lamps: Sequence[PaperPoint], page_size: PaperPoint,
+) -> None:
+    """Preserve the stored curve and its endpoint. Leave a gap at unrelated lamps on paper."""
+    path = c.beginPath()
+    path.moveTo(*points[0])
+    for point in points[1:]:
+        path.lineTo(*point)
+    c.saveState()
+    for lamp in other_lamps:
+        if any(_point_segment_distance(lamp, segment) < SYMBOL_CLEAR_MM * mm
+               for segment in zip(points, points[1:])):
+            _keep_lamp_clear(c, lamp, page_size)
+    c.setStrokeColorRGB(0.28, 0.28, 0.28)
+    c.setLineWidth(0.55)
+    c.setDash(2.4, 1.6)
+    c.drawPath(path)
+    c.restoreState()
+
+
 def _leader_is_clear(route: Sequence[PaperSegment], barriers: Sequence[PaperSegment], clear: float = 0.0) -> bool:
     """Tell whether a leader keeps its gap to every wall and door line after its first `clear` points."""
     walked = 0.0
@@ -481,8 +534,9 @@ class _LeaderGrid:
     LONGEST = 70
 
     def __init__(self, anchor: PaperPoint, area: PaperBounds, boxes: Sequence[PaperBounds],
-                 segments: Sequence[PaperSegment], barriers: Sequence[PaperSegment]) -> None:
+                 segments: Sequence[PaperSegment], barriers: Sequence[PaperSegment], clear: float) -> None:
         self.anchor, self.boxes, self.segments, self.barriers = anchor, boxes, segments, barriers
+        self.clear = clear
         x, y = anchor
         self.limits = (math.ceil((area[0] - x) / mm), math.ceil((area[1] - y) / mm),
                        math.floor((area[2] - x) / mm), math.floor((area[3] - y) / mm))
@@ -492,7 +546,7 @@ class _LeaderGrid:
         self.previous: dict[tuple[tuple[int, int], tuple[int, int]], Any] = {}
         # Cheapest arrival at each cell: cost and direction.
         self.reached: dict[tuple[int, int], tuple[int, tuple[int, int]]] = {}
-        first = math.ceil(SYMBOL_CLEAR_MM)
+        first = math.ceil(clear / mm)
         queue: list[tuple[int, tuple[int, int], tuple[int, int], Any]] = [
             (first, (dx * first, dy * first), (dx, dy), None) for dx, dy in self.STEPS
             # The leader leaves its symbol in a straight line. Only other labels can block it there.
@@ -555,7 +609,7 @@ class _LeaderGrid:
                     or any(_segment_crosses_bounds(segment, (box[0] - mm, box[1] - mm, box[2] + mm, box[3] + mm))
                            for segment in leader for box in self.boxes)
                     or any(_segments_share_length(segment, other) for segment in leader for other in self.segments)
-                    or not _leader_is_clear(leader, self.barriers, SYMBOL_CLEAR_MM * mm)):
+                    or not _leader_is_clear(leader, self.barriers, self.clear)):
                 continue
             return leader
         return None
@@ -1048,6 +1102,7 @@ class LightingRCPGenerator(BaseGenerator):
         near: PaperPoint | None = None,
         room: Sequence[PaperPoint] | None = None,
         symbol: bool = True,
+        switch: bool = False,
     ) -> _PlacedLabel | None:
         """Find a readable place in `allowed` without drawing. The fewest leader crossings win, then the nearest.
 
@@ -1119,6 +1174,9 @@ class LightingRCPGenerator(BaseGenerator):
         segments, walls = within_reach(segments), within_reach(wall_segments)
         obstacles, barriers = within_reach(label_obstacles), within_reach(leader_barriers)
         clear = SYMBOL_CLEAR_MM * mm if symbol and not room_label else 0.0
+        if switch and any(_point_segment_distance(anchor, line) <= clear + LEADER_GAP_MM * mm
+                          for line in obstacles):
+            clear = SWITCH_TIP_CLEAR_MM * mm
         grid_routes: _LeaderGrid | None = None
         # When placing fallback labels outside tight rooms, prefer positions
         # that do not cross room boundary wall lines first.
@@ -1151,7 +1209,7 @@ class LightingRCPGenerator(BaseGenerator):
                         grid_routes = _LeaderGrid(anchor, allowed, [
                             area for area in occupied
                             if not (area[0] <= anchor[0] <= area[2] and area[1] <= anchor[1] <= area[3])
-                        ], segments, barriers)
+                        ], segments, barriers, clear)
                     leader = grid_routes.route(bounds)
                 if leader is None or clear_only and not _leader_is_clear(leader, barriers, clear):
                     continue
@@ -1201,6 +1259,7 @@ class LightingRCPGenerator(BaseGenerator):
         leader_barriers: Sequence[PaperSegment] = (),
         room: Sequence[PaperPoint] | None = None,
         symbol: bool = True,
+        switch: bool = False,
     ) -> _PlacedLabel:
         def find(area: PaperBounds, *, clear_only: bool = False, fine: bool = False,
                  detour: bool = False) -> _PlacedLabel | None:
@@ -1210,7 +1269,7 @@ class LightingRCPGenerator(BaseGenerator):
                 wall_segments=wall_segments, label_obstacles=label_obstacles, other_rooms=other_rooms,
                 leader_barriers=leader_barriers, clear_only=clear_only, fine=fine, detour=detour,
                 # Only the fallback area reaches outside the room.
-                room=room if area == allowed else None, symbol=symbol,
+                room=room if area == allowed else None, symbol=symbol, switch=switch,
             )
 
         placed: _PlacedLabel | None = None
@@ -1268,7 +1327,7 @@ class LightingRCPGenerator(BaseGenerator):
                     for fine, detour in ((False, False), (True, False), (True, True)):
                         tag = self._find_plan_label(
                             lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
-                            occupied=used, segments=lines, label_obstacles=door_lines,
+                            occupied=used, segments=lines, label_obstacles=door_lines, switch=is_switch,
                             wall_segments=wall_lines if is_switch else None,
                             leader_barriers=barriers, clear_only=True, fine=fine, detour=detour, room=homes[text],
                         )
@@ -1855,6 +1914,8 @@ class LightingRCPGenerator(BaseGenerator):
         light_tag_by_id = {str(d.id): f"L{idx}" for idx, d in enumerate(light_devices, start=1)}
         switch_tag_by_id = {str(d.id): f"S{idx}" for idx, d in enumerate(switch_devices, start=1)}
         light_by_id = {str(device.id): device for device in light_devices}
+        lamp_points = {key: _to_pdf(d.x_mm / MM_PER_M, d.y_mm / MM_PER_M) for key, d in light_by_id.items()}
+        lamp_centres = list(lamp_points.values())
 
         composition = input_data.dxf_composition
         floor_source = next((floor for floor in composition.floors if floor.floor_number == floor_number),
@@ -1946,16 +2007,7 @@ class LightingRCPGenerator(BaseGenerator):
             points = control_paths.get((switch_id, light_id))
             if not points:
                 return
-            path = c.beginPath()
-            path.moveTo(*points[0])
-            for pt in points[1:]:
-                path.lineTo(*pt)
-            c.saveState()
-            c.setStrokeColorRGB(0.28, 0.28, 0.28)
-            c.setLineWidth(0.55)
-            c.setDash(2.4, 1.6)
-            c.drawPath(path)
-            c.restoreState()
+            _draw_control_path(c, points, [p for key, p in lamp_points.items() if key != light_id], page_size)
 
         sources = {str(d.id): d for d in (input_data.dxf_composition.devices if input_data.dxf_composition else devices)}
         # A lamp of two switches needs two-way switches. The stair pair can stand on two floors.
@@ -2119,15 +2171,10 @@ class LightingRCPGenerator(BaseGenerator):
                 c.setFillColor(DRAFTING_INK)
                 c.setStrokeColor(DRAFTING_INK)
                 c.setLineWidth(0.3)
-                p = c.beginPath()
-                p.moveTo(spx, spy)
-                p.lineTo(spx - 2.0 * mm, spy - 3.0 * mm)
-                p.lineTo(spx + 2.0 * mm, spy - 3.0 * mm)
-                p.close()
-                c.drawPath(p, fill=1, stroke=1)
+                _draw_switch_symbol(c, (spx, spy), lamp_centres, page_size)
                 tag = switch_tag_by_id[str(switch.id)]
                 schedule_rows.append((tag, switch.label or "UNNAMED SOURCE", f"{rm_name} {control_group(switch)}"))
-                draw_tag(tag, (spx, spy), allowed=label_area, label_obstacles=door_ink,
+                draw_tag(tag, (spx, spy), allowed=label_area, label_obstacles=door_ink, switch=True,
                          wall_segments=room_wall_segments, room=room_outline)
 
                 properties = switch.properties if isinstance(switch.properties, dict) else {}
@@ -2156,12 +2203,7 @@ class LightingRCPGenerator(BaseGenerator):
                 c.circle(px_d, py_d, 3.0 * mm, fill=1, stroke=1)
                 tag = light_tag_by_id[str(device.id)]
             else:
-                symbol = c.beginPath()
-                symbol.moveTo(px_d, py_d)
-                symbol.lineTo(px_d - 2.0 * mm, py_d - 3.0 * mm)
-                symbol.lineTo(px_d + 2.0 * mm, py_d - 3.0 * mm)
-                symbol.close()
-                c.drawPath(symbol, fill=1, stroke=1)
+                _draw_switch_symbol(c, (px_d, py_d), lamp_centres, page_size)
                 tag = switch_tag_by_id[str(device.id)]
             extra_note = "Stairwell"
             if _is_switch(device):
@@ -2172,7 +2214,7 @@ class LightingRCPGenerator(BaseGenerator):
                         draw_control(str(device.id), str(target.id))
             schedule_rows.append((tag, device.label or "UNNAMED SOURCE", extra_note))
             reach = STAIR_TAG_REACH_MM * mm
-            draw_tag(tag, (px_d, py_d), label_obstacles=[*door_ink, *room_wall_segments],
+            draw_tag(tag, (px_d, py_d), label_obstacles=[*door_ink, *room_wall_segments], switch=_is_switch(device),
                      allowed=(max(draw_left, px_d - reach), max(draw_bottom, py_d - reach),
                               min(draw_right, px_d + reach), min(draw_top, py_d + reach)))
 
