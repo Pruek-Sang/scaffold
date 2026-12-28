@@ -271,3 +271,42 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
     Object.fromEntries(Object.keys(seen).map((name) => [name, 0])),
   );
 });
+
+test("pans the whole sheet after zoom and restores the fitted view", async ({
+  page,
+}) => {
+  await openSheet(page);
+  const pane = page.getByTestId("canvas-viewport-fill");
+  const fit = page.getByRole("button", { name: "Fit drawing" });
+  const position = () =>
+    pane.evaluate((node) => ({
+      x: Number(node.dataset.stageX),
+      y: Number(node.dataset.stageY),
+      scale: Number(node.dataset.stageScale),
+    }));
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await pane.scrollIntoViewIfNeeded();
+    await fit.press("Enter");
+    await expect(pane).toHaveAttribute("data-complete-room-count", "8");
+    const initial = await position();
+    await page.getByRole("button", { name: "Zoom in", exact: true }).press("Enter");
+    await expect.poll(async () => (await position()).scale).toBeGreaterThan(initial.scale);
+    await pane.scrollIntoViewIfNeeded();
+    const before = await position();
+    const box = (await pane.boundingBox())!;
+    const x = Math.round(box.x + box.width * 0.6);
+    const y = Math.round(box.y + box.height * 0.5);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 45, y - 32, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(position, { timeout: 5000 }).toEqual({
+      x: expect.closeTo(before.x - 45, 0),
+      y: expect.closeTo(before.y - 32, 0),
+      scale: before.scale,
+    });
+    await fit.press("Enter");
+    await expect.poll(position).toEqual(initial);
+  }
+});
