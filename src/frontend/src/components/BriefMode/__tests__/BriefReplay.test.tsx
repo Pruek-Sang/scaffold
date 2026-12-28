@@ -405,6 +405,26 @@ it("never sends a superseded spec again until new data makes another spec", asyn
   expect(run.mock.calls[1]?.[1]).toBe("new");
 });
 
+it.each([
+  new TypeError("Failed to fetch"),
+  new api.ApiError("Gateway Timeout", 504),
+])(
+  "directs the reader to history after a lost run response (%s)",
+  async (error) => {
+    vi.spyOn(api, "submitBriefTurn").mockResolvedValue(response);
+    const run = vi.spyOn(api, "createDesignRun").mockRejectedValue(error);
+    const { result } = await begin();
+    act(() => result.current.handleRunDesignModel());
+    await waitFor(() =>
+      expect(result.current.designRunError).toContain("ประวัติและเทียบรุ่น"),
+    );
+    expect(result.current.designRunError).not.toContain("Engineer Review");
+    expect(result.current.inputValue).toBe("unsent text");
+    expect(result.current.runConflict).toBeNull();
+    expect(run).toHaveBeenCalledOnce();
+  },
+);
+
 it("really runs again after the plan changed during a run", async () => {
   vi.spyOn(api, "submitBriefTurn").mockResolvedValue(response);
   const run = vi

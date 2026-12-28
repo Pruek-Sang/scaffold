@@ -85,6 +85,13 @@ function runConflictCode(error: unknown): RunConflictCode | null {
 function describeDesignRunError(error: unknown): string {
   const conflict = runConflictCode(error);
   if (conflict) return RUN_CONFLICTS[conflict];
+  // The server may have saved a run even if the response never reached us.
+  if (
+    error instanceof TypeError ||
+    (error instanceof ApiError && [408, 502, 503, 504].includes(error.status))
+  ) {
+    return "ยังยืนยันผลคำนวณไม่ได้ เปิด Canvas 2D → ประวัติและเทียบรุ่น เพื่อตรวจรอบล่าสุดก่อนกดคำนวณอีกครั้ง";
+  }
   if (error instanceof ApiError) {
     if (error.code === "RUN_IN_PROGRESS")
       return "รอบเดิมกำลังคำนวณ กรุณาตรวจอีกครั้งเมื่อคำนวณเสร็จ";
