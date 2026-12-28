@@ -592,6 +592,10 @@ def test_din_breaker_price_needs_the_exact_protection_and_keeps_regional_labour(
     spec = dict(breaker_price_reference=breaker_price_snapshot())
     found = _breaker_rates(spec, rows, Decimal(150))
     assert found.keys() == {"b6", "b10", "b16"}, "No price is made up for a rating that the shop page does not cover"
+    # Stored Runs carry decimals. The same amperes keep the price and a rating between two sizes finds none.
+    stored = [dict(row, quantity_evidence_id=f"b{amps:g}", required_protection={**protection, "rating_a": amps})
+              for row, amps in zip(rows, (6.0, 10.0, 16.0, 6.3), strict=True)]
+    assert _breaker_rates(spec, stored, Decimal(150)) == found
     assert {(price["material"], price["labor"]) for price in found.values()} == {(Decimal("2428.04"), 150)}
     assert len({price["url"] for price in found.values()}) == 3
     for delta in (dict(ic_ka=10), dict(poles=2), dict(type="MCB"), dict(requires_rcd=False)):
@@ -2329,6 +2333,27 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
         render({**quote, "run": "foreign"})
     with pytest.raises(ValueError, match="Duplicate"):
         render({**quote, "items": [*quote["items"], roof]})
+
+    from app.services.calculators.public_price_reference import breaker_price_snapshot
+
+    # A Run that froze shop prices uses them for each rating it holds and leaves another rating open.
+    # A Run from before them keeps the regional rate for every branch.
+    shop, wired, branches = breaker_price_snapshot(), deepcopy(data), deepcopy(review)
+    for amps in (6.0, 10.0, 16.0, 6.3):
+        wired.calc_results["boq"]["items"].append(dict(
+            quantity_evidence_id=f"b{amps}", kind="branch_breaker", unit="each", quantity=1,
+            required_protection={**shop["protection"], "rating_a": amps}))
+        branches["pending"].append(work(f"b{amps}", 1, "each", "ELEC-RCBO-DIN"))
+    past = build_budget(wired, branches)
+    assert not past["unmatched"]
+    assert {r["version"] for r in past["items"] if r["code"] == shop["code"]} == {book["version"]}
+    wired.spec_json["breaker_price_reference"] = shop
+    now = build_budget(wired, branches)
+    assert now["unmatched"] == ["b6.3"] and now["status"] == "INCOMPLETE"
+    assert {r["ref"]: (r["material_thb"], r["version"], r["total_price_thb"]) for r in now["items"]
+            if r["code"] == shop["code"]} == {
+        r["ref"]: (2428.04, shop["version"], round(2428.04 + r["labor_thb"], 2)) for r in past["items"]
+        if r["code"] == shop["code"] and r["ref"] != "b6.3"}
 
     review["scope"].append(work("unknown", 1, "each"))
     assert build_budget(data, review)["unmatched"] == ["unknown"]

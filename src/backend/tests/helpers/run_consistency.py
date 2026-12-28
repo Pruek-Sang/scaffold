@@ -1691,7 +1691,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
                 shop = run["input_snapshot"]["breaker_price_reference"]
-                price = shop["rates"][str(source["required_protection"]["rating_a"])]
+                price = {float(k): v for k, v in shop["rates"].items()}[source["required_protection"]["rating_a"]]
                 quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
                 assert (quote["url"], quote["version"], quote["vat_basis"]) == (
                     price["url"], shop["version"], shop["vat_basis"])

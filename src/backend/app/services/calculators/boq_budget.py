@@ -168,18 +168,20 @@ def _panel_rates(
 
 
 def _breaker_rates(spec: dict[str, Any], measured: list[dict[str, Any]], labor: Decimal) -> dict[str, dict[str, Any]]:
-    """The shop price of a DIN rail RCBO of exactly the measured rating. Another rating keeps the regional rate."""
+    """The shop price of a DIN rail RCBO of exactly the measured rating. Another rating has no price here."""
     if "breaker_price_reference" not in spec:
         return {}
     book = spec["breaker_price_reference"]
     if book != breaker_price_snapshot():
         raise ValueError("Invalid breaker price reference")
+    # A stored Run carries 6.0 for 6 A. Compare numbers, so that 6.3 A never takes the price of a neighbour.
+    rates = {float(amps): price for amps, price in book["rates"].items()}
     found = {}
     for row in measured:
         protection = row.get("required_protection")
         if row.get("kind") != "branch_breaker" or row.get("unit") != "each" or not isinstance(protection, dict):
             continue
-        price = book["rates"].get(f"{protection.get('rating_a')}")
+        price = rates.get(protection.get("rating_a"))
         if price is None or protection != {**book["protection"], "rating_a": protection["rating_a"]}:
             continue
         found[row["quantity_evidence_id"]] = dict(
@@ -437,6 +439,10 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         code = choice.get("code")
         if key in breakers and code == breakers[key]["code"]:
             record(row, "measured", breakers[key], f"{choice.get('note', '')} · {breakers[key]['note']}")
+            continue
+        if "breaker_price_reference" in spec and code == spec["breaker_price_reference"]["code"]:
+            # This Run froze shop prices by rating. A breaker outside them stays open instead of taking the regional rate.
+            unmatched.append(key)
             continue
         if isinstance(code, str) and code in regional["rates"]:
             source_unit = regional["rates"][code]["unit"]
