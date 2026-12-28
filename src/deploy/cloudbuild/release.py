@@ -341,6 +341,19 @@ def service_bindings(name: str) -> dict[str, str]:
     return mapping
 
 
+def docs_r2_mode() -> str:
+    """Write mode for the document store. Always explicit, because Cloud Run keeps old variables.
+
+    Without the pinned secret the gateway is told `read_only`, so a mode left by an
+    earlier isolated release never carries over to another target.
+    """
+    if "SCAFFOLD_AGY_DOCS_R2" not in service_bindings(GATEWAY):
+        return "read_only"
+    mode = os.environ.get("AGY_DOCS_R2_MODE") or "dual"
+    require(mode in ("read_only", "dual", "r2_primary"), "Unknown AGY docs R2 mode")
+    return mode
+
+
 def verify_bindings(name: str, container: dict) -> None:
     actual = {}
     for item in container["env"]:
@@ -558,6 +571,8 @@ def verify_revision(name: str, revision: str, digest: str) -> None:
         if name == GATEWAY:
             values = [e.get("value") for e in container["env"] if e["name"] == "TRUSTED_PROXY_IPS"]
             require(values == ['["169.254.169.126"]'], "Unexpected trusted ingress")
+            modes = [e.get("value") for e in container["env"] if e["name"] == "SCAFFOLD_AGY_DOCS_R2_MODE"]
+            require(modes == [docs_r2_mode()], "Unexpected document store mode")
     if name == GATEWAY:
         require(
             container["resources"]["limits"]["memory"] in {"1Gi", "1024Mi"},
@@ -580,7 +595,10 @@ def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]
         ]
     if name == GATEWAY and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         # Only the direct Cloud Run ingress peer observed on this service.
-        extra.append('--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"]')
+        extra.append(
+            '--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"],'
+            f"SCAFFOLD_AGY_DOCS_R2_MODE={docs_r2_mode()}"
+        )
     if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         extra.append("--set-secrets=" + ",".join(f"{k}={v}" for k, v in service_bindings(name).items()))
     cloud(

@@ -81,6 +81,23 @@ def test_configured_requires_agy_db_and_forbids_3d_bucket(monkeypatch) -> None:
     assert export_store.configured() is False
 
 
+@pytest.mark.parametrize("raw,reason", [
+    (json.dumps({"endpoint": "https://x.r2.cloudflarestorage.com", "bucket": DOCS_BUCKET,
+                 "access_key_id": "docs-ak", "secret_access_key": "docs-sk"}), "missing account_id"),
+    ("docs-ak:docs-sk", "not valid JSON"),
+    ('["docs-ak", "docs-sk"]', "must be a JSON object"),
+])
+def test_a_malformed_secret_is_reported_without_its_values(monkeypatch, caplog, raw, reason) -> None:
+    monkeypatch.setenv("DATABASE_URL", AGY_DB)
+    monkeypatch.setenv("SCAFFOLD_AGY_DOCS_R2", raw)
+    monkeypatch.setenv("SCAFFOLD_AGY_DOCS_R2_MODE", "dual")
+    with caplog.at_level("ERROR", logger=export_store.log.name):
+        assert export_store.configured() is False
+    assert reason in caplog.text
+    assert "docs-ak" not in caplog.text and "docs-sk" not in caplog.text
+    assert export_store.should_write_r2("OWNER-SUMMARY", "pdf") is None
+
+
 def test_modes_and_group_rollout_allow_pausing_writes_while_keeping_reads(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", AGY_DB)
     monkeypatch.setenv("SCAFFOLD_AGY_DOCS_R2", _docs_secret())

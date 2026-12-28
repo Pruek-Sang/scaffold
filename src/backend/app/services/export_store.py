@@ -37,6 +37,7 @@ _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 _ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_DOCUMENT_BYTES = 128 * 1024 * 1024
+_CONFIG_KEYS = ("account_id", "bucket", "access_key_id", "secret_access_key")
 _VALID_MODES = frozenset({"read_only", "dual", "r2_primary"})
 _GROUP_FORMATS: dict[str, frozenset[str]] = {
     "pdf": frozenset({"pdf"}),
@@ -177,6 +178,12 @@ class DocumentRef:
 
 def _parse_config(raw: str) -> tuple[str, str, str, str]:
     values = json.loads(raw)
+    if not isinstance(values, dict):
+        raise ValueError("Document R2 secret must be a JSON object")
+    missing = [key for key in _CONFIG_KEYS if not values.get(key)]
+    if missing:
+        # Field names only. Never put a value from the secret in a message.
+        raise ValueError("Document R2 secret is missing " + ", ".join(missing))
     account = values.get("account_id")
     bucket = values.get("bucket")
     access_key = values.get("access_key_id")
@@ -204,10 +211,16 @@ def configured() -> bool:
     try:
         if make_url(os.environ.get("DATABASE_URL", "")).database != "scaffold_agy_test":
             return False
+    except (ArgumentError, ValueError, TypeError):
+        return False
+    try:
         _parse_config(raw)
         return True
-    except (ArgumentError, ValueError, TypeError, json.JSONDecodeError):
-        return False
+    except json.JSONDecodeError:
+        log.error("Document R2 store is off: secret is not valid JSON")
+    except (ValueError, TypeError) as exc:
+        log.error("Document R2 store is off: %s", exc)
+    return False
 
 
 def write_mode() -> str:
