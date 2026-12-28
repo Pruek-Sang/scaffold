@@ -300,6 +300,46 @@ def test_work_area_is_a_draft_and_keeps_the_host_floor():
     assert "top_z_m" not in devices.review_panel_space(panel, arch, choice)
 
 
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("gap_m, slides", [(.055, True), (.12, False), (-.1, False)])
+def test_panel_space_holds_for_every_hinge_position_in_the_wall(side, gap_m, slides):
+    """The leaf opens beside the panel. Half the 150 mm wall and 20 mm of finish can bring it 95 mm closer."""
+    _, arch, choice = _wall_panel()
+    arch["ancillary_geometry"]["columns_v2"][0]["y_m"] = 2.8  # Away from the panel wall, so only the leaf decides.
+    room = dict(id="R", name="Hall", type="hallway", floor_number=1, floor_id="F")
+
+    def locate():
+        return devices.locate_main_panel(rooms=[room], architecture=arch, panel_id="LP-1", panel_choice=choice)
+
+    first = locate()
+    half = choice["panel"]["working_clearance_mm"]["width"] / 2000
+    face = first["position_along_wall_m"] + side * (half + gap_m + .9)
+    low, high = (3, 0) if side < 0 else (0, 3)
+    arch["walls"].append(dict(id="D", room_id="X", floor_id="F", start_x_m=face, start_y_m=low,
+                              end_x_m=face, end_y_m=high, thickness_m=.15, height_m=3))
+    arch["openings"].append(dict(id="door", opening_type="door", floor_id="F", room_id="X", wall_segment_id="D",
+                                 position_along_wall_m=1.6 if side < 0 else .5, width_m=.9,
+                                 swing_side="right" if side < 0 else "left", swing_direction="inward"))
+    drawn = devices.review_panel_space(first, arch, choice, any_hinge=False)
+    worst = devices.review_panel_space(first, arch, choice, detail_sweeps=True)
+    assert drawn["obstacles"] == ([] if gap_m > 0 else ["door_swing"])
+    assert worst["obstacles"] == ([] if gap_m > .095 else ["door_swing"])
+    assert worst["door_hinge_basis"] == "any_position_in_wall"
+    if worst["obstacles"]:
+        assert "working_space" in worst["door_swing_zones"]
+
+    chosen = locate()
+    review = devices.review_panel_space(chosen, arch, choice)
+    assert review["status"] == "plan_screened" and review["obstacles"] == []
+    moved = chosen["position_along_wall_m"] - first["position_along_wall_m"]
+    if slides:
+        assert .04 <= -side * moved <= .30
+    elif gap_m > 0:
+        assert chosen == first
+    else:
+        assert abs(moved) > .30
+
+
 @pytest.mark.parametrize("points, verdict", [
     ([[0, .1], [4, .1]], "needs_z_over_panel"),
     ([[0, .1, 1.5], [4, .1, 1.5]], "axis_intersects"),

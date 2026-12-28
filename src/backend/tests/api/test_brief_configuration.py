@@ -1289,6 +1289,7 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     review = panel["placement_review"]
     assert review["status"] == "plan_screened" and review["obstacles"] == []
     assert review["installation_verified"] is False
+    assert review["door_hinge_basis"] == "any_position_in_wall"
     assert review["host_wall_segment_id"] == panel["host_wall_segment_id"]
     assert review["bottom_z_m"] == pytest.approx(1.809)
     assert review["top_z_m"] == pytest.approx(2.191)

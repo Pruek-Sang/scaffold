@@ -431,6 +431,27 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert "clearance_alternative" not in placement
             assert placement["placement_review"]["status"] == "plan_screened"
             assert not placement["placement_review"]["obstacles"]
+            assert placement["placement_review"]["door_hinge_basis"] == "any_position_in_wall"
+            # Measure the panel area against every leaf again, with the hinge at the finished wall face.
+            zones = [Polygon(placement["placement_review"][key]) for key in ("cabinet_xy_m", "working_xy_m")]
+            hosts = {str(w["id"]): w for w in geometry["walls"]}
+            leaves = [o for o in geometry["openings"] if o["opening_type"] == "door" and o.get("swing_side")
+                      and str(o["floor_id"]) == str(placement["floor_id"])]
+            assert leaves, case
+            for door in leaves:
+                wall, width = hosts[str(door["wall_segment_id"])], door["width_m"]
+                p0, p1 = ((wall[f"{end}_x_m"], wall[f"{end}_y_m"]) for end in ("start", "end"))
+                ux, uy = ((b - a) / math.dist(p0, p1) for a, b in zip(p0, p1, strict=True))
+                right = door["swing_side"] == "right"
+                opens = 1 if door["swing_direction"] in ("in", "inward") else -1
+                nx, ny, reach = -uy * opens, ux * opens, wall["thickness_m"] / 2 + .02
+                at = door["position_along_wall_m"] + (width if right else 0)
+                hinge = Point(p0[0] + ux * at + nx * reach, p0[1] + uy * at + ny * reach)
+                shut = -2 if right else 2
+                quarter = Polygon([(hinge.x + ux * shut * a + nx * b, hinge.y + uy * shut * a + ny * b)
+                                   for a, b in ((0, 0), (1, 0), (1, 2), (0, 2))])
+                leaf = hinge.buffer(width).intersection(quarter)
+                assert not any(leaf.intersects(zone) for zone in zones), (case, door["id"])
             layout = calc["panel_basis"]["way_layout"]
             assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 23
             assert calc["main_breaker_a"] == layout["main"]["amps"] == 40

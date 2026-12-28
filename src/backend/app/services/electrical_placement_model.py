@@ -154,14 +154,21 @@ def _distributed_points(
 
 
 
+# Drafting allowance for the wall finish and the hinge knuckle, beyond the bare wall face.
+_HINGE_FINISH_MM = 20.0
+# Keeps the panel in the wall stretch that was picked, instead of choosing a new place for it.
+_PANEL_SLIDE_M = 0.30
+
+
 def _room_door_sweeps(
-    walls: Sequence[dict[str, Any]], openings: Sequence[dict[str, Any]],
+    walls: Sequence[dict[str, Any]], openings: Sequence[dict[str, Any]], *, any_hinge: bool = False,
 ) -> dict[str, list[BaseGeometry]]:
     from app.services.generators.dxf_generator import architectural_door_sweeps
 
     door_walls = [
         {**wall, **{f"{key}_mm": float(wall[f"{key}_m"]) * 1000
-                    for key in ("start_x", "start_y", "end_x", "end_y")}}
+                    for key in ("start_x", "start_y", "end_x", "end_y")},
+         **({"thickness_mm": float(wall.get("thickness_m") or 0.15) * 1000} if any_hinge else {})}
         for wall in walls
     ]
     doors = [
@@ -170,7 +177,8 @@ def _room_door_sweeps(
          "width_mm": float(opening.get("width_m") or 0) * 1000}
         for opening in openings if opening.get("opening_type") == "door"
     ]
-    sweeps: dict[str, list[BaseGeometry]] = architectural_door_sweeps(doors, door_walls, 0, 0)
+    sweeps: dict[str, list[BaseGeometry]] = architectural_door_sweeps(
+        doors, door_walls, 0, 0, hinge_finish_mm=_HINGE_FINISH_MM if any_hinge else None)
     return sweeps
 
 
@@ -551,8 +559,12 @@ def structural_columns_by_floor(
 
 def review_panel_space(
     panel: dict[str, Any], architecture: dict[str, Any], choice: dict[str, Any], *, detail_sweeps: bool = False,
+    any_hinge: bool = True,
 ) -> dict[str, Any]:
-    """Check a draft cabinet on its own wall. Keep the CAD symbol anchor unchanged."""
+    """Check a draft cabinet on its own wall. Keep the CAD symbol anchor unchanged.
+
+    The drawing does not fix where a hinge sits in the wall, so a clear result has to hold for every position.
+    """
     from shapely.affinity import scale
     from shapely.geometry import Polygon, box
 
@@ -615,7 +627,7 @@ def review_panel_space(
     if not room.covers(zone):
         hits.append("room_boundary")
     openings = [o for o in architecture.get("openings", []) if str(o.get("floor_id")) == floor_id]
-    door_sweeps = _room_door_sweeps(walls, openings)
+    door_sweeps = _room_door_sweeps(walls, openings, any_hinge=any_hinge)
     zone_mm = scale(zone, xfact=1000, yfact=1000, origin=(0, 0))
     if any(zone_mm.intersects(sweep) for sweeps in door_sweeps.values() for sweep in sweeps):
         hits.append("door_swing")
@@ -649,6 +661,7 @@ def review_panel_space(
         cabinet_xy_m=cabinet, working_xy_m=work, bottom_z_m=base + centre - tall / 2,
         top_z_m=base + centre + tall / 2, mounting_center_above_floor_m=centre,
         door_swing_deg=clear["door_swing_deg"], obstacles=hits, host_wall_segment_id=host["id"],
+        door_hinge_basis="any_position_in_wall" if any_hinge else "wall_centreline",
     )
     return result
 
@@ -692,14 +705,18 @@ def locate_main_panel(
         if len(polygon) < 3:
             continue
         room_walls = [wall for wall in walls.values() if str(wall["room_id"]) == room_id]
-        options = _wall_device_candidates(
-            room_id, polygon, room_walls, walls, architecture.get("openings") or [],
-            floor_columns.get(str(room["floor_id"]), column_coords), None, sample_spacing_m=0.60,
-        )
-        # Rank in plan space. A mirrored floor should also mirror the X tie-break.
-        options.sort(key=lambda opt: (opt[0][1], -opt[0][0] if mirror else opt[0][0]))
-        for (x_m, y_m), host in options:
-            candidate = {
+
+        def stations(spacing_m: float) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+            found = _wall_device_candidates(
+                room_id, polygon, room_walls, walls, architecture.get("openings") or [],
+                floor_columns.get(str(room["floor_id"]), column_coords), None, sample_spacing_m=spacing_m,
+            )
+            # Rank in plan space. A mirrored floor should also mirror the X tie-break.
+            return sorted(found, key=lambda opt: (opt[0][1], -opt[0][0] if mirror else opt[0][0]))
+
+        def placed(option: tuple[tuple[float, float], dict[str, Any]]) -> dict[str, Any]:
+            (x_m, y_m), host = option
+            return {
                 "schema": "scaffold.service_panel_placement/1",
                 "panel_id": panel_id, "floor_number": 1, "floor_id": str(room["floor_id"]),
                 "room_id": room_id, "room_name": room["name"],
@@ -710,11 +727,24 @@ def locate_main_panel(
                 "mounting_height_status": "needs_data",
                 "placement_basis": "clear_ground_floor_wall",
             }
+
+        for option in stations(0.60):
+            candidate = placed(option)
             if panel_choice is None:
                 return candidate
             review = review_panel_space(candidate, architecture, panel_choice)
             if review["status"] == "plan_screened":
                 return candidate
+            if (review.get("obstacles") == ["door_swing"] and review_panel_space(
+                    candidate, architecture, panel_choice, any_hinge=False)["status"] == "plan_screened"):
+                # Only the hinge position is in doubt. Slide along the same clear wall before leaving it.
+                station = candidate["position_along_wall_m"]
+                near = [row for row in map(placed, stations(0.05))
+                        if row["host_wall_segment_id"] == candidate["host_wall_segment_id"]
+                        and abs(row["position_along_wall_m"] - station) <= _PANEL_SLIDE_M]
+                for shifted in sorted(near, key=lambda row: round(abs(row["position_along_wall_m"] - station), 3)):
+                    if review_panel_space(shifted, architecture, panel_choice)["status"] == "plan_screened":
+                        return shifted
             if fallback is None:
                 fallback = candidate
     return fallback
