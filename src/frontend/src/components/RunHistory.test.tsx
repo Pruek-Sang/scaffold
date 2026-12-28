@@ -80,6 +80,8 @@ it("keeps marks and human names while shortening generated references", () => {
   expect(
     readableReference("บ้าน A-01 TEST-529c23e841f64f66a24b2ba73277454b"),
   ).toBe("บ้าน A-01 TEST-529c23e8");
+  expect(readableReference(undefined)).toBe("—");
+  expect(readableReference(null)).toBe("—");
   expect(readableReference("SW-C-02-4 · 20 kN · 1234567890")).toBe(
     "SW-C-02-4 · 20 kN · 1234567890",
   );

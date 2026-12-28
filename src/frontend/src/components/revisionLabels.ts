@@ -1,7 +1,8 @@
 import type { Change, ComparisonSection } from "./revisionComparison";
 
 // Match complete machine IDs only. The full key still identifies the API row.
-export function readableReference(value: string) {
+export function readableReference(value: string | null | undefined) {
+  if (!value) return "—";
   return value.replace(
     /(?<![0-9a-f])(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9a-f])/gi,
     (key) => key.slice(0, 8),
