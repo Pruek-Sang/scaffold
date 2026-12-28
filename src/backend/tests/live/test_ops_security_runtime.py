@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 MIGRATIONS_DIR = PROJECT_ROOT / "src" / "database" / "migrations" / "versions"
-CURRENT_ALEMBIC_HEAD = "033_layout_drafts"
+CURRENT_ALEMBIC_HEAD = "034_single_heater_model"
 
 EXPECTED_TABLES: dict[str, set[str]] = {
     "admin": {

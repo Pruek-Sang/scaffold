@@ -2153,8 +2153,8 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot,
-                resolve_public_snapshot,
+                breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
+                masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
                 septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
             )
 
@@ -2162,6 +2162,7 @@ async def execute_design_run(
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
             runtime_snapshot["wet_door_price_reference"] = wet_door_price_snapshot()
             runtime_snapshot["panel_price_reference"] = panel_price_snapshot()
+            runtime_snapshot["breaker_price_reference"] = breaker_price_snapshot()
             runtime_snapshot["floor_price_reference"] = floor_price_snapshot()
             runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()

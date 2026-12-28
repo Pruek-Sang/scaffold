@@ -9,8 +9,8 @@ from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
-    equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot,
-    public_rates, septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
+    breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
+    masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -140,7 +140,7 @@ def _panel_rates(
     if "panel_price_reference" not in spec:
         return {}
     book = spec["panel_price_reference"]
-    if book != panel_price_snapshot():
+    if book not in (panel_price_snapshot(), panel_price_snapshot(1)):
         raise ValueError("Invalid panel price reference")
     found = {}
     for row in measured:
@@ -154,7 +154,28 @@ def _panel_rates(
         found[row["quantity_evidence_id"]] = dict(
             code=row["catalog_code"], source=price["source"], url=price["url"], version=book["version"],
             origin="bundled", vat_basis=book["vat_basis"], note=book["note"],
-            material=Decimal(price["material"]), labor=Decimal(price["labor"]))
+            material=Decimal(str(price["material"])), labor=Decimal(price["labor"]))
+    return found
+
+
+def _breaker_rates(spec: dict[str, Any], measured: list[dict[str, Any]], labor: Decimal) -> dict[str, dict[str, Any]]:
+    """The shop price of a DIN rail RCBO of exactly the measured rating. Another rating keeps the regional rate."""
+    if "breaker_price_reference" not in spec:
+        return {}
+    book = spec["breaker_price_reference"]
+    if book != breaker_price_snapshot():
+        raise ValueError("Invalid breaker price reference")
+    found = {}
+    for row in measured:
+        protection = row.get("required_protection")
+        if row.get("kind") != "branch_breaker" or row.get("unit") != "each" or not isinstance(protection, dict):
+            continue
+        price = book["rates"].get(f"{protection.get('rating_a')}")
+        if price is None or protection != {**book["protection"], "rating_a": protection["rating_a"]}:
+            continue
+        found[row["quantity_evidence_id"]] = dict(
+            code=book["code"], source=price["source"], url=price["url"], version=book["version"], origin="bundled",
+            vat_basis=book["vat_basis"], note=book["note"], material=Decimal(str(price["material"])), labor=labor)
     return found
 
 
@@ -191,7 +212,7 @@ def _equipment_lines(
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
-    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3)]:
+    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3, 4)]:
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []
@@ -310,6 +331,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     sourced = _panel_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or [])
     sourced.update(_floor_rates(spec, measured))
     sourced.update(_fan_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or []))
+    breakers = _breaker_rates(spec, measured, Decimal(str(regional["rates"]["ELEC-RCBO-DIN"]["labor_thb"])) * lf)
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
@@ -404,6 +426,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             continue
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
         code = choice.get("code")
+        if key in breakers and code == breakers[key]["code"]:
+            record(row, "measured", breakers[key], f"{choice.get('note', '')} · {breakers[key]['note']}")
+            continue
         if isinstance(code, str) and code in regional["rates"]:
             source_unit = regional["rates"][code]["unit"]
             if row["unit"] != {"ea": "each", "set": "each"}.get(source_unit, source_unit):

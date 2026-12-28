@@ -543,7 +543,7 @@ def test_shop_price_covers_only_an_unselected_bathroom_door_of_its_own_size():
         _wet_doors(spec, [row])
 
 
-@pytest.mark.parametrize("phases, amps, circuits, total", [(3, 40, 24, 18727), (1, 80, 18, 9100)])
+@pytest.mark.parametrize("phases, amps, circuits, total", [(3, 40, 34, "18024.19"), (1, 80, 16, "7864.55")])
 def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, amps, circuits, total):
     from app.services.calculators.boq_budget import _panel_rates
     from app.services.calculators.boq_selection import panel_selection
@@ -556,15 +556,59 @@ def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, am
     assert _panel_rates({}, [row], branches) == {}
     spec = dict(panel_price_reference=panel_price_snapshot())
     price = _panel_rates(spec, [row], branches)["panel"]
-    assert price["material"] + price["labor"] == total and "ASSUMED" in price["note"] and price["url"]
+    assert price["material"] + price["labor"] == Decimal(total) and "ASSUMED" in price["note"] and price["url"]
     for bad in ([], [*branches, {"poles": 1}], [{"poles": 3}] * circuits, [{}]):
         assert _panel_rates(spec, [row], bad) == {}, len(bad)
     for delta in (dict(required_rating={"phase_count": phases, "main_breaker_a": amps + 10}), dict(quantity=2),
                   dict(unit="each"), dict(kind="pump"), dict(catalog_code="ELEC-MDB-3PH-80A")):
         assert _panel_rates(spec, [dict(row, **delta)], branches) == {}, delta
+    # A Run that froze the first edition keeps its plug-on panel and its number of ways.
+    first = panel_price_snapshot(1)
+    earlier = _panel_rates(dict(panel_price_reference=first), [row], [{"poles": 1}] * 13)["panel"]
+    assert earlier["version"] != price["version"] and "modules" not in first["rates"][row["catalog_code"]]
+    assert earlier["material"] + earlier["labor"] == {3: 18727, 1: 9100}[phases]
     spec["panel_price_reference"]["rates"][row["catalog_code"]]["material"] = 1
     with pytest.raises(ValueError, match="panel price"):
         _panel_rates(spec, [row], branches)
+
+
+def test_din_breaker_price_needs_the_exact_protection_and_keeps_regional_labour():
+    from app.services.calculators.boq_budget import _breaker_rates
+    from app.services.calculators.public_price_reference import breaker_price_snapshot
+
+    protection = dict(type="RCBO 30mA", ic_ka=6, rating_a=6, poles=1, requires_rcd=True)
+    rows = [dict(quantity_evidence_id=f"b{amps}", kind="branch_breaker", unit="each", quantity=1,
+                 required_protection={**protection, "rating_a": amps}) for amps in (6, 10, 16, 20)]
+    # Runs from before the price keep the regional rate.
+    assert _breaker_rates({}, rows, Decimal(150)) == {}
+    spec = dict(breaker_price_reference=breaker_price_snapshot())
+    found = _breaker_rates(spec, rows, Decimal(150))
+    assert found.keys() == {"b6", "b10", "b16"}, "No price is made up for a rating that the shop page does not cover"
+    assert {(price["material"], price["labor"]) for price in found.values()} == {(Decimal("2428.04"), 150)}
+    assert len({price["url"] for price in found.values()}) == 3
+    for delta in (dict(ic_ka=10), dict(poles=2), dict(type="MCB"), dict(requires_rcd=False)):
+        changed = dict(rows[0], required_protection={**protection, **delta})
+        assert _breaker_rates(spec, [changed], Decimal(150)) == {}, delta
+    spec["breaker_price_reference"]["rates"]["6"]["material"] = 1
+    with pytest.raises(ValueError, match="breaker price"):
+        _breaker_rates(spec, rows, Decimal(150))
+
+
+def test_catalogue_heater_is_the_model_that_the_drawings_name():
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+
+    from app.services.calculators.equipment_selection import SHOWER_REFERENCE
+    from app.services.calculators.public_price_reference import equipment_price_snapshot
+
+    path = Path(__file__).parents[3] / "database/migrations/versions/034_single_heater_model.py"
+    source = spec_from_file_location("single_heater_model", path)
+    assert source is not None and source.loader is not None
+    migration = module_from_spec(source)
+    source.loader.exec_module(migration)
+    note = equipment_price_snapshot()["heater_install"]["note"]
+    assert migration._DRAWN["model"] == SHOWER_REFERENCE and SHOWER_REFERENCE in note
+    assert f"{migration._DRAWN['price']:,}" in note
 
 
 def test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name():
@@ -655,12 +699,12 @@ def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
     # The tank allowance already pays for V-02.
     assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
     assert _equipment_lines({}, calc, valves, ["GT-01"]) == ([], [])
-    # A Run that froze an earlier book keeps it. Only the newest names the model behind the catalogue price.
-    for edition in (1, 2):
+    # A Run that froze an earlier book keeps it. Only the third names another model behind the catalogue price.
+    for edition in (1, 2, 3):
         earlier = _equipment_lines({"equipment_price_reference": equipment_price_snapshot(edition)}, calc, valves, ["GT-01"])
         assert [row["ref"] for row, *_ in earlier[0]] == [row["ref"] for row, *_ in lines]
-        assert "TURBORA" not in equipment_price_snapshot(edition)["heater_install"]["note"]
-    assert "TURBORA P3500" in equipment_price_snapshot()["heater_install"]["note"]
+        assert ("TURBORA" in equipment_price_snapshot(edition)["heater_install"]["note"]) == (edition == 3)
+    assert "TURBORA" not in equipment_price_snapshot()["heater_install"]["note"]
     spec["equipment_price_reference"]["cooling"]["base"] = 1
     with pytest.raises(ValueError):
         _equipment_lines(spec, calc, valves, [])
