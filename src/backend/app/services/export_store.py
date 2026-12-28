@@ -377,7 +377,7 @@ def read_document(ref: DocumentRef) -> bytes | None:
         return None
     if hashlib.sha256(body).hexdigest() != ref.sha256:
         return None
-    return body
+    return bytes(body)
 
 
 def verify_fallback_copy(content: bytes | bytearray | memoryview | None, ref: DocumentRef) -> bytes | None:
