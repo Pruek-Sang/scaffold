@@ -436,6 +436,25 @@ def test_3d_binding_requires_explicit_version_on_isolated_gateway(monkeypatch):
     assert key not in r.service_bindings(r.GATEWAY)
 
 
+def test_docs_r2_binding_requires_explicit_version_on_isolated_gateway(monkeypatch):
+    monkeypatch.setenv("AGY_TEST", "true")
+    monkeypatch.setenv("RELEASE_PROVIDER", "github-actions")
+    monkeypatch.setenv("RELEASE_MODE", "deploy")
+    monkeypatch.setenv("DEPLOY_PRODUCTION", "true")
+    key = "SCAFFOLD_AGY_DOCS_R2"
+    monkeypatch.delenv("AGY_DOCS_R2_SECRET_VERSION", raising=False)
+    assert key not in r.service_bindings(r.GATEWAY)
+    monkeypatch.setenv("AGY_DOCS_R2_SECRET_VERSION", "latest")
+    with pytest.raises(RuntimeError):
+        r.service_bindings(r.GATEWAY)
+    monkeypatch.setenv("AGY_DOCS_R2_SECRET_VERSION", "1")
+    assert r.service_bindings(r.GATEWAY)[key] == "scaffold-agy-docs-r2:1"
+    assert all(key not in r.service_bindings(name) for name in (r.RAG, r.WEB))
+    assert key not in r.bindings(r.GATEWAY)
+    monkeypatch.setenv("AGY_TEST", "false")
+    assert key not in r.service_bindings(r.GATEWAY)
+
+
 @pytest.fixture
 def preview_module(monkeypatch, tmp_path):
     import sys

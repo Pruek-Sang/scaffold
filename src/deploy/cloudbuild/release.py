@@ -328,12 +328,16 @@ def bindings(name: str) -> dict[str, str]:
 
 
 def service_bindings(name: str) -> dict[str, str]:
-    """The 3D store is optional and only the isolated test gateway needs it."""
+    """The 3D and document R2 stores are optional and only the isolated test gateway needs them."""
     mapping = bindings(name)
     version = os.environ.get("AGY_R2_SECRET_VERSION", "")
     if name == GATEWAY and agy_test() and version:
         require(bool(re.fullmatch(r"[1-9][0-9]*", version)), "Pin an explicit AGY viewer secret version")
         mapping["SCAFFOLD_AGY_SCENE_R2"] = f"scaffold-agy-scene-r2:{version}"
+    docs_version = os.environ.get("AGY_DOCS_R2_SECRET_VERSION", "")
+    if name == GATEWAY and agy_test() and docs_version:
+        require(bool(re.fullmatch(r"[1-9][0-9]*", docs_version)), "Pin an explicit AGY docs R2 secret version")
+        mapping["SCAFFOLD_AGY_DOCS_R2"] = f"scaffold-agy-docs-r2:{docs_version}"
     return mapping
 
 
@@ -341,11 +345,11 @@ def verify_bindings(name: str, container: dict) -> None:
     actual = {}
     for item in container["env"]:
         key = item["name"]
-        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL", "SCAFFOLD_AGY_SCENE_R2"):
+        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL", "SCAFFOLD_AGY_SCENE_R2", "SCAFFOLD_AGY_DOCS_R2"):
             ref = item["valueFrom"]["secretKeyRef"]
             require(key not in actual, "Duplicate secret binding")
             actual[key] = f"{ref['name']}:{ref['key']}"
-    require(actual == service_bindings(name), "Unexpected database, session, Redis or 3D store binding")
+    require(actual == service_bindings(name), "Unexpected database, session, Redis or R2 store binding")
 
 
 def migrate(gateway: dict, image: str, tag: str) -> None:

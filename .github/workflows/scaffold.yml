@@ -706,6 +706,7 @@ jobs:
     env:
       AGY_TEST: 'true'
       AGY_R2_SECRET_VERSION: ${{ vars.AGY_R2_SECRET_VERSION }}
+      AGY_DOCS_R2_SECRET_VERSION: ${{ vars.AGY_DOCS_R2_SECRET_VERSION }}
       RELEASE_PROVIDER: github-actions
       RELEASE_MODE: preview
       DEPLOY_PRODUCTION: 'false'
@@ -740,6 +741,7 @@ jobs:
       EVIDENCE_ATTEMPT: ${{ needs.master-red-ledger.outputs.evidence_attempt }}
       AGY_TEST: ${{ inputs.agy_test && 'true' || 'false' }}
       AGY_R2_SECRET_VERSION: ${{ inputs.agy_test && vars.AGY_R2_SECRET_VERSION || '' }}
+      AGY_DOCS_R2_SECRET_VERSION: ${{ inputs.agy_test && vars.AGY_DOCS_R2_SECRET_VERSION || '' }}
       RELEASE_PROVIDER: github-actions
       RELEASE_MODE: ${{ inputs.mode }}
       SOURCE_SHA: ${{ github.sha }}

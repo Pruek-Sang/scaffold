@@ -19,9 +19,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, desc
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
@@ -65,7 +64,7 @@ logger = logging.getLogger("scaffold.api.canvas")
 router = APIRouter(tags=["Canvas"])
 
 
-def _hip_stair(run: DesignRun | None, floor_id: uuid.UUID) -> StairPlanDTO | None:
+def _hip_stair(run: Any | None, floor_id: uuid.UUID) -> StairPlanDTO | None:
     if run is None:
         return None
     state = run.input_snapshot or {}
@@ -101,7 +100,7 @@ def _hip_stair(run: DesignRun | None, floor_id: uuid.UUID) -> StairPlanDTO | Non
 
 
 def _run_fixtures(
-    run: DesignRun | None,
+    run: Any | None,
     floors: Sequence[Floor | SimpleNamespace],
     rooms: Sequence[Room | SimpleNamespace],
 ) -> dict[str, list[FixturePlanDTO]] | None:
@@ -128,7 +127,7 @@ def _run_fixtures(
 
 
 def _measured_pilot(
-    run: DesignRun | None, rooms: Sequence[Room | SimpleNamespace]
+    run: Any | None, rooms: Sequence[Room | SimpleNamespace]
 ) -> tuple[str, dict[str, float]] | None:
     """Attach only measurements from the selected run and its exact room inventory."""
     if run is None:
@@ -235,23 +234,31 @@ async def get_canvas_data(
 
     # ── 3. Load rooms ────────────────────────────────────────────────────
     # ── 4. Determine target design run ───────────────────────────────────
-    target_run: DesignRun | None = None
+    target_run: Any | None = None
     spec_version: int = 1
     selected_spec: ProjectSpec | None = None
 
-    # Both selection paths consume frozen geometry and intent, never the
-    # calculation summary or the run's other discipline outputs.
-    run_query = select(DesignRun).options(load_only(
-        DesignRun.id, DesignRun.spec_id, DesignRun.status, DesignRun.input_snapshot,
-        raiseload=True,
-    ))
+    # Both selection paths project only the frozen canvas keys, avoiding transfer
+    # of large BOQ/price tables or calculation summaries inside input_snapshot.
+    run_query = select(
+        DesignRun.id,
+        DesignRun.spec_id,
+        DesignRun.status,
+        func.jsonb_build_object(
+            "architecture_geometry", DesignRun.input_snapshot["architecture_geometry"],
+            "civil_method_version", DesignRun.input_snapshot["civil_method_version"],
+            "hip_plan_review", DesignRun.input_snapshot["hip_plan_review"],
+            "sanitary_layout", DesignRun.input_snapshot["sanitary_layout"],
+            "brief_configuration", DesignRun.input_snapshot["brief_configuration"],
+        ).label("input_snapshot"),
+    )
     if run_id is not None:
         run_stmt = run_query.where(
             DesignRun.id == run_id,
             DesignRun.project_id == project_id,
         )
         run_result = await db.execute(run_stmt)
-        target_run = run_result.scalars().first()
+        target_run = run_result.first()
         if target_run is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -304,7 +311,7 @@ async def get_canvas_data(
             latest_result = await db.execute(
                 latest_stmt.where(DesignRun.spec_id == latest_spec.id)
             )
-            target_run = latest_result.scalars().first()
+            target_run = latest_result.first()
 
     if selected_spec is None:
         return CanvasDataDTO(

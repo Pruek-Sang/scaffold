@@ -178,3 +178,70 @@ async def test_audit_pack_lists_exports_without_file_bodies():
     sql = _sql(db)
     assert "bim.exports.content" not in sql and "bim.exports.metadata," not in sql
     assert "ORDER BY bim.exports.exported_at DESC" in sql
+
+
+async def test_r2_verified_download_and_package_never_transfer_neon_bytea(monkeypatch):
+    import hashlib
+    import json
+
+    from app.services import export_store
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:pw@host/scaffold_agy_test")
+    monkeypatch.setenv(
+        "SCAFFOLD_AGY_DOCS_R2",
+        json.dumps({
+            "account_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "bucket": "scaffold-agy-docs",
+            "access_key_id": "docs-ak",
+            "secret_access_key": "docs-sk",
+        }),
+    )
+    project_id, run_id, export_id = uuid4(), uuid4(), uuid4()
+    body = b"R" * 200
+    ref = export_store.DocumentRef(
+        project_id=str(project_id),
+        design_run_id=str(run_id),
+        export_id=str(export_id),
+        spec_version=1,
+        document_code="A2",
+        file_format="pdf",
+        size_bytes=len(body),
+        sha256=hashlib.sha256(body).hexdigest(),
+    )
+    storage_meta = ref.to_metadata(backend="r2")
+    monkeypatch.setattr(export_store, "read_document", lambda requested: body if requested == ref else None)
+
+    db = AsyncMock()
+    meta_res = MagicMock()
+    meta_res.first.return_value = SimpleNamespace(
+        project_id=project_id,
+        design_run_id=run_id,
+        format="pdf",
+        file_size_bytes=len(body),
+        document_code="A2",
+        storage=storage_meta,
+    )
+    db.execute.return_value = meta_res
+    assert await ExportService().download(db, export_id) == (body, "A2.pdf", "application/pdf")
+    assert db.execute.await_count == 1
+    assert "bim.exports.content" not in _sql(db)
+
+    # Package loader also skips bim.exports.content for verified R2 winners.
+    pkg_db = AsyncMock()
+    index_rows = [SimpleNamespace(id=export_id, file_path="exports/A2.pdf", code="A2", storage=storage_meta)]
+    export_row = SimpleNamespace(
+        id=export_id,
+        project_id=project_id,
+        design_run_id=run_id,
+        format="pdf",
+        file_path="exports/A2.pdf",
+        file_size_bytes=len(body),
+        export_metadata={"document_code": "A2", "_storage": storage_meta},
+        content=None,
+    )
+    meta_scalars = MagicMock()
+    meta_scalars.scalars.return_value = [export_row]
+    pkg_db.execute.side_effect = [index_rows, meta_scalars]
+    loaded = await _load_export_map(pkg_db, run_id, codes={"A2"})
+    assert loaded["A2"].content == body
+    assert "bim.exports.content" not in _sql(pkg_db, 1).partition(" FROM ")[0]
