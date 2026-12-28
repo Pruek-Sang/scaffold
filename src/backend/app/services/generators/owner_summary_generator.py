@@ -142,6 +142,13 @@ def _solar_contract(input_data: GeneratorInput) -> tuple[str, str]:
     return intent, system_type
 
 
+def _row_is_priced(row: dict[str, Any]) -> bool:
+    """A BOQ row counts as priced only with an amount and no status that still asks for a rate."""
+    amount = float(row.get("total_price_thb", row.get("total_price", 0)) or 0.0)
+    status = str(row.get("price_status") or "").lower()
+    return amount > 0.0 and status not in {"needs_rate", "unpriced", "needs_engineer_input"}
+
+
 def _source_backed_solar_boq_total(
     input_data: GeneratorInput,
 ) -> tuple[float, set[str]]:
@@ -264,12 +271,9 @@ class OwnerSummaryGenerator(BaseGenerator):
         pending_count = (len(unpriced_v2) + len(owner_pending_finishes(input_data, architecture))
                          + len(architecture) + len(pending_doors)
                          + len(pending_items(input_data.spec_json, "electrical")))
-        unpriced_boq_count = pending_count + sum(
-            1
-            for it in boq_items
-            if float(it.get("total_price_thb", it.get("total_price", 0)) or 0.0) <= 0.0
-            or str(it.get("price_status") or "").lower() in {"needs_rate", "unpriced", "needs_engineer_input"}
-        )
+        # The BOQ rows hold priced work. Quantities still waiting for a rate are in the pending registers.
+        priced_boq_count = sum(_row_is_priced(it) for it in boq_items)
+        unpriced_boq_count = pending_count + len(boq_items) - priced_boq_count
         priced_cost_label = ("ยอดเฉพาะรายการมีราคา · Priced BOQ Subtotal" if unpriced_boq_count
                              else "ประมาณการจาก BOQ · BOQ Estimate")
         priced_cost_text = f"{total_cost:,.2f} บาท (THB)" if total_cost else "รอราคาอ้างอิง (Pending)"
@@ -344,7 +348,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             ["ขนาดที่ดิน · Lot Area", lot_text],
             [priced_cost_label, priced_cost_text],
             ["งบประมาณตั้งไว้ · Budget", f"{budget:,.2f} บาท (THB)" if budget else "ยังไม่ระบุ (—)"],
-            ["จำนวนรายการ BOQ · BOQ Items", f"{len(boq_items)} รายการ"],
+            ["รายการ BOQ ที่มีราคา · Priced BOQ Items", f"{priced_boq_count} รายการ"],
         ]
         if unpriced_boq_count:
             metrics_rows.append(["รายการรอราคา · Unpriced Items", f"{unpriced_boq_count} รายการ"])
