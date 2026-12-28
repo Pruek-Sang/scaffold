@@ -1,5 +1,4 @@
 import {
-  Check,
   ClipboardCheck,
   Database,
   FileText,
@@ -364,10 +363,6 @@ function TopBar({
         >
           <LogOut aria-hidden="true" size={16} />
         </button>
-        <div className="save-state">
-          <Check aria-hidden="true" size={14} />
-          API ready
-        </div>
       </div>
     </header>
   );
