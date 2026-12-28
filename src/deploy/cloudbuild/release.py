@@ -327,15 +327,25 @@ def bindings(name: str) -> dict[str, str]:
     return result
 
 
+def service_bindings(name: str) -> dict[str, str]:
+    """The 3D store is optional and only the isolated test gateway needs it."""
+    mapping = bindings(name)
+    version = os.environ.get("AGY_R2_SECRET_VERSION", "")
+    if name == GATEWAY and agy_test() and version:
+        require(bool(re.fullmatch(r"[1-9][0-9]*", version)), "Pin an explicit AGY viewer secret version")
+        mapping["SCAFFOLD_AGY_SCENE_R2"] = f"scaffold-agy-scene-r2:{version}"
+    return mapping
+
+
 def verify_bindings(name: str, container: dict) -> None:
     actual = {}
     for item in container["env"]:
         key = item["name"]
-        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL"):
+        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL", "SCAFFOLD_AGY_SCENE_R2"):
             ref = item["valueFrom"]["secretKeyRef"]
             require(key not in actual, "Duplicate secret binding")
             actual[key] = f"{ref['name']}:{ref['key']}"
-    require(actual == bindings(name), "Unexpected database, session key or Redis binding")
+    require(actual == service_bindings(name), "Unexpected database, session, Redis or 3D store binding")
 
 
 def migrate(gateway: dict, image: str, tag: str) -> None:
@@ -568,7 +578,7 @@ def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]
         # Only the direct Cloud Run ingress peer observed on this service.
         extra.append('--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"]')
     if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
-        extra.append("--set-secrets=" + ",".join(f"{k}={v}" for k, v in bindings(name).items()))
+        extra.append("--set-secrets=" + ",".join(f"{k}={v}" for k, v in service_bindings(name).items()))
     cloud(
         "run",
         "deploy",

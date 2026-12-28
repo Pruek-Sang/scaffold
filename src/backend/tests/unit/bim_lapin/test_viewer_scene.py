@@ -9,7 +9,14 @@ from app.api.bim_lapin import _plan_response, _viewer_response, get_bim_scene
 
 
 @pytest.mark.asyncio
-async def test_viewer_refuses_foreign_project_before_loading_model():
+async def test_viewer_refuses_foreign_project_before_loading_model(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from app.api import bim_lapin as api
+
+    saved = Mock()
+    monkeypatch.setattr(api, "_R2_ENABLED", True)
+    monkeypatch.setattr(api.scene_store, "read_scene", saved)
     run = SimpleNamespace(id=UUID(int=1), project_id=UUID(int=2), status="pending")
     with pytest.raises(HTTPException) as err:
         await get_bim_scene(UUID(int=3), run, None)
@@ -17,6 +24,28 @@ async def test_viewer_refuses_foreign_project_before_loading_model():
     with pytest.raises(HTTPException) as err:
         await get_bim_scene(run.project_id, run, None)
     assert err.value.status_code == 409
+    saved.assert_not_called()
+    run.status, run.spec_id = "completed", UUID(int=4)
+    db = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(one=lambda: ("House", "A"))),
+                         refresh=AsyncMock())
+    with pytest.raises(HTTPException) as err:
+        await get_bim_scene(UUID(int=3), run, db)
+    assert err.value.status_code == 404
+    saved.assert_not_called()
+    db.execute.assert_not_awaited()
+    saved.return_value = b'{"transport":"test"}'
+    response = await get_bim_scene(run.project_id, run, db)
+    assert response.headers["x-scene-source"] == "r2"
+    assert response.headers["cache-control"] == "private, no-store"
+    db.refresh.assert_not_awaited()
+    saved.assert_called_once()
+    # The 2D projection never loads or stores the full viewer payload.
+    monkeypatch.setattr(api, "_build_scene_for_run", AsyncMock(side_effect=HTTPException(status_code=422)))
+    with pytest.raises(HTTPException) as err:
+        await get_bim_scene(run.project_id, run, db, view="plan")
+    assert err.value.status_code == 422
+    saved.assert_called_once()
+    db.refresh.assert_awaited_once_with(run, attribute_names=["input_snapshot"])
 
 
 @pytest.mark.asyncio
@@ -211,7 +240,7 @@ def test_plan_view_sends_systems_and_structure_without_surfaces_or_snapshot():
     assert data["layers"]["schematic_ids"] == ["R-1"]
 
 
-def test_cp1_muji_architectural_geometry_left_and_right() -> None:
+def test_cp1_muji_architectural_geometry_left_and_right(monkeypatch) -> None:
     import json
     import math
     from functools import partial
@@ -390,8 +419,48 @@ def test_cp1_muji_architectural_geometry_left_and_right() -> None:
         assert clay.startswith(b"\x89PNG\r\n\x1a\n")
         ifc = render_ifc4_step(scene)
         assert "IFCROOF" in ifc and "IFCWALL" in ifc
-        viewer_body = json.loads(bytes(_viewer_response(scene, UUID(int=7)).body))
+        payload = bytes(_viewer_response(scene, UUID(int=7)).body)
+        viewer_body = json.loads(payload)
+        _check_private_3d_copy(monkeypatch, payload)
         assert "wall_ext" in viewer_body["surfaces"] and "roof/soffit" in viewer_body["surfaces"]
+
+
+def _check_private_3d_copy(monkeypatch, payload):
+    """Use the compiled scene; substitute only the external bucket transport."""
+    import io
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from app.services.bim_lapin import scene_store as store
+
+    run = SimpleNamespace(id=UUID(int=0x999), project_id=UUID(int=7), spec_id=UUID(int=0x888))
+    ref = store.SceneRef.for_run(run, "MUJI CP1 Test", "MUJI")
+    storage = Mock()
+    monkeypatch.setattr(store, "_client", lambda: storage)
+    assert store.write_scene(ref, payload)
+    posted = storage.put_object.call_args.kwargs
+    assert posted["Bucket"] == "scaffold-agy-3d" and posted["Key"] == ref.key
+    assert posted["CacheControl"] == "private, no-store"
+    assert "ACL" not in posted and "MUJI" not in ref.key
+
+    def receive(**kwargs):
+        data = posted["Body"]
+        return {"ContentLength": len(data), "Body": io.BytesIO(data), "Metadata": posted["Metadata"]}
+
+    storage.get_object.side_effect = receive
+    assert store.read_scene(ref) == payload
+    for other in (replace(ref, project="other"), replace(ref, run="other"), replace(ref, spec="other"),
+                  replace(ref, title_version="other")):
+        assert other.key != ref.key
+        assert store.read_scene(other) is None
+        assert not store.write_scene(other, payload)
+    assert replace(ref, revision="other").key != ref.key
+    posted["Metadata"]["sha256"] = "0" * 64
+    assert store.read_scene(ref) is None
+    posted["Body"] = b"invalid"
+    assert store.read_scene(ref) is None
+    storage.get_object.side_effect = storage.put_object.side_effect = TimeoutError()
+    assert store.read_scene(ref) is None and not store.write_scene(ref, payload)
 
 
 def test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfaces() -> None:
