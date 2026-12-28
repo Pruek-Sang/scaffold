@@ -674,8 +674,8 @@ def assess_screw_candidate(product: dict[str, Any], *, column_mm: list[float],
     fck=_positive(fck_mpa,"concrete strength")
     ec=_positive(concrete_e_mpa,"concrete modulus")
     depth=_positive(deformation_depth_mm,"trial strain depth")
-    for v in (coordinate_tolerance_mm,thickness_tolerance_mm):
-        if type(v) not in (int,float) or not math.isfinite(v) or v<0.:
+    for tolerance in (coordinate_tolerance_mm,thickness_tolerance_mm):
+        if type(tolerance) not in (int,float) or not math.isfinite(tolerance) or tolerance<0.:
             _fail("finite nonnegative tolerance required")
     tol=float(coordinate_tolerance_mm)
     tt=float(thickness_tolerance_mm)
