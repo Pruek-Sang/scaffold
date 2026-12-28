@@ -429,6 +429,17 @@ def pilot_openings(
     if balance_front:
         openings = _shared_air_opening(openings, by_id, reserved)
         openings.extend(_muji_parking_windows(rooms, openings, reserved, front))
+        # An open leaf leaves 225 mm of the hall. The kitchen and the utility room have the floor for their own
+        # leaves. The bathroom leaves stay in the hall: turned inward, the release gate holds the design.
+        openings = [
+            replace(op, swing_direction="outward")
+            if op.opening_type == "door"
+            and op.connects_to_room_id is not None
+            and by_id[op.room_id].room_type == "hallway"
+            and by_id[op.connects_to_room_id].room_type in {"kitchen", "utility"}
+            else op
+            for op in openings
+        ]
     openings = _clear_parking_bay(openings, by_id)
     if not mirror_x:
         return openings

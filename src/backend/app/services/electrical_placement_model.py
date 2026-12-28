@@ -11,6 +11,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from app.services.electrical_review import provision
+from app.services.house_traits import has_fixed_frame
 
 if TYPE_CHECKING:
     from shapely.geometry.base import BaseGeometry
@@ -663,6 +664,10 @@ def locate_main_panel(
         by_room.setdefault(str(row["room_id"]), []).append(row)
     walls = {str(row["id"]): row for row in architecture.get("walls") or []}
     priority = {"foyer": 0, "hallway": 1, "living_room": 2, "living": 2, "dining_room": 3, "utility": 4}
+    pilot = architecture.get("pilot_layout") or {}
+    if has_fixed_frame(pilot):
+        # A reviewed plan keeps the panel at its entrance rooms, also when the narrow hall has a free wall.
+        priority["hallway"] = 5
     eligible = [
         room for room in rooms
         if room["floor_number"] == 1 and room.get("type") in priority
@@ -672,7 +677,6 @@ def locate_main_panel(
     # The symbol can miss a swing while the cabinet or its working space still intersects it.
     # Keep the original candidate visible for review if every alternative is obstructed.
     fallback = None
-    pilot = architecture.get("pilot_layout") or {}
     # HIP can run before a cabinet is chosen. Reflect its wall ranking even then,
     # so LP-1 and the downstream circuit lengths share the same handedness.
     mirror = bool(pilot.get("mirror_x") and (panel_choice or pilot.get("archetype_id") == "SC-2F-HIP"))

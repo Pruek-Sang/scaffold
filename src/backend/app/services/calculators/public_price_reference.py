@@ -79,12 +79,20 @@ def fan_price_snapshot() -> dict[str, Any]:
     }
 
 
-def equipment_price_snapshot(edition: int = 2) -> dict[str, Any]:
+def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
     """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner.
 
-    Edition 1 stays readable for Runs that froze it. Edition 2 names the heater that is still sold.
+    Editions 1 and 2 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
+    also names the heater that the catalogue price belongs to, because it is another model of the same power.
     """
-    heater = {1: ("DH-3WL1TW", "2,277"), 2: ("DH-3WL2TW", "2,390")}[edition]
+    heater = {1: ("DH-3WL1TW", "2,277")}.get(edition, ("DH-3WL2TW", "2,390"))
+    heater_note = (
+        f"รุ่นที่เขียนในแบบ Panasonic {heater[0]} ราคาหน้าร้าน {heater[1]} บาทต่อเครื่อง "
+        "ยอดโครงการยังใช้ราคาเครื่อง 3,500 W ในแคตตาล็อก รอเลือกรุ่นจริง")
+    if edition >= 3:
+        heater_note = (
+            "ราคาเครื่องในยอดโครงการเป็นของ TURBORA P3500 3,500 W (HomePro 291915) ไม่ใช่รุ่นเทียบในแบบ "
+            f"Panasonic {heater[0]} ที่หน้าร้าน {heater[1]} บาท ให้เลือกรุ่นเดียวก่อนสั่งซื้อ")
     shop = "https://www.homepro.co.th/p/"
     adapter = 245  # THAI PP-R D32 x 1 in. male adapter, two for each valve on the pump line.
     cooling = "https://showddair.com/%E0%B8%95%E0%B8%B4%E0%B8%94%E0%B8%95%E0%B8%B1%E0%B9%89%E0%B8%87%E0%B9%81%E0%B8%AD%E0%B8%A3%E0%B9%8C/"
@@ -104,8 +112,7 @@ def equipment_price_snapshot(edition: int = 2) -> dict[str, Any]:
         },
         "heater_install": {"power_w": 3500, "amount": 1140, "url": shop + "1271936",
                            "source": "HomePro · บริการติดตั้งเครื่องทำน้ำอุ่น 3,000–6,000 W",
-                           "note": (f"รุ่นที่เขียนในแบบ Panasonic {heater[0]} ราคาหน้าร้าน {heater[1]} บาทต่อเครื่อง "
-                                    "ยอดโครงการยังใช้ราคาเครื่อง 3,500 W ในแคตตาล็อก รอเลือกรุ่นจริง")},
+                           "note": heater_note},
         "grease_trap": {"material": 1350, "labor": 750, "url": shop + "1173094", "litres": 30,
                         "source": "HomePro · ถังดักไขมัน DEXZON PP 30 ลิตร + บริการติดตั้งใต้ซิงก์ (p/7002398)",
                         "note": "ASSUMED ขนาด 30 ลิตร รอตรวจอัตราน้ำทิ้งของซิงก์และที่ว่างในตู้"},

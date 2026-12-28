@@ -71,6 +71,10 @@ def plan_notes(rows: list[Row]) -> list[str]:
     beam = [r for r in rows if "head_in_beam" in r["checks"]]
     if beam:
         notes.append(f"{_names(beam)} หัวช่องชนคานในภาพ 3 มิติ ดูตาราง A-24")
+    ended = [r for r in rows if "head_at_beam" in r["checks"]]
+    if ended:
+        net = min(r["head_mm"] + r["over"]["clear_mm"] for r in ended)
+        notes.append(f"{_names(ended)} ทางเข้าบันไดเปิดเต็มผนัง หัวช่องจบที่ท้องคาน สูงสุทธิ {net} มม.")
     low = [r for r in rows if "low_glass" in r["checks"]]
     if low:
         notes.append(f"{_names(low)} กระจกต่ำกว่า 0.80 ม. ต้องระบุกระจกนิรภัย")
@@ -290,6 +294,8 @@ def lintel_text(row: Row) -> str:
     """The action for one opening, in words."""
     over, lintel = row["over"], row["lintel"]
     if lintel is None:
+        if over and over.get("ends_at_beam"):
+            return f"จบใต้คาน สูง {row['head_mm'] + over['clear_mm']}"
         if over and over["clear_mm"] < 0:
             return f"หัวช่องชนคาน {-over['clear_mm']}"
         if over:

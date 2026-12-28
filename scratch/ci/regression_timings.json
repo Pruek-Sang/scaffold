@@ -871,6 +871,8 @@
         "tests/unit/test_open_area_details.py::test_utility_room_lists_its_own_devices_and_pipes_only",
         "tests/unit/test_opening_details.py::test_a_beam_close_to_the_head_replaces_the_lintel[1.85-50-\\u0e43\\u0e0a\\u0e49\\u0e17\\u0e49\\u0e2d\\u0e07\\u0e04\\u0e32\\u0e19 \\u0e2d\\u0e38\\u0e14 50]",
         "tests/unit/test_opening_details.py::test_a_beam_close_to_the_head_replaces_the_lintel[2.0--100-\\u0e2b\\u0e31\\u0e27\\u0e0a\\u0e48\\u0e2d\\u0e07\\u0e0a\\u0e19\\u0e04\\u0e32\\u0e19 100]",
+        "tests/unit/test_opening_details.py::test_a_stair_passage_ends_at_the_beam_while_there_is_headroom[headroom]",
+        "tests/unit/test_opening_details.py::test_a_stair_passage_ends_at_the_beam_while_there_is_headroom[too-low]",
         "tests/unit/test_opening_details.py::test_an_open_leaf_that_fills_the_hall_is_reported",
         "tests/unit/test_opening_details.py::test_door_conflicts_name_the_panel_and_the_other_door",
         "tests/unit/test_opening_details.py::test_hand_is_read_from_the_side_the_leaf_opens_to[left-inward-right]",
