@@ -487,6 +487,23 @@ const outcome = (
       row.amountChange,
     ]);
 
+it("checks renewed references independently for each discipline", () => {
+  const device = (n: number) => `device.${generated(n)}`;
+  const revisionWithDevices = (n: number) =>
+    estimate({
+      prices: [
+        { ...verified(device(1), 100), discipline: "electrical" },
+        { ...verified(device(n), 100), discipline: "sanitary" },
+      ],
+    });
+  expect(
+    outcome(revisionWithDevices(2), revisionWithDevices(3), "items"),
+  ).toEqual([
+    [device(2), undefined, ["review"], null],
+    [undefined, device(3), ["review"], null],
+  ]);
+});
+
 it.each(["items", "budget"])(
   "leaves %s for review when a revision renews every ID of their kind",
   (section) => {
