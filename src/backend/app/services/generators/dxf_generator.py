@@ -47,10 +47,8 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
-from app.services.generators.cad_archive_integrity import (
-    MANIFEST_SCHEMA,
-    build_archive_inventory,
-)
+from app.services.generators.cad_archive_integrity import MANIFEST_SCHEMA
+from app.services.generators.native_cad import finalize_cad_inventory
 from app.services.generators.cad_export_metadata import (
     cad_snapshot_time,
     serialize_cad_document,
@@ -3614,8 +3612,7 @@ class DXFGenerator(BaseGenerator):
             bundle[acceptance_path] = acceptance_bytes
             verdict_data = build_cross_artifact_verdict(manifest, bundle)
             bundle["proofs/cross_artifact_verdict.json"] = json.dumps(verdict_data, indent=2).encode("utf-8")
-            manifest["archive_integrity"] = build_archive_inventory(bundle)
-            bundle["manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
+            finalize_cad_inventory(bundle, manifest)
             # Re-open ZIP, re-write everything plus the verdict
             final_buf = io.BytesIO()
             with zipfile.ZipFile(
@@ -3624,9 +3621,7 @@ class DXFGenerator(BaseGenerator):
                 for name, data in bundle.items():
                     write_archive_member(zf_out, name, data)
 
-            from app.services.generators.native_cad import add_native_drawings
-
-            content = add_native_drawings(final_buf.getvalue())
+            content = final_buf.getvalue()
 
             source_status_raw = (
                 getattr(input_data.dxf_composition, "source_status", None)
