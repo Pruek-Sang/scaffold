@@ -14,6 +14,7 @@ import {
   metricCylinder,
   applyView,
   buildModel,
+  clickedHit,
   disposeModel,
   resolvePickedElement,
 } from "./model";
@@ -440,6 +441,45 @@ describe("3D coordination", () => {
     expect(describePart(s, resolvePickedElement({ object: part }))).toBe(
       "ทับหลัง L1 · D101 · ดูใน A-24",
     );
+    disposeModel(root);
+  });
+  it("picks the lintel, not the wall that shares its faces", () => {
+    const s = sample();
+    const wall = metricBox([2, 2, 1.5], [0.1, 3, 3]).toNonIndexed();
+    s.surfaces = { wall_ext: Array.from(wall.getAttribute("position").array) };
+    s.layers.xy = [];
+    s.layers.xyz = [];
+    s.lintels = [
+      {
+        id: "lintel:d",
+        kind: "lintel",
+        floor_id: "f",
+        start_m: [2, 1],
+        end_m: [2, 2.5],
+        length_m: 1.5,
+        width_m: 0.1,
+        height_m: 0.2,
+        z_bottom_m: 2,
+      },
+    ];
+    const root = buildModel(s);
+    root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    for (let i = 0; i < 40; i++) {
+      const from = root.localToWorld(
+        new THREE.Vector3(
+          7 + (i % 5) * 0.73,
+          -1 + i * 0.17,
+          3 + (i % 7) * 0.61,
+        ),
+      );
+      const to = root.localToWorld(
+        new THREE.Vector3(2.05, 1.1 + (i % 9) * 0.15, 2.03 + (i % 4) * 0.04),
+      );
+      ray.set(from, to.sub(from).normalize());
+      const hit = clickedHit(ray.intersectObjects(root.children, false));
+      expect(resolvePickedElement(hit!)?.id).toBe("lintel:d");
+    }
     disposeModel(root);
   });
   it("rejects overlapping, unordered and anonymous face ranges", () => {
