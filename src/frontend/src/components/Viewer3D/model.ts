@@ -91,6 +91,25 @@ const mep = new Set([
   "conduits",
   "cooling",
 ]);
+/**
+ * The hit a click means. Pipes, ducts and site work win over the surface in
+ * front of them. Lintels, sill beams and posts share their faces with the wall
+ * around them, so one click lands on both at one distance.
+ */
+export function clickedHit<
+  T extends { distance: number; object: THREE.Object3D },
+>(hits: T[]): T | undefined {
+  const layer = (hit: T) => hit.object.userData.layer as string;
+  return (
+    hits.find((h) =>
+      ["site", "conduits", "cooling", "sanitary"].includes(layer(h)),
+    ) ??
+    hits.find(
+      (h) => inWall.has(layer(h)) && h.distance - hits[0]!.distance < 0.001,
+    ) ??
+    hits[0]
+  );
+}
 // Illustrative finishes only. Derive them from metre coordinates on existing
 // faces so toggling a finish cannot move an opening or change picking or BOQ.
 function displayFinish(

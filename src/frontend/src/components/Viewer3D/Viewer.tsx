@@ -16,6 +16,7 @@ import { Download, RotateCcw, X } from "lucide-react";
 import {
   applyView,
   buildModel,
+  clickedHit,
   disposeModel,
   exportModel,
   resolvePickedElement,
@@ -255,14 +256,7 @@ function Orbit({
             .length > 0,
       );
       ev.stopPropagation();
-      const hit =
-        hits.find(
-          (h) =>
-            h.object.userData.layer === "site" ||
-            h.object.userData.layer === "conduits" ||
-            h.object.userData.layer === "cooling" ||
-            h.object.userData.layer === "sanitary",
-        ) ?? hits[0];
+      const hit = clickedHit(hits);
       pick(hit ? resolvePickedElement(hit) : null);
     },
     [pick],
