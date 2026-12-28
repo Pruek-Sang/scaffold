@@ -19,6 +19,7 @@ import json
 import os
 import re
 import secrets
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
@@ -63,6 +64,8 @@ EXPECTED_CODES: tuple[str, ...] = (
     "X2",
     "X3",
 )
+
+RECORD_ONLY_CODES = {"FLR-PLAN-DXF"}
 
 PDF_CODES = {
     "A-00",
@@ -595,6 +598,79 @@ def _jwt_subject(token: str) -> str:
     return str(json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))["sub"])
 
 
+@dataclass
+class IssuedDocuments:
+    by_code: dict[str, dict[str, Any]]
+    a2_gaps: list[str]
+    failures: list[str]
+    seen_at: float | None = None
+
+
+def issue_documents(
+    client: HttpClient,
+    endpoint: str,
+    current_token: Callable[[], str],
+    probe: Callable[[str, str, str | None], tuple[int, bytes]],
+    observe_until: float,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], None] = time.sleep,
+) -> IssuedDocuments:
+    """Issue one batch for this Run and return only that batch's files."""
+    issued = IssuedDocuments({}, [], [])
+
+    # Only the single endpoint reports source gaps. Issue A2 first so the batch holds the latest files.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        token = current_token()
+        single = pool.submit(client.request, "POST", f"{endpoint}/A2", token=token, timeout=180)
+        while True:
+            probes = [pool.submit(probe, "list_exports", endpoint, token), pool.submit(probe, "health", "/health", None)]
+            for running in probes:
+                running.result()
+            if single.done():
+                break
+            pause(0.25)
+    status, body, _ = single.result()
+    if status != 200:
+        issued.failures.append(f"A2: HTTP {status}")
+    else:
+        issued.a2_gaps = json.loads(body)["metadata"]["gaps"]
+
+    status, body, _ = client.request("POST", endpoint, token=current_token(), timeout=180)
+    if status != 202:
+        issued.failures.append(f"batch: HTTP {status}")
+        return issued
+    batch_id = json.loads(body)["batch_id"]
+    state: dict[str, Any] = {"status": "processing", "failed_codes": []}
+    while state["status"] == "processing" and clock() < observe_until:
+        pause(1)
+        probe("health", "/health", None)
+        status, body = probe("batch_status", f"{endpoint}/batches/{batch_id}", current_token())
+        if status == 200:
+            state = json.loads(body)
+
+    # CAD export stays callable but is outside automated acceptance.
+    failed = [code for code in state["failed_codes"] if code not in RECORD_ONLY_CODES]
+    only_record_only_failed = state["status"] == "failed" and state["failed_codes"] and not failed
+    if state["status"] != "completed" and not only_record_only_failed:
+        issued.failures.append(f"batch {state['status']}, failed={failed}")
+
+    status, body = probe("list_exports", f"{endpoint}?batch_id={batch_id}", current_token())
+    if status != 200:
+        issued.failures.append(f"list: HTTP {status}")
+        return issued
+    issued.seen_at = clock()
+    for item in json.loads(body):
+        code = item["document_code"]
+        if code in RECORD_ONLY_CODES:
+            continue
+        if item.get("batch_id") != batch_id or not item.get("id") or code in issued.by_code:
+            issued.failures.append(f"{code}: invalid identity")
+            continue
+        issued.by_code[code] = item
+    return issued
+
+
 def run_scenario(
     client: HttpClient,
     scenario_name: str,
@@ -733,21 +809,13 @@ def run_scenario(
         report["design_run_id"] = run_id
         record("execute_design_run", run_obj.get("status") == "completed", time.monotonic() - t0, f"run_id={run_id}")
 
-        # Generate only reviewed codes through the existing public endpoint.
-        # A-00 must index the completed documents from this same, fresh Run.
+        # One batch reads the frozen Run once. A request per document would reload it each time.
         t0 = time.monotonic()
         endpoint = f"/api/v1/design-runs/{run_id}/exports"
-        requested: dict[str, str] = {}
-        failures: list[str] = []
-        a2_gaps: list[str] = []
-        report["requested_exports"] = requested
         deadline = time.monotonic() + 360
         # Keep receipts for a late batch. Publishing after the deadline is still RED.
         observation_deadline = deadline + 120
-        inventory_seen_at: float | None = None
-        exports_by_code: dict[str, dict[str, Any]] = {}
-        exact_inventory = False
-        samples: dict[str, list[float]] = {"health": [], "list_exports": []}
+        samples: dict[str, list[float]] = {"health": [], "list_exports": [], "batch_status": []}
         probe_errors: list[str] = []
 
         probe_timeout_s = 15 if use_seed_account else 5
@@ -767,41 +835,12 @@ def run_scenario(
                 probe_errors.append(f"{name}: HTTP {status}")
             return status, data
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            for code in sorted(EXPECTED_CODES, key=lambda key: key == "A-00"):
-                if time.monotonic() >= observation_deadline:
-                    break
-                token = current_token()
-                future = pool.submit(client.request, "POST", f"{endpoint}/{code}", token=token, timeout=180)
-                while True:
-                    listing = pool.submit(timed_probe, "list_exports", endpoint, token)
-                    health = pool.submit(timed_probe, "health", "/health", None)
-                    listing.result()
-                    health.result()
-                    if future.done():
-                        break
-                    time.sleep(0.25)
-                rc_gen, body_gen, _ = future.result()
-                if rc_gen != 200:
-                    failures.append(f"{code}: HTTP {rc_gen}")
-                    continue
-                item = json.loads(body_gen)
-                if item.get("document_code") != code or not item.get("id"):
-                    failures.append(f"{code}: invalid identity")
-                    continue
-                requested[code] = item["id"]
-                if code == "A2":
-                    a2_gaps = item["metadata"]["gaps"]
-            status, body = timed_probe("list_exports", endpoint, current_token())
-            if status == 200:
-                items = json.loads(body)
-                exports_by_code = {item["document_code"]: item for item in items}
-                exact_inventory = (
-                    not failures and len(items) == len(EXPECTED_CODES)
-                    and set(requested) == set(EXPECTED_CODES)
-                    and {code: item["id"] for code, item in exports_by_code.items()} == requested
-                )
-                inventory_seen_at = time.monotonic()
+        issued = issue_documents(client, endpoint, current_token, timed_probe, observation_deadline)
+        exports_by_code, a2_gaps, failures = issued.by_code, issued.a2_gaps, issued.failures
+        requested = {code: item["id"] for code, item in exports_by_code.items()}
+        report["requested_exports"] = requested
+        exact_inventory = not failures and set(requested) == set(EXPECTED_CODES)
+        inventory_seen_at = issued.seen_at
         record("issued_document_ids", exact_inventory, time.monotonic() - t0,
                f"{len(requested)}/{len(EXPECTED_CODES)} issued, failures={failures}")
         report["responsiveness"] = {
@@ -1147,7 +1186,7 @@ def smoke_catalog() -> None:
     if not callable(app) or len(expected) != len(EXPECTED_CODES):
         raise AssertionError("Invalid ASGI app or duplicate audit codes")
     for label, codes in (("API", advertised), ("generators", list(DOCUMENT_GENERATORS))):
-        codes = [code for code in codes if code != "FLR-PLAN-DXF"]
+        codes = [code for code in codes if code not in RECORD_ONLY_CODES]
         if len(codes) != len(expected) or set(codes) != expected:
             raise AssertionError(
                 f"{label}: {len(codes)} entries, expected {len(expected)}, "
