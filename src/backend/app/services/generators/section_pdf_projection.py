@@ -8,6 +8,7 @@ from functools import partial
 from typing import Any
 
 from app.services.generators.base import DXFCompositionInput, GeneratorInput
+from app.services.generators.document_labels import short_ids
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     PLAN_DRAWING_SCALES,
@@ -550,7 +551,7 @@ def draw_canonical_section_pdf(
         canvas.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
         label_col_w = 34.0 * mm
         tb_rows = [
-            ("โครงการ / PROJECT", source.project_name or source.project_code or "SCAFFOLD"),
+            ("โครงการ / PROJECT", short_ids(source.project_name or source.project_code or "SCAFFOLD")),
             ("แบบแสดง / DRAWING", f"A6 · {title_clean}"),
             ("แผ่นที่ / SHEET", f"{index} OF {len(views)}"),
             ("มาตราส่วน / SCALE", f"SCALE 1:{scale} / SPEC V{source.spec_version}"),

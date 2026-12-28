@@ -8,6 +8,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.generators.document_labels import short_ids
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -607,7 +608,7 @@ class SectionGenerator(BaseGenerator):
 
         fields = [
             ("BUILDING SECTIONS", _font(bold=True), 10),
-            (input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT", _font(), 8),
+            (short_ids(input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT"), _font(), 8),
             (floor_name, _font(), 7),
             (f"SHEET A-01 ({sheet_index}/{sheet_count})", _font(), 7),
             (f"SCALE 1:{DEFAULT_DRAWING_SCALE}", _font(), 7),

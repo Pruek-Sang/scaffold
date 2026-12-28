@@ -37,6 +37,7 @@ from reportlab.platypus import (
 
 from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, sum_thb
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
+from app.services.generators.document_labels import price_edition, project_label, short_ids
 from app.services.generators.drawing_conventions import extract_orientation
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -474,7 +475,7 @@ class OwnerSummaryGenerator(BaseGenerator):
                 note = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ "
                         f"· ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด")
             story.append(Paragraph(
-                f"รุ่น {review['edition'][:16].upper()} · {note} "
+                f"รุ่น {review['edition'][:8].upper()} · {note} "
                 "ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
                 styles["muted"],
             ))
@@ -724,6 +725,10 @@ class OwnerSummaryGenerator(BaseGenerator):
             styles["small"],
         ))
 
+        if review:
+            doc.keywords = [review["edition"]]
+            if public := review.get("public_comparison"):
+                doc.keywords.append(public["version"])
         doc.build(story, onFirstPage=decorator, onLaterPages=decorator)
         buf.seek(0)
         content = finalize_archival_pdf(buf.getvalue())
@@ -766,7 +771,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         story.append(CondPageBreak(140 * mm))
         story.append(Paragraph("ราคาเทียบหน่วยงานรัฐ • ปีงบ 2570 และโครงการปี 2569", styles["section_label"]))
         story.append(Paragraph(
-            f"เทียบได้อย่างน้อยบางส่วน {len(picks)}/{len(review['pending'])} รายการ · {origin} · {public['version']}"
+            f"เทียบได้อย่างน้อยบางส่วน {len(picks)}/{len(review['pending'])} รายการ · {origin} · {price_edition(public['version'])}"
             " · ห้ามรวมกับตารางหกภาคหรือยอดที่มีราคาแล้ว", styles["body"],
         ))
         if public["rebar"]:
@@ -857,7 +862,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             story.append(Paragraph("งานที่ยังถอดปริมาณไม่ได้", styles["section_label"]))
             story.append(Paragraph(escape(" · ".join(unmeasured)), styles["body"]))
         story.append(Paragraph(
-            f"ดูรายการแยกใน BOQ สถาปัตยกรรม แผ่นราคากลาง 6 ภาค และขอบเขตงาน รุ่น {review['edition'][:16].upper()}",
+            f"ดูรายการแยกใน BOQ สถาปัตยกรรม แผ่นราคากลาง 6 ภาค และขอบเขตงาน รุ่น {review['edition'][:8].upper()}",
             styles["muted"],
         ))
 
@@ -900,7 +905,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         story.append(Paragraph("EXECUTIVE SUMMARY · บทสรุปสำหรับเจ้าของบ้าน", styles["title"]))
         story.append(
             Paragraph(
-                f"โครงการ: {input_data.project_name or '-'} ({input_data.project_code or '-'}) · "
+                f"โครงการ: {project_label(input_data.project_name or '-', input_data.project_code or '-')} · "
                 f"วันที่จัดทำ: {generated_date} · แบบฉบับที่ v{input_data.spec_version}",
                 styles["subtitle"],
             )
@@ -922,7 +927,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             build_fullwidth_table(
                 ["ข้อมูลโครงการ (Project Info)", "รายละเอียด (Details)", "หัวข้ออ้างอิง (Reference)", "สถานะ (Status)"],
                 [
-                    [Paragraph("ชื่อโครงการ<br/>(Project Name)", styles["td"]), input_data.project_name or "-", "วันที่จัดทำ (Date)", generated_date],
+                    [Paragraph("ชื่อโครงการ<br/>(Project Name)", styles["td"]), short_ids(input_data.project_name or "-"), "วันที่จัดทำ (Date)", generated_date],
                     [Paragraph("จัดทำโดย<br/>(Prepared By)", styles["td"]), "SCAFFOLD Design Engine", Paragraph("ผู้รับรองแบบ<br/>(Project Lead)", styles["td"]), "รอวิศวกรตรวจสอบ (Review)"],
                 ],
                 col_ratios=[0.24, 0.28, 0.20, 0.28],

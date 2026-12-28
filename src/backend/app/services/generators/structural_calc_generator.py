@@ -39,6 +39,7 @@ from app.services.calculators.structural_document import (
     verify_structural_evidence_manifest,
 )
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.document_labels import short_ids
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     BORDER_LIGHT,
@@ -247,6 +248,16 @@ class StructuralCalcGenerator(BaseGenerator):
         if roof_register is not None:
             self._append_roof_parameters(story, styles, roof_register)
 
+        purlins = (resolved.get("civil_v2") or {}).get("roof_purlin_check") or {}
+        digests = {str(row["source"]["design_checksum"]) for row in purlins.get("checks", ())
+                   if (row.get("source") or {}).get("design_checksum")}
+        if roof_register:
+            for section in [roof_register.get("policy"), *roof_register["roofs"].values()]:
+                if section and section.get("frame_source_sha256"):
+                    digests.add(section["frame_source_sha256"])
+                if section and section.get("wind_pressures"):
+                    digests.add(section["wind_pressures"]["source_sha256"])
+        doc.keywords = sorted(digests)
         doc.build(story, onFirstPage=decorator, onLaterPages=decorator)
         content = finalize_archival_pdf(buf.getvalue())
         materials = resolved["materials"]
@@ -320,8 +331,8 @@ class StructuralCalcGenerator(BaseGenerator):
             [
                 Paragraph("รายการคำนวณโครงสร้างเบื้องต้น · STRUCTURAL CALCULATION REPORT", styles["title"]),
                 Paragraph(
-                    f"โครงการ (Project): {escape(str(input_data.project_name))} | "
-                    f"รหัส (Code): {escape(str(input_data.project_code))} | "
+                    f"โครงการ (Project): {escape(short_ids(str(input_data.project_name)))} | "
+                    f"รหัส (Code): {escape(short_ids(str(input_data.project_code)))} | "
                     f"Spec v{input_data.spec_version}",
                     styles["subtitle"],
                 ),
@@ -707,7 +718,7 @@ class StructuralCalcGenerator(BaseGenerator):
             [row["column_label"], row["grid_ref"],
              *(f"{row['components'][key]:.3f}" for key in (
                  "dead_roof_equip_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn")),
-             ", ".join(sorted(carriers[row["stack_id"]]))]
+             ", ".join(item.replace("_", " ") for item in sorted(carriers[row["stack_id"]]))]
             for row in framing["column_reactions"] if row["stack_id"] in carriers
         ]
         self._append_table(story, rows, [18, 12, 18, 20, 20, 18, 56])
@@ -806,7 +817,7 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph(escape(title), styles["h1"]))
             status = section.get("load_basis_status")
             if status is not None:
-                text = f"Load basis {status} | Frame {section['frame_source_sha256'][:16]}"
+                text = f"Load basis {status} | Frame {section['frame_source_sha256'][:8]}"
                 story.append(Paragraph(escape(text), styles["ref"]))
             if (transfer := section.get("surface_load_transfer")) is not None:
                 text = (f"Numerical load transfer {transfer['status']} | "
@@ -850,7 +861,7 @@ class StructuralCalcGenerator(BaseGenerator):
             "− q(external) × C(external), positive outward. "
         )
         for line in (
-            f"Source {wind['basis_kind']} | Pressure input {wind['source_sha256'][:16]}",
+            f"Source {wind['basis_kind']} | Pressure input {wind['source_sha256'][:8]}",
             f"Site basis {wind['site_ref']}",
             f"{domain} {wind['coefficient_domain_ref']}",
             method + "Printed values may be rounded. The Run register stores full precision.",
@@ -1157,7 +1168,7 @@ class StructuralCalcGenerator(BaseGenerator):
                         ])
                     plane_notes.extend([
                         f"Roof {label} ({row['roof_family']}, slope {row['slope_deg']:g} deg) | "
-                        f"Source {str(src['design_checksum'])[:16]}",
+                        f"Source {str(src['design_checksum'])[:8]}",
                         f"Axes ({len(row['member_ids'])}, counted once across load checks): {axes_str}",
                         f"Axis L: {axis_min:.3f}..{axis_max:.3f} mm | "
                         f"Steel: purlins {takeoff_info['purlin_group_steel_kg']:.3f} kg / "
@@ -1225,7 +1236,9 @@ class StructuralCalcGenerator(BaseGenerator):
                     f"{d['shear_kn']:.2f} / {d['shear_capacity_kn']:.2f}", f"{d['deflection_mm']:.1f} / {d['deflection_limit_mm']:.1f}",
                     f"{d['ratio']:.2f}", "OK" if d["passed"] else "REVIEW"])
             story.append(Paragraph("Ring beams under the roof", styles["h2"]))
-            story.append(Paragraph(escape(". ".join(str(v) for v in structure["basis"].values()) + "."), styles["small"]))
+            basis = ". ".join(str(v) for v in structure["basis"].values())
+            basis = basis.replace("PRELIMINARY_ENGINEER_VERIFY", "Preliminary, engineer verification required")
+            story.append(Paragraph(escape(basis + "."), styles["small"]))
             self._append_table(story, rows, [width * mm for width in (17, 20, 17, 17, 21, 24, 24, 19, 14, 17)])
             rows = [["Code", "Section", "Length (m)", "Demand / capacity", "Use", "Result"]]
             for tie in structure["tie_beams"]:

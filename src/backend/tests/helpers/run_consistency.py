@@ -12,9 +12,19 @@ from uuid import UUID
 import pytest
 from shapely.geometry import Point, Polygon, box
 
+from app.services.generators.document_labels import material_label
+
 # Owner policy keeps CAD export callable but outside automated acceptance.
 RECORD_ONLY = {"FLR-PLAN-DXF"}
 BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
+
+
+def _check_run_label(book, sheet, address, run_id):
+    assert book["metadata"].sheet_state == "hidden"
+    saved = {r[0]: r[1] for r in book["metadata"].values if r[0]}
+    original = saved[f"source:{sheet.title}!{address}"]
+    assert run_id in original and run_id not in sheet[address].value
+    assert sheet[address].value == original.replace(run_id, run_id[:8].upper())
 
 
 def check_bearing_from_reactions(v2, pad):
@@ -329,7 +339,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with pytest.raises(ValueError):
                 hip_roof_frame.read(stale)
             with _pdf(files["A7"]) as sheet:
-                assert frame["sha256"][:16] in " ".join(p.get_text() for p in sheet)
+                assert frame["sha256"] in sheet.metadata["keywords"].split()
+                assert frame["sha256"][:8] in " ".join(p.get_text() for p in sheet)
             profiles = {i: op["properties"]["section_assembly_profile"] for i, op in openings.items()
                         if op["opening_type"] in ("door", "window")}
             # Two of them are the split window of the living room.
@@ -670,7 +681,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), read_only=True, data_only=True)
         try:
             sheet = book["ศึกษาน้ำร้อน"]
-            assert run_id in sheet["A2"].value and "NOT FOR CONSTRUCTION" in sheet["A1"].value
+            _check_run_label(book, sheet, "A2", run_id)
+            assert "NOT FOR CONSTRUCTION" in sheet["A1"].value
         finally:
             book.close()
         assert b"HOT-" not in files["BIM-MODEL"]
@@ -800,6 +812,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         sanitary_book = load_workbook(io.BytesIO(files["BOQ-SAN"]))
         sheet = sanitary_book["แนวท่อรอตรวจ"]
         crossing_sheet = sanitary_book["ตรวจแนวผนัง"]
+        assert crossing_sheet.column_dimensions["H"].hidden
         assert crossing_sheet["B2"].value == len(rows)
         crossing_rows = [line for line in crossing_sheet.values if type(line[0]) is int]
         assert len(crossing_rows) == crossing_sheet["D2"].value
@@ -1350,7 +1363,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     if provisional:
                         assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
                         item = provisional[row[12]]
-                        assert item["code"] in row[9] and "PROVISIONAL" in row[9] and item["vat_basis"] in row[9]
+                        assert book[PR4].column_dimensions["N"].hidden
+                        assert row[13] == (f"PROVISIONAL · {item['code']} · {item['source']} · "
+                                           f"{item['version']} · {item['vat_basis']}")
+                        tax = {"VAT_INCLUDED": "รวม VAT แล้ว", "VAT_EXCLUDED": "ยังไม่รวม VAT",
+                               "ASSUMED_EXCLUDED": "สมมติว่ายังไม่รวม VAT"}.get(item["vat_basis"], item["vat_basis"])
+                        assert row[9].startswith(
+                            f"ราคาตั้งงบเบื้องต้น · {material_label(item['code'])} · {item['source']} · {tax}")
+                        assert item["version"] not in row[9]
                         assert row[2] == pytest.approx(item["quantity"])
                         assert Decimal(str(row[10])) == Decimal(str(item["unit_price_thb"]))
                         assert Decimal(str(row[11])) == Decimal(str(item["total_price_thb"]))
@@ -1415,22 +1435,42 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 [row[9] for row in workbook["งบประมาณทั้งหลัง"].values if row[1] == "HEATER-INSTALL"]]
             assert [len(texts) for texts in printed] == [len(machines), len(machines), len(installs)], printed
             assert all("TURBORA P3500" in text and SHOWER_REFERENCE in text for texts in printed for text in texts)
-            scope_rows = list(workbook["ขอบเขตงาน"].iter_rows(min_row=5, values_only=True))
-            for raw, cells in zip([*review["pending"], *review["scope"]], scope_rows, strict=True):
+            assert workbook["metadata"].sheet_state == "hidden"
+            saved = {r[0]: r[1] for r in workbook["metadata"].values if r[0]}
+            scope = workbook["ขอบเขตงาน"]
+            scope_rows = scope.iter_rows(min_row=5, values_only=True)
+            pairs = zip([*review["pending"], *review["scope"]], scope_rows, strict=True)
+            for number, (raw, cells) in enumerate(pairs, 5):
+                note = saved.get(f"source:{scope.title}!F{number}", cells[5])
+                if note is not None:
+                    short = re.sub(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+                                   lambda m: m[0][:8].upper(), note, flags=re.I)
+                    assert cells[5] == material_label(short)
                 if raw["ref"] in additions:
                     actual = additions[raw["ref"]]
                     assert cells[1] == "งบเบื้องต้น" and cells[3] == pytest.approx(actual["quantity"])
-                    assert actual["code"] in cells[5] and f"{actual['total_price_thb']:,.2f}" in cells[5]
+                    assert actual["code"] in note and material_label(actual["code"]) in cells[5]
+                    assert all(f"{actual['total_price_thb']:,.2f}" in text for text in (note, cells[5]))
                 elif raw["ref"] in covered:
-                    assert cells[1] == "ไม่นับซ้ำ" and cells[5] == covered[raw["ref"]]["basis"]
+                    assert cells[1] == "ไม่นับซ้ำ" and note == covered[raw["ref"]]["basis"]
                 else:
                     assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
             decisions = {r["ref"]: r for r in budget["scope_resolution"]}
             assert len(decisions) == len(budget["scope_resolution"]) == len(review["scope"]) + len(review["pending"])
             trace = workbook["ตรวจขอบเขตงบ"]
-            assert run_id in trace["A2"].value and trace.max_row == len(decisions) + 3
-            for key, name, quantity, unit, state, decision, basis in trace.iter_rows(min_row=4, values_only=True):
+            _check_run_label(workbook, trace, "A2", run_id)
+            assert trace.max_row == len(decisions) + 3
+            for number, values in enumerate(trace.iter_rows(min_row=4, values_only=True), 4):
+                label, name, quantity, unit, state, decision, basis = values
+                assert label == f"QTY-{number - 3:03d}"
+                key = saved[f"source:{trace.title}!A{number}"]
                 line = decisions.pop(key)
+                original = saved.get(f"source:{trace.title}!G{number}")
+                if original is not None:
+                    short = re.sub(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+                                   lambda m: m[0][:8].upper(), original, flags=re.I)
+                    assert basis == material_label(short)
+                    basis = original
                 assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
                     "name", "unit", "project_state", "budget_state", "basis"))
                 assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
@@ -1475,7 +1515,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {f["kind"] for f in fixtures} >= reservations.keys()
             fixture_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
             connection_sheet = fixture_book["ระยะต่อสุขภัณฑ์"]
-            assert run_id in connection_sheet["A2"].value
+            _check_run_label(fixture_book, connection_sheet, "A2", run_id)
             source_ids = json.loads(dict(fixture_book["metadata"].values)["fixture_ids_by_tag"])
             tags = []
             for line in connection_sheet.iter_rows(min_row=5):
@@ -1506,8 +1546,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             listed = list(workbook["จุดติดตั้งอุปกรณ์ท่อ"].values)[1:]
             assert len(listed) == len(parts) == len({r["id"] for r in parts})
             by_part = {r["id"]: r for r in parts}
-            for part_id, ref, kind, pipe_ids, x, y, z, rate, series, spacing in listed:
+            from app.services.generators.pipe_line_sheet import KINDS
+
+            labels = {key: f"P-{i:03d}" for i, key in enumerate(sorted(by_part), 1)}
+            for mark, ref, name, pipe_ids, x, y, z, rate, series, spacing, part_id, kind in listed:
                 part = by_part[part_id]
+                assert mark == labels[part_id] and name == KINDS[kind]
                 assert kind == part["kind"] and pipe_ids == ", ".join(part["pipe_ids"])
                 assert (x, y, z) == pytest.approx(part["xyz_m"])
                 assert ref == part["ref"] and rate == part["material_thb"] > 0
@@ -1521,7 +1565,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert sheet["D1"].value == budget["budget_total_thb"]
             civil_book = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
             civil_sheet = civil_book["งบเพิ่มงานโครงสร้าง"]
-            assert civil_sheet["D4"].value == sheet["D1"].value and run_id in civil_sheet["A5"].value
+            assert civil_sheet["D4"].value == sheet["D1"].value
+            _check_run_label(workbook, sheet, "A5", run_id)
+            _check_run_label(civil_book, civil_sheet, "A5", run_id)
+            for tab in (sheet, civil_sheet):
+                assert all(tab.column_dimensions[col].hidden for col in ("L", "M"))
             civil_ids = {r["ref"] for r in review["pending"] if r["discipline"] in {"civil", "structural"}}
             extra_ids = {r["ref"] for r in budget["items"] if r["group"] == "formwork"}
             assert civil_ids and extra_ids and civil_ids.isdisjoint(extra_ids)
@@ -1722,7 +1770,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not set(matches) - {row["ref"] for row in review["pending"]}
         with _pdf(files["OWNER-SUMMARY"]) as pdf:
             text = " ".join(" ".join(page.get_text().split()) for page in pdf)
-        assert public["version"] in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
+            assert public["version"] in pdf.metadata["keywords"] and review["edition"] in pdf.metadata["keywords"]
+        assert public["version"] not in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
         assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
         assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
         sanitary = calculations["sanitary"]
@@ -2104,10 +2153,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert sum(row[12] for row in listed) == sum(part["ref"] == "pipe_support" for part in parts)
         assert sum(row[13] for row in listed) == sum(part["ref"] == "pipe_fitting" for part in parts)
         detail = list(book["จุดอุปกรณ์ท่อ"].iter_rows(min_row=4, values_only=True))
-        assert {row[8]: row[7] for row in detail} == {
+        assert book["จุดอุปกรณ์ท่อ"].column_dimensions["J"].hidden
+        assert len(detail) == len(parts) == len({row[8] for row in detail})
+        assert {row[9]: row[7] for row in detail} == {
             part["id"]: " · ".join(marks[key] for key in part["pipe_ids"]) for part in parts}
         priced = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)["จุดติดตั้งอุปกรณ์ท่อ"]
-        assert sorted(row[0] for row in priced.iter_rows(min_row=2, values_only=True)) == sorted(row[8] for row in detail)
+        assert priced.column_dimensions["K"].hidden
+        assert sorted((row[0], row[10]) for row in priced.iter_rows(min_row=2, values_only=True)) == sorted(
+            (row[8], row[9]) for row in detail)
         with _pdf(files["PIPE-LAYOUT"]) as plan:
             pages = [page for page in plan if "PIPE LINE LIST" in page.get_text()]
             assert len(pages) == metadata["PIPE-LAYOUT"]["line_sheet_count"] == 3 * len(geometry["floors"])
@@ -2841,6 +2894,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)
+                checksums = str_doc.metadata["keywords"]
             assert "Preliminary purlin screen (C150x50x20x2.3" not in str_text
             assert f"{expected_grid:.3f} m" in str_text
 
@@ -2884,7 +2938,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert value in a7_pages[sheet["review_page"]] and f"{side} {value} kN" in str_text
                 assert pid not in "".join(str_text.split())
                 assert f"Roof {plane['plane_label']} (" in str_text and purlins[0] in str_text
-                assert row["source"]["design_checksum"][:16] in str_text
+                assert row["source"]["design_checksum"] in checksums
+                assert row["source"]["design_checksum"][:8] in str_text
                 frame_row = scope_by_ref[f"frame.{pid}"]
                 assert frame_row["status"] == "REVIEW" and frame_row["unit"] == "kg" and frame_row["amount"] is None
                 assert frame_row["quantity"] == pytest.approx(row["steel_takeoff"]["plane_total_steel_kg"])

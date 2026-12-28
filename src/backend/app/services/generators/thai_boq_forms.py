@@ -14,6 +14,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from app.services.calculators.equipment_selection import heater_price_note
+from app.services.generators.document_labels import material_label
 from app.services.generators.estimate_scope import PRICE_PENDING_LABEL, additional_vat, included_amount, includes_vat
 from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
 
@@ -309,6 +310,8 @@ def add_thai_boq_forms(
         _text(detail, 7, 12, "งบรายการ (บาท)")
         _text(detail, 7, 13, "quantity_evidence_id")
         detail.column_dimensions["M"].hidden = True
+        _text(detail, 7, 14, "rate_source")
+        detail.column_dimensions["N"].hidden = True
     _header(summary, title, header, 5)
     if missing:
         for sheet in (detail, summary):
@@ -379,8 +382,11 @@ def add_thai_boq_forms(
                         or frozen["quantity"] != quantity or not frozen["source"] or not frozen["unit_price_thb"] > 0
                         or line_total_thb(quantity, frozen["unit_price_thb"]) != frozen["total_price_thb"]):
                     raise ValueError(f"Invalid provisional BOQ match {ref}")
-                remark = (f"PROVISIONAL · {frozen['code']} · {frozen['source']} · "
-                          f"{frozen['version']} · {frozen['vat_basis']}")
+                detail.cell(row, 14, f"PROVISIONAL · {frozen['code']} · {frozen['source']} · "
+                            f"{frozen['version']} · {frozen['vat_basis']}").data_type = "s"
+                tax_note = {"VAT_INCLUDED": "รวม VAT แล้ว", "VAT_EXCLUDED": "ยังไม่รวม VAT",
+                            "ASSUMED_EXCLUDED": "สมมติว่ายังไม่รวม VAT"}.get(frozen["vat_basis"], frozen["vat_basis"])
+                remark = f"ราคาตั้งงบเบื้องต้น · {material_label(frozen['code'])} · {frozen['source']} · {tax_note}"
                 for column, field in ((11, "unit_price_thb"), (12, "total_price_thb")):
                     price_cell = detail.cell(row, column, frozen[field])
                     price_cell.number_format = MONEY
@@ -477,8 +483,13 @@ def add_thai_boq_forms(
         detail.merge_cells(start_row=last, start_column=2, end_row=last, end_column=10)
         _text(detail, last, 2, note)
         detail.row_dimensions[last].height = 32
-    widths = (8, 55, 13, 10, 14, 15, 14, 15, 17, 44)
+    widths = (9, 55, 13, 10, 15, 16, 15, 16, 17, 46)
     _style(detail, (*widths, 17, 18) if show_reference else widths, bars)
+    detail.page_setup.paperSize = detail.PAPERSIZE_A3
+    detail.row_dimensions[7].height = 60
+    for (number,) in detail.iter_rows(min_row=8, max_col=1):
+        if type(number.value) is int:
+            number.number_format = "0"
 
     summary_rows = [
         (label, tuple(f"='{PR4}'!{col}{row}" for col in "FHI"), amounts)

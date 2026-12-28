@@ -12,6 +12,7 @@ from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.equipment_selection import heater_price_note
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.generators.base import GeneratorInput
+from app.services.generators.document_labels import price_edition
 from app.services.generators.estimate_scope import (
     additional_vat, included_amount, owner_pending_finishes, pending_items,
 )
@@ -780,7 +781,7 @@ def _attach_regional_reference(book, review, caches, scope="ทั้งโค�
     cache: dict[str, float | str] = {}
     caches[sheet.title] = cache
     labels = [
-        f"PRELIMINARY   /   ราคากลางอ้างอิง 6 ภาค   •   ฐาน กทม. ไตรมาส 2/2569   •   {review['edition'][:16].upper()}",
+        f"PRELIMINARY   /   ราคากลางอ้างอิง 6 ภาค   •   ฐาน กทม. ไตรมาส 2/2569   •   {review['edition'][:8].upper()}",
         f"{scope} • เทียบได้ {len(rows)} รายการตามปริมาณที่ตรวจได้   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
         "แก้ค่าวัสดุและค่าแรงต่อหน่วยในช่องสีฟ้าเพื่อจำลองงบ   •   เทียบตามพิกัดและประเภทตู้   •   การแก้ไขอยู่ในเล่มนี้เท่านั้น",
     ]
@@ -874,7 +875,7 @@ def _attach_public_rates(book: Any, review: dict[str, Any], whole_house: bool, d
         sheet = book.create_sheet(name)
         end = get_column_letter(len(columns))
         for i, label in enumerate((
-            f"{title} • อัตราเทียบปี 2570 และโครงการรัฐปี 2569 • {origin} • {public['version']}",
+            f"{title} • อัตราเทียบปี 2570 และโครงการรัฐปี 2569 • {origin} • {price_edition(public['version'])}",
             f"เทียบได้อย่างน้อยบางส่วน {hit}/{len(pending)} แถว • ห้ามบวกตัวเลือกซ้ำ • ไม่รวมในยอด ปร.4 และ ปร.5",
             "หน่วยตามเอกสารต้นทาง • ราคาเป็นบาท • ช่องว่างคือไม่มีข้อมูลแยก • ตรวจสเปก พื้นที่และภาษีก่อนใช้",
         ), 1):
@@ -1110,7 +1111,7 @@ def attach_estimate_review(
 
     from app.services.generators.thai_boq_forms import HOUSE, PR5, UNITS, _text
 
-    tag = review["edition"][:16].upper()
+    tag = review["edition"][:8].upper()
     warning = f"รุ่น {tag} · แก้ราคาในเล่มนี้ไม่อัปเดตเล่มอื่น ต้องปรับต้นทางและออกใหม่ทั้งชุด"
     for title in (PR5, HOUSE):
         if title not in book.sheetnames:

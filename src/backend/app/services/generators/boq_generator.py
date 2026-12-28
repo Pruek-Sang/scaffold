@@ -52,7 +52,7 @@ from app.services.generators.sanitary_route_model import build_sanitary_route_mo
 from app.services.generators.floor_finish_codes import floor_code_rows, floor_code_sheet
 from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
-    add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
+    PR4, add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
 )
 from app.services.generators.xlsx_formula_cache import cache_formula_results
 from app.services.generators.workbook_serialization import write_workbook
@@ -1270,7 +1270,8 @@ class BOQGenerator(BaseGenerator):
                         break
                 apply_xlsx_design_system(
                     sheet,
-                    header_row=header_idx,
+                    header_row=7 if sheet.title == PR4 else header_idx,
+                    preserve_widths=sheet.title == PR4,
                     title_rows=(1,),
                     landscape=True,
                 )
