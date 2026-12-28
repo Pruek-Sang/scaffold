@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 import db_transfer
+import document_jobs
 import full_matrix as matrix
 import ticket_gate
 import viewer_inputs
@@ -38,6 +39,28 @@ def test_postgres_transfer_does_not_double_count_parallel_requests():
 ])
 def test_postgres_transfer_splits_project_reads(path, group):
     assert db_transfer.category("GET", "/api/v1" + path) == group
+
+
+def test_documents_have_disjoint_jobs_and_a_single_ledger(tmp_path):
+    cfg = yaml.safe_load((matrix.ROOT / ".github/workflows/scaffold.yml").read_text(encoding="utf8"))
+    job = cfg["jobs"]["backend-lint-and-fast-tests"]
+    groups = job["strategy"]["matrix"]["part"]
+    assert json.dumps(["backend", *document_jobs.PARTS], separators=(",", ":")) in groups
+    assert "document_jobs.py run" in str(job["steps"])
+    assert "document_jobs.py" in str(cfg["jobs"]["master-red-ledger"]["steps"])
+    assert job["strategy"]["fail-fast"] is False
+    modules = {n.split("::")[0] for parts in document_jobs.PARTS.values() for n in parts if n.startswith("tests/")}
+    assert len(modules) == 16
+    assert {"src/backend/" + m for m in modules} <= set(json.loads(matrix.SUITES.read_text())["full"])
+    expected = ["01-backend-fast", *document_jobs.PARTS]
+    for name in expected:
+        (tmp_path / f"{name}.xml").write_text(
+            f'<testsuites><testsuite><testcase classname="docs" name="{name}"/></testsuite></testsuites>'
+        )
+    document_jobs.merge(tmp_path)
+    assert matrix.junit(tmp_path / "01-backend-fast.xml") == [f"docs::{n}" for n in expected]
+    with pytest.raises(ValueError, match="Overlapping"):
+        document_jobs.merge(tmp_path)
 
 
 def test_parallel_contract():

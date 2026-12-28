@@ -5,6 +5,10 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/api/test_brief_configuration.py::test_layout_source_queries_preserve_keys_and_scope",
+        "tests/api/test_brief_configuration.py::test_batch_metadata_rejects_superseded_documents",
+        "tests/unit/test_layout_reviews.py::test_layout_gate_reads_are_scoped_to_one_evaluation",
+        "tests/unit/test_layout_reviews.py::test_failed_scene_read_does_not_hide_a_failed_gate",
         "tests/api/test_brief_configuration.py::test_every_province_reaches_the_spec_with_its_region",
         "tests/api/test_brief_configuration.py::test_region_follows_the_province_until_the_owner_picks_one",
         "tests/api/test_brief_configuration.py::test_open_land_in_the_brief_raises_the_wind_of_the_frame",

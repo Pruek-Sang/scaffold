@@ -241,13 +241,13 @@ jobs:
 
   backend-lint-and-fast-tests:
     needs: verify-source
-    # On the same revision the ZIP tests alone took 8–13 minutes. Run the
-    # document contracts in parallel on their own PostgreSQL service on Fast.
+    # Independent databases let the Owner and Engineer exports overlap with
+    # each other, workbook and PDF checks, and the core contracts.
     # Full already runs these exact modules in its regression matrix.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.verify-source.outputs.full == 'true' && '["backend"]' || '["backend","backend-documents"]') }}
+        part: ${{ fromJSON(needs.verify-source.outputs.full == 'true' && '["backend"]' || '["backend","backend-documents","backend-pdf","backend-owner","backend-roles"]') }}
     name: ${{ matrix.part == 'backend' && 'backend-lint-and-fast-tests' || matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -277,7 +277,9 @@ jobs:
       - if: matrix.part == 'backend'
         run: bash scratch/ci/github/backend.sh
       - name: Read back issued documents, workbooks and ZIP packages
-        if: matrix.part == 'backend-documents'
+        if: matrix.part != 'backend'
+        env:
+          DOCUMENT_PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
           test "$FULL" = false
@@ -285,26 +287,7 @@ jobs:
           python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
           export SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
           python -u scratch/ci/regression.py backend-db
-          cd src/backend
-          PYTHONPATH="$GITHUB_WORKSPACE" pytest -c pytest.ini -o addopts= \
-            tests/semantic/test_xlsx_content.py \
-            tests/semantic/test_zip_manifest.py \
-            tests/semantic/test_geometry_document_content.py \
-            tests/semantic/test_pdf_architecture.py \
-            tests/semantic/test_pdf_civil.py \
-            tests/semantic/test_pdf_cross.py \
-            tests/semantic/test_pdf_electrical.py \
-            tests/semantic/test_pdf_sanitary.py \
-            tests/semantic/test_phase28_electrical_placements.py \
-            tests/semantic/test_xlsx_load_schedule.py \
-            tests/semantic/test_xlsx_schedules.py \
-            tests/semantic/test_document_controls.py \
-            tests/semantic/test_document_text.py \
-            tests/semantic/test_document_generators.py \
-            tests/semantic/test_document_pdfs.py \
-            tests/semantic/test_document_quality.py \
-            --junitxml="$GITHUB_WORKSPACE/_cb_live_report/backend-documents.xml" \
-            -v --tb=short
+          python -B scratch/ci/document_jobs.py run "$DOCUMENT_PART"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -396,8 +379,9 @@ jobs:
         run: echo 'RF05_VIEWER_EVIDENCE=1' >> "$GITHUB_ENV"
       - name: Run Fast
         env:
-          # Push tests single-document issuance. PR and Full also exercise the parity batch path.
-          SCAFFOLD_TEST_BATCH: ${{ github.event_name != 'push' && '1' || '0' }}
+          # Keep the individual issuance regression on manual Full. Fast uses
+          # the parity batch path and still downloads every document.
+          SCAFFOLD_TEST_BATCH: ${{ inputs.mode == 'full' && '0' || '1' }}
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           # Only read interface counters on the disposable runner. No packet capture.
@@ -617,23 +601,7 @@ jobs:
         if: env.FULL == 'false'
         working-directory: _cb_live_report
         run: |
-          PYTHONPATH="$GITHUB_WORKSPACE/scratch/ci" python - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          from full_matrix import junit
-
-          target = Path("01-backend-fast.xml")
-          documents = Path("backend-documents.xml")
-          core, docs = junit(target), junit(documents)
-          if set(core).intersection(docs):
-              raise RuntimeError("Overlapping Fast backend jobs")
-          regular = ET.parse(target)
-          regular.getroot().extend(ET.parse(documents).findall("testsuite"))
-          regular.write(target, encoding="utf-8", xml_declaration=True)
-          if junit(target) != core + docs:
-              raise RuntimeError("Merged Fast backend case inventory differs")
-          print(f"Fast backend: {len(core)} core + {len(docs)} document cases")
-          PY
+          python -B "$GITHUB_WORKSPACE/scratch/ci/document_jobs.py" merge
       - run: bash scratch/ci/github/ledger.sh
       - id: evidence
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
