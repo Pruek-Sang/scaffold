@@ -397,7 +397,7 @@ def test_agy_requires_deploy_and_rejects_mixed_bindings(monkeypatch):
         r.agy_test()
     monkeypatch.setenv("RELEASE_MODE", "deploy")
     monkeypatch.setenv("DEPLOY_PRODUCTION", "true")
-    target = {"DATABASE_URL": "scaffold-agy-database-url:1", "SECRET_KEY": "scaffold-agy-secret-key:1"}
+    target = {"DATABASE_URL": "scaffold-agy-database-url:2", "SECRET_KEY": "scaffold-agy-secret-key:1"}
     assert r.bindings(r.GATEWAY) == r.bindings(r.RAG) == target
 
     def container(mapping):
@@ -407,7 +407,9 @@ def test_agy_requires_deploy_and_rejects_mixed_bindings(monkeypatch):
         ]}
 
     r.verify_bindings(r.GATEWAY, container(target))
-    for key, bad in (("DATABASE_URL", "scaffold-database-url:1"), ("SECRET_KEY", "scaffold-secret-key:1"),
+    for key, bad in (("DATABASE_URL", "scaffold-agy-database-url:1"),
+                     ("DATABASE_URL", "scaffold-agy-database-url:latest"),
+                     ("DATABASE_URL", "scaffold-database-url:1"), ("SECRET_KEY", "scaffold-secret-key:1"),
                      ("REDIS_URL", "scaffold-redis-url:latest")):
         with pytest.raises(RuntimeError):
             r.verify_bindings(r.GATEWAY, container({**target, key: bad}))
