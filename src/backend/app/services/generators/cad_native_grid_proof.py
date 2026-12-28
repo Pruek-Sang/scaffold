@@ -183,7 +183,7 @@ def build_native_grid_axis_report(document: Any, viewport: Any, sheet: dict[str,
     active = set(sheet.get("active_layers") or ()) - set(viewport.frozen_layers)
     from app.services.generators.cad_truth_gate import _plan_symbol_parts
 
-    grids = []
+    grids: list[Any] = []
     for entity in owned:
         if _value(entity, "source_layer") != "A-GRID" and not str(entity.dxf.layer).startswith("A-GRID"):
             continue
