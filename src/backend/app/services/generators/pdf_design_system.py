@@ -613,7 +613,10 @@ def make_report_page_decorator(
         title = f"{doc_code} · {doc_title_th}"
         project = project_label(project_name, project_code)
         if doc_code == "OWNER-SUMMARY" and doc.page == 1 and project_code:
-            canvas.setKeywords(f"SCAFFOLD {doc_code} {project_code}")
+            existing = getattr(doc, "keywords", None) or ()
+            parts = [existing] if isinstance(existing, str) else [str(item) for item in existing]
+            parts.append(f"SCAFFOLD {doc_code} {project_code}")
+            canvas.setKeywords(" ".join(dict.fromkeys(item.strip() for item in parts if item and item.strip())))
         width = pw - 2 * m
         gap = 4 * mm
         title_w = stringWidth(title, bold, 8.5)

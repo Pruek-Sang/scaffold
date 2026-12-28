@@ -53,12 +53,14 @@ def test_owner_summary_keeps_full_project_in_metadata_and_name_clear_of_title_an
     output = io.BytesIO()
     canvas = Canvas(output, pagesize=A4)
     for page_no in (1, 2):
-        decorate(canvas, SimpleNamespace(pagesize=A4, page=page_no))
+        decorate(canvas, SimpleNamespace(pagesize=A4, page=page_no, keywords=["EDITION-2026", "PUBLIC-2570"]))
         canvas.showPage()
     canvas.save()
     with pymupdf.open(stream=output.getvalue(), filetype="pdf") as document:
         assert len(document) == 2
         assert PROJECT in document.metadata["keywords"]
+        assert "EDITION-2026" in document.metadata["keywords"]
+        assert "PUBLIC-2570" in document.metadata["keywords"]
         for page in document:
             assert PROJECT not in page.get_text()
             assert "REF: 2222BBBB" in page.get_text()
