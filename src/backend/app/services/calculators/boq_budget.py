@@ -175,7 +175,7 @@ def _breaker_rates(spec: dict[str, Any], measured: list[dict[str, Any]], labor: 
     if book != breaker_price_snapshot():
         raise ValueError("Invalid breaker price reference")
     # A stored Run carries 6.0 for 6 A. Compare numbers, so that 6.3 A never takes the price of a neighbour.
-    rates = {float(amps): price for amps, price in book["rates"].items()}
+    rates: dict[Any, dict[str, Any]] = {float(amps): price for amps, price in book["rates"].items()}
     found = {}
     for row in measured:
         protection = row.get("required_protection")
