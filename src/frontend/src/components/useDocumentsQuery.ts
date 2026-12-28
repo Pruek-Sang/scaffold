@@ -134,6 +134,19 @@ export class NotCurrentRunError extends Error {
   }
 }
 
+/**
+ * A download that failed for a run this page no longer shows. The notice of a stopped
+ * download is not one of these, because it explains the change of run itself.
+ */
+function failedOnAnotherRun(
+  { context, error }: { context: string | null | undefined; error: unknown },
+  run: string | null,
+): boolean {
+  return (
+    error !== null && !(error instanceof NotCurrentRunError) && context !== run
+  );
+}
+
 function hasEveryCanonicalExport(
   exports: ExportRead[],
   previousExportIds: ReadonlySet<string>,
@@ -539,6 +552,7 @@ export function useDocumentsQuery(
   }, [projectId, designRunId, resetOne, resetCategory]);
 
   const packageMutation = useMutation({
+    onMutate: () => designRunId,
     mutationFn: async (audience: PackageAudience) => {
       const targetRunId = designRunId;
       if (!targetRunId) {
@@ -566,6 +580,7 @@ export function useDocumentsQuery(
   });
 
   const lapin3dMutation = useMutation({
+    onMutate: () => designRunId,
     mutationFn: async () => {
       const targetRunId = designRunId;
       if (!targetRunId) {
@@ -590,6 +605,13 @@ export function useDocumentsQuery(
     resetPackage();
     resetLapin();
   }, [projectId, explicitRunId, resetPackage, resetLapin]);
+  // The schedule can also move this page to another run, without a new address.
+  const packageLeft = failedOnAnotherRun(packageMutation, designRunId);
+  const lapinLeft = failedOnAnotherRun(lapin3dMutation, designRunId);
+  useEffect(() => {
+    if (packageLeft) resetPackage();
+    if (lapinLeft) resetLapin();
+  }, [packageLeft, lapinLeft, resetPackage, resetLapin]);
 
   const documents = useMemo(() => {
     // The schedule is project-wide. Never borrow readiness, export IDs or
