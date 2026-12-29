@@ -1315,7 +1315,9 @@
         "tests/unit/civil/test_lateral_analysis.py::test_the_documents_name_the_result_and_an_earlier_run_still_reads",
         "tests/unit/civil/test_lateral_analysis.py::test_a_beam_grows_only_down_to_the_opening_under_it",
         "tests/unit/civil/test_lateral_analysis.py::test_the_same_hip_house_carries_the_wind_of_bangkok",
-        "tests/unit/civil/test_lateral_analysis.py::test_a_hip_house_with_a_solved_roof_takes_its_wind_from_the_roof_shape"
+        "tests/unit/civil/test_lateral_analysis.py::test_a_hip_house_with_a_solved_roof_takes_its_wind_from_the_roof_shape",
+        "tests/unit/test_export_and_design_run_responsiveness.py::test_single_export_ends_its_transaction_before_the_long_render",
+        "tests/unit/test_export_and_design_run_responsiveness.py::test_room_label_conflict_count_matches_the_single_segment_rule"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
