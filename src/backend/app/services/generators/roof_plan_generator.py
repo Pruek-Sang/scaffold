@@ -587,10 +587,9 @@ class RoofPlanGenerator(BaseGenerator):
         ]
         for row in frame["checks"]:
             if "line_load_kn_m" in row:
-                from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+                from app.services.calculators.roof_uplift_review import line_beam_reaction_kn
 
-                own = row["plies"] * PURLIN_CATALOG[row["section"]].weight_kg_m * 9.80665e-3
-                reaction = (row["line_load_kn_m"]["0.9D-1.6Wu"] + .9 * own) * row["length_mm"] / 2000
+                reaction = line_beam_reaction_kn(row)
                 seat_notes.append(f'{row["role"].replace("_", " ")}  /  {reaction:.3f} kN per end, simple span')
         draw_go_eng_panel_notes(
             c, px, py+ph, pw, section_title="DESIGN BASIS",

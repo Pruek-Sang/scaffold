@@ -64,6 +64,7 @@ from app.services.calculators.civil_v2.rc_detailing import BASIS as DETAILING_BA
 from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
 from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_rebar_and_concrete_takeoff
 from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays, panel_areas
+from app.services.calculators.sway_review import lateral_verdict
 
 
 MAX_HELP_ROUNDS = 3
@@ -167,8 +168,8 @@ def _stiffer_beams(framing: dict[str, Any], record: dict[str, Any], joints: list
         if not relieved:
             stuck.add(joint["column_id"])
     for storey in record.get("storeys") or ():
-        if storey.get("passed", True):
-            continue
+        if storey.get("passed") is not False:
+            continue  # Only a failed seismic check asks for deeper beams. The wind review does not resize anything.
         levels = floors[storey["storey"] - 1:storey["storey"] + 1]
         for beam in beams:
             if int(beam["floor_number"]) in levels and beam["axis"] == storey["axis"]:
@@ -632,10 +633,10 @@ def run_civil_v2_pipeline(
             *(f"จุดต่อ {row['column_label']} แกน {row['axis']}" for row in joints if not row["passed"]),
             *(f"คานยึด {row['beam_code']}" for row in record.get("tie_beams", []) if not row["passed"]),
             *(f"ฐาน {pad['footing_code']}" for pad in foundations if not pad["passed"] or not all(p["passed"] for p in pad["pedestals"])),
-            *(f"การเซชั้น {row['storey']} แกน {row['axis']}" for row in record["storeys"] if not row.get("passed", True)),
+            *(f"การเซชั้น {row['storey']} แกน {row['axis']}" for row in record["storeys"] if row.get("passed") is False),
             *(["การไถลของฐานราก"] if record["sliding"]["passed"] is False else []),
         ]
-        record["passed"] = not record["failed"]
+        record.update(lateral_verdict(record))
         tight = sorted({str(row["column_label"]).split("-F")[0] for row in column_designs if row.get("blocked_by_plan")})
         if tight:
             record["gaps"].append(f"เสา {', '.join(tight)} ต้องหนากว่านี้ แต่ติดที่จอดรถหรือช่องเปิด "

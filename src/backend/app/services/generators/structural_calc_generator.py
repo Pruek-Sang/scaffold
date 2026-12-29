@@ -29,6 +29,7 @@ from app.services.calculators.roof_parameter_register import (
     KEY,
     build_roof_parameter_register,
 )
+from app.services.calculators.roof_uplift_review import uplift_review_items
 from app.services.calculators.structural_document import (
     StructuralCalculationEvidenceError,
     footing_pressure_label,
@@ -38,6 +39,7 @@ from app.services.calculators.structural_document import (
     soil_basis_label,
     verify_structural_evidence_manifest,
 )
+from app.services.calculators.sway_review import WIND_DRIFT_REVIEW, seismic_exempt, seismic_sway, wind_sway
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.document_labels import short_ids
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -85,6 +87,7 @@ TEXT_COLOR = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
+_SWAY_RESULT: dict[bool | None, str] = {True: "OK", False: "REVIEW", None: "NOT CHECKED"}
 
 
 def fit_column_words(
@@ -610,17 +613,22 @@ class StructuralCalcGenerator(BaseGenerator):
         quake = record.get("seismic") or {}
         storeys = record.get("storeys") or []
         if storeys:
-            table: list[list[Any]] = [["Storey", "Height (m)", "Wind V (kN)", "Wind drift", "Seismic V (kN)", "Drift / limit (mm)", "P-Delta", "Result"]]
+            table: list[list[Any]] = [["Storey", "Height (m)", "Wind V (kN)", f"Wind drift (review h/{WIND_DRIFT_REVIEW})", "Wind result",
+                                       "Seismic V (kN)", "Drift / limit (mm)", "P-Delta", "Seismic result"]]
+            exempt = seismic_exempt(record)
             for row in storeys:
+                seismic = seismic_sway(row)
                 table.append([
                     f"{row['storey']} {row['axis']}", f"{row['height_m']:.2f}",
                     f"{row['wind_shear_kn']:.2f}" if "wind_shear_kn" in row else "-",
-                    f"h/{row['wind_drift_ratio']}" if row.get("wind_drift_ratio") else "-",
+                    f"h/{row['wind_drift_ratio']}" if row.get("wind_drift_ratio") is not None else "-",
+                    _SWAY_RESULT[wind_sway(row)],
                     f"{row['seismic_shear_kn']:.2f}" if "seismic_shear_kn" in row else "-",
                     f"{row['seismic_drift_mm']:.2f} / {row['seismic_drift_limit_mm']:.2f}" if "seismic_drift_mm" in row else "-",
-                    f"{row['stability']:.3f}" if "stability" in row else "-", "OK" if row.get("passed", True) else "REVIEW"])
+                    f"{row['stability']:.3f}" if "stability" in row else "-",
+                    "EXEMPT" if seismic is None and exempt else _SWAY_RESULT[seismic]])
             story.append(Paragraph("Storey shear and drift", styles["h2"]))
-            self._append_table(story, table, [width * mm for width in (17, 21, 23, 22, 26, 33, 18, 18)])
+            self._append_table(story, table, [width * mm for width in (15, 17, 18, 22, 20, 20, 28, 17, 21)])
         columns = [row for row in civil_v2.get("column_designs") or [] if row.get("lateral")]
         if columns:
             table = [["Column", "Case", "Pu (kN)", "Mux / phiMnx (kNm)", "Muy / phiMny (kNm)", "Bending", "Shear", "Result"]]
@@ -1259,6 +1267,8 @@ class StructuralCalcGenerator(BaseGenerator):
                 self._append_table(story, rows, [width * mm for width in (18, 60, 20, 48, 18, 20)])
             for gap in structure["gaps"]:
                 story.append(Paragraph(escape(f"Open: {gap}"), styles["small"]))
+        for subject, state, _ in uplift_review_items(ancillary):
+            story.append(Paragraph(escape(f"REVIEW: {subject} {state}"), styles["small"]))
         guards = ancillary.get("guards_v2") or []
         if guards:
             rows = [["Guard", "Post", "Post spacing (mm)", "Stress / allowed (MPa)", "Movement (mm)", "Clear gap (mm)", "Anchor pull / capacity (kN)", "Result"]]

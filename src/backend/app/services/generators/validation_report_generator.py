@@ -10,7 +10,9 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
+from app.services.calculators.roof_uplift_review import canopy_uplift_rows, uplift_review_items
 from app.services.calculators.structural_document import foundation_failures
+from app.services.calculators.sway_review import lateral_verdict, lateral_verdict_text
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -187,6 +189,14 @@ class ValidationReportGenerator(BaseGenerator):
                     *(["Civil", f"ฐานราก {code} ไม่ผ่าน: {', '.join(reasons)}", "FAIL"] for code, reasons in failures.items()),
                 ]
             )
+            lateral = (civil_data.get("civil_v2") or {}).get("lateral_analysis")
+            if lateral:
+                outcome = {True: "PASS", False: "FAIL", None: "WARNING"}[lateral_verdict(lateral)["passed"]]
+                rule_outcomes.append(["Civil", f"แรงด้านข้างและการเซ {lateral_verdict_text(lateral)}", outcome])
+        geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
+        ancillary = geometry.get("ancillary_geometry") or {}
+        uplift_items = uplift_review_items(ancillary)
+        rule_outcomes.extend(["Civil", f"{item[0]} {item[1]}", "WARNING"] for item in uplift_items)
         sanitary_data = input_data.calc_results.get("sanitary", {})
         if isinstance(sanitary_data, dict):
             rule_outcomes.extend(
@@ -337,8 +347,10 @@ class ValidationReportGenerator(BaseGenerator):
         )
         story.append(Spacer(1, 5 * mm))
 
+        compared = ("ใบนี้เทียบเฉพาะแรงยกคานริมโรงรถระหว่าง A7 กับจุดต่อใน STR-CALC จากค่าใน Run ไม่ได้เปรียบเทียบตัวเลขอื่นข้ามไฟล์ "
+                    if canopy_uplift_rows(ancillary) else "ใบนี้ไม่ได้เปรียบเทียบตัวเลขข้ามไฟล์ ")
         story.append(Paragraph(
-            "ทุกแผ่นอ่านจาก Run เดียวกัน ใบนี้ไม่ได้เปรียบเทียบตัวเลขข้ามไฟล์ "
+            f"ทุกแผ่นอ่านจาก Run เดียวกัน {compared}"
             "และผ่านเกณฑ์หมายถึงมีผลคำนวณครบ ไม่ใช่การรับรองของวิศวกร",
             styles["muted"],
         ))
@@ -351,7 +363,7 @@ class ValidationReportGenerator(BaseGenerator):
             story.append(
                 build_fullwidth_table(
                     PENDING_HEADERS,
-                    pending_rows(civil_v2, register),
+                    [*pending_rows(civil_v2, register), *uplift_items],
                     col_ratios=[26, 42, 32],
                     alignments=["LEFT", "LEFT", "LEFT"],
                     styles=styles,
