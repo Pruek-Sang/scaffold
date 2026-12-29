@@ -523,3 +523,64 @@ def test_every_designed_header_end_meets_a_branch_or_its_terminal(designed):
         ends = [end for other, line in lines.items() if other != key and other.split("-")[0] == key.split("-")[0]
                 for end in (line[0], line[-1])]
         assert any(lines[key][open_end] == pytest.approx(end) for end in ends), key
+
+
+def _switch(point, normal, height):
+    """The placed device and the kept space in front of it, on the test floor."""
+    from types import SimpleNamespace
+
+    from app.services.device_fronts import device_fronts
+
+    device = SimpleNamespace(id="SW", label="SW-1", device_type="switch", room_id="R", floor_id=None, x_m=point[0], y_m=point[1],
+                             properties={"wall_inward_normal_xy": list(normal), "mounting_height_m": height})
+    return device_fronts([device], {"R": "F1"}, {"F1": 0.5})
+
+
+def _axes(model):
+    return [{"id": s.segment_id, "outside_mm": s.diameter_mm,
+             "points": [(x, y, z) for (x, y), z in zip(s.points, s.elevations_m, strict=True)]} for s in model.segments]
+
+
+def _drop(model, key):
+    """Plan point and middle height of the longest vertical of one pipe."""
+    points = next(row["points"] for row in _axes(model) if row["id"] == key)
+    a, b = max(((a, b) for a, b in zip(points, points[1:], strict=False) if a[:2] == b[:2]), key=lambda leg: abs(leg[0][2] - leg[1][2]))
+    return a[:2], (a[2] + b[2]) / 2 - 0.5
+
+
+@pytest.mark.parametrize("key", ["VENT-01", "VENT-02", "SUPPLY-01"])
+def test_a_pipe_down_a_wall_moves_beside_a_switch(designed, key):
+    from app.services.device_fronts import pipes_in_front
+
+    (x, y), height = _drop(designed, key)
+    rows = _switch((x, y), (0.0, 1.0), height)
+    assert key in {row["pipe_id"] for row in pipes_in_front(_axes(designed), rows)}
+    moved = design_routes(_draft(), {**_house(), "device_fronts": rows})
+    assert all(s.elevations_m for s in moved.segments) and pipes_in_front(_axes(moved), rows) == []
+    scene = _scene(_house(), moved)
+    assert check_pipes(scene)["overlaps"] == [] and scene["pipe_route_review"]["clashes"] == []
+
+
+def test_a_pipe_without_another_path_stays_and_is_named(designed):
+    from app.services.device_fronts import pipes_in_front
+
+    row = {**_switch((2.0, 2.0), (0.0, 1.0), 1.2)[0], "polygon_m": [[0, 0], [8, 0], [8, 7], [0, 7]], "z_bottom_m": -2.0, "z_top_m": 9.0}
+    same = design_routes(_draft(), {**_house(), "device_fronts": [row]})
+    assert _axes(same) == _axes(designed)
+    assert {found["label"] for found in pipes_in_front(_axes(same), [row])} == {"SW-1"}
+
+
+@pytest.mark.parametrize("normal", [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)])
+def test_the_kept_space_of_a_switch_starts_at_the_wall_axis(normal):
+    from app.services.device_fronts import pipes_in_front
+
+    row, = _switch((3.0, 3.0), normal, 1.2)
+    assert (row["z_bottom_m"], row["z_top_m"]) == pytest.approx((1.6, 1.8))
+
+    def seen(along, side=0.0):
+        x, y = 3.0 + normal[0] * along - normal[1] * side, 3.0 + normal[1] * along + normal[0] * side
+        return bool(pipes_in_front([{"id": "P", "outside_mm": 20, "points": [(x, y, 0.5), (x, y, 3.0)]}], [row]))
+
+    # The device stands 165 mm off the wall axis and the space ends 375 mm from it.
+    assert [seen(-0.15), seen(0.0), seen(0.20), seen(0.23)] == [True, True, True, False]
+    assert [seen(0.0, 0.10), seen(0.0, 0.12), seen(0.0, -0.12)] == [True, False, False]

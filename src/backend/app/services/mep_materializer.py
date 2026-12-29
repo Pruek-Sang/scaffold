@@ -457,6 +457,11 @@ def plan_electrical_devices(
         placement_model = with_wet_room_outlets(placement_model, wet_rooms, snap_walls, snap_openings, room_floors)
         placement_model = with_utility_outlets(
             placement_model, arch_geom, room_payload, structural_columns_by_floor(arch_geom), service_panel)
+    if scene.get("storeys"):
+        from app.services.device_fronts import device_fronts
+
+        scene["device_fronts"] = device_fronts(
+            placement_model.placements, room_floors, {str(s["id"]): float(s["elevation_m"]) for s in scene["storeys"]})
     return placement_model, scene
 
 
@@ -1110,6 +1115,10 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["printed_marks"] = route_marks(route_model)
 
             works = _site_works(generator_input, route_model, scene)
+            from app.services.device_fronts import pipes_in_front
+
+            if blocked := pipes_in_front(_pipe_axes(generator_input.spec_json, route_model, works), scene.get("device_fronts") or []):
+                sanitary["route_measurements"]["pipes_before_devices"] = blocked
             sanitary["route_measurements"]["site_works"] = {
                 **works, **feed_head(works, sanitary["route_measurements"].get("head_check")),
                 "model_hash": sanitary_model_hash,

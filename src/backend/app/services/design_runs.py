@@ -1851,7 +1851,7 @@ async def execute_design_run(
                 if pipes:
                     zones = equipment_pipe_zones(pipes.axes, list(rooms), architecture["floors"], run_levels)
                     if equipment_on_pipes(prepared[0], zones):
-                        # The pipes do not depend on the devices, so the equipment is the part that moves.
+                        # The pipes only keep clear of switches, outlets and fans, so the other equipment moves.
                         prepared = await asyncio.to_thread(
                             plan_electrical_devices,
                             run, list(rooms), room_boundary_vertices, calc_dict, pipe_zones=zones)
@@ -2250,6 +2250,9 @@ async def execute_design_run(
                 "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "
                 "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
             )
+            if blocked := route_register.get("pipes_before_devices"):
+                all_warnings.append("ท่อน้ำบังหน้าอุปกรณ์ไฟฟ้า ต้องย้ายก่อนก่อสร้าง: " + " · ".join(
+                    sorted({f"{row['label']} ({row['pipe_id']})" for row in blocked})))
             site_works = route_register.get("site_works") or {}
             if site_works.get("missing"):
                 all_warnings.append("ยังร่างท่อนอกบ้านไม่ครบ: " + " · ".join(sorted(set(site_works["missing"].values()))))
