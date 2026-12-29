@@ -249,7 +249,7 @@ def test_hip_bathroom_window_stands_behind_the_soil_pipe(mirror: bool) -> None:
 
     front, rule = window({})
     # The soil pipe stands at mid-wall, 1.10 m, or nearer the front. Its 114 mm body ends 43 mm before the window.
-    assert front == pytest.approx(1.10 + 0.10) and rule == "SC-2F-HIP/soil-stack-window-v1"
+    assert front == pytest.approx(1.10 + 0.10) and rule == "soil-stack-window-v1"
     assert front - (1.10 + 0.057) == pytest.approx(0.043)
     corner = (2.055, 2.2) if mirror else (0.0, 0.145)
     assert window({(bath.room_id, side): [corner]})[0] == front
