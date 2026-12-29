@@ -8,13 +8,16 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from shapely.geometry import Polygon
 
-from app.services.bim_lapin.pipe_route_review import _Prism, body_distance
 from app.services.calculators.clearance_geometry import PRELIMINARY_PLATE_MM
 from app.services.exhaust_fans import FAN, WALL_OFFSET_M
+
+# The 3D package imports the pipe design, which imports this module, so it is read inside the functions.
+if TYPE_CHECKING:
+    from app.services.bim_lapin.pipe_route_review import _Prism
 
 # Draft clearances of this program, not a quoted standard: a margin for a hand around the plate or the
 # grille, and the free depth in front of the wall face.
@@ -61,11 +64,15 @@ def device_fronts(
 
 
 def front_bodies(rows: Iterable[Mapping[str, Any]]) -> list[_Prism]:
+    from app.services.bim_lapin.pipe_route_review import _Prism
+
     return [_Prism("device_fronts", row["id"], Polygon(row["polygon_m"]), row["z_bottom_m"], row["z_top_m"]) for row in rows]
 
 
 def pipes_in_front(axes: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Pipes that still enter the kept space of a device."""
+    from app.services.bim_lapin.pipe_route_review import body_distance
+
     found = []
     for row, body in zip(rows, front_bodies(rows), strict=True):
         for pipe in axes:
