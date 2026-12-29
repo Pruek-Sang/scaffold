@@ -125,7 +125,7 @@ def valve_rows(works: dict[str, Any] | None, budget: dict[str, Any] | None = Non
         ("CV-01", "เช็ควาล์วหลังปั๊ม", "SW-04", 0),
         ("V-05", "วาล์วบายพาส ปกติปิด", "SW-05", -1), ("CV-02", "เช็ควาล์วบายพาส", "SW-05", -1),
     ):
-        if mark in {"V-05", "CV-02"} and mark not in drafted and pipe_id not in pipes:
+        if pipe_id == "SW-05" and pipe_id not in pipes:
             continue  # A Run without a pump bypass
         pipe = pipes.get(pipe_id)
         if mark not in drafted or pipe is None:

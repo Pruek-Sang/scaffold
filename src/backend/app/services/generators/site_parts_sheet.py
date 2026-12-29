@@ -60,6 +60,8 @@ def part_notes(works: dict[str, Any]) -> list[str]:
     lines += [f"ยังไม่ได้ร่าง{PART_NAMES[key]}: {reason}" for key, reason in sorted(parts["missing"].items())]
     if loose := [row["id"] for row in parts["cleanouts"] if not row["place_checked"]]:
         lines.append(f"ทวนที่ตั้งฝา {', '.join(loose)} ใกล้ผนังหรือสุขภัณฑ์")
+    if any(row.get("under_house") for row in works["nodes"]):
+        lines.append("ข้อต่อฝัง BP-01 อยู่ใต้พื้นบ้าน ต้องทำช่องเปิดหรือย้ายแนวก่อนก่อสร้าง")
     if works.get("treatment"):
         legal = works["treatment"].get("legal_minimum_l")
         lines.append(f"ถังบำบัดขั้นต่ำตามประกาศกระทรวงมหาดไทย 2567 {legal:g} ลิตร สำหรับ {works['treatment']['occupants']:g} คน"

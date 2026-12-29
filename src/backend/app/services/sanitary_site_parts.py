@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
 
 from app.services.bim_lapin.axis_distances import XYZ, segment_distance
 from app.services.bim_lapin.pipe_route_review import FITTING_M, cut_at_joint
@@ -25,6 +26,7 @@ XY = tuple[float, float]
 BYPASS = "SW-05"
 TANK_VENT = "SV-01"
 TANK_VENT_DN = 50
+VENT_OFF_WALL_M = (0.04, 0.09, 0.14)  # Ground beams and columns can stand proud of the wall.
 VENT_FROM_OPENING_M = 3.0
 VENT_ABOVE_OPENING_M = 0.9
 VENT_LOWEST_M = 3.0
@@ -177,6 +179,8 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
     tee_s, tee_v = lot.local(*foot[:2])
     tank = next(n for n in works["nodes"] if n["id"] == "WT-01")
     (hub_s, hub_v), half = lot.local(tank["x_m"], tank["y_m"]), tank["diameter_m"] / 2 + BODY_CLEAR_M + radius + 0.05
+    # A buried joint outside the house can be dug up. One below the floor is the last choice.
+    ground = unary_union([Polygon(part.exterior) for part in getattr(site.walls, "geoms", [site.walls])])
     starts: list[XY] = []
     for a, b in pairwise(incoming["points"]):
         length = math.dist(a, b)
@@ -194,18 +198,23 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
         for ds, dv in ((0.25, 0.0), (-0.25, 0.0), (0.0, 0.25), (0.35, 0.0), (-0.35, 0.0), (0.0, 0.35), (0.5, 0.0), (-0.5, 0.0)):
             rise = tee_s + ds, tee_v + dv
             for start in starts:
+                below = ground.covers(Point(start))
                 for path in _plan(start, rise, [hub_s - half, hub_s + half], [hub_v - half, hub_v + half]):
-                    rank = (round(_run(path), 3), len(path), lift, math.hypot(ds, dv), round(rise[0] * wide, 3),
+                    rank = (below, round(_run(path), 3), len(path), lift, math.hypot(ds, dv), round(rise[0] * wide, 3),
                             tuple((round(s * wide, 3), round(v, 3)) for s, v in path))
                     routes.append((rank, path, rise, level))
-    seen = set()
-    for _, path, rise, level in sorted(routes, key=lambda row: row[0]):
-        if len(path) < 2 or (path, level) in seen:
+    seen: dict[tuple[XY, ...], bool] = {}
+    tried = set()
+    for (below, *_), path, rise, level in sorted(routes, key=lambda row: row[0]):
+        if len(path) < 2 or (path, level) in tried:
             continue
-        seen.add((path, level))
+        tried.add((path, level))
         # A line over or beside a drain keeps the same height rule as the incoming line.
-        if any(LineString(path).distance(line) < WATER_ABOVE_DRAIN_M and -BURIED_WATER_M < top + WATER_ABOVE_DRAIN_M
-               for line, top in site.drains):
+        if path not in seen:
+            seen[path] = any(
+                LineString(path).distance(line) < WATER_ABOVE_DRAIN_M and -BURIED_WATER_M < top + WATER_ABOVE_DRAIN_M
+                for line, top in site.drains)
+        if seen[path]:
             continue
         points = lot.world([*((*p, -BURIED_WATER_M) for p in path), (*rise, level), (tee_s, tee_v, level)])
         if (not _inside_lot(site, points) or _at_ground_door(site, points)
@@ -213,7 +222,8 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
                 or site.router.blocked_by(points, radius, "site-water") is not None):
             continue
         return {
-            "nodes": [site.node("BP-01", "bypass_tee", "สามทางบายพาสก่อนถังน้ำ", "supply", path[0], -BURIED_WATER_M),
+            "nodes": [site.node("BP-01", "bypass_tee", "สามทางบายพาสก่อนถังน้ำ", "supply", path[0], -BURIED_WATER_M,
+                                under_house=below),
                       site.node("BP-02", "bypass_tee", "สามทางบายพาสหลังปั๊ม", "supply", (tee_s, tee_v), level)],
             "pipes": [_pipe(BYPASS, "supply", "BP-01", "BP-02", feed["diameter_mm"], feed["material"], None, points)],
             "valves": ["V-05 และเช็ควาล์ว CV-02 บนบายพาส ปิดไว้ เปิดเมื่อปั๊มเสีย"],
@@ -228,10 +238,21 @@ def _tank_vent(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
     tank = next((n for n in works["nodes"] if n["id"] == "ST-01"), None)
     if tank is None:
         raise SiteInputMissing("ยังไม่มีตำแหน่งถังบำบัด")
-    lot, wide = site.lot, site.wide
     radius = _radius(site, "PVC", TANK_VENT_DN)
-    ts, tv = lot.local(tank["x_m"], tank["y_m"])
-    faces = site.walls.buffer(radius + 0.04, join_style="mitre")
+    ts, tv = site.lot.local(tank["x_m"], tank["y_m"])
+    for off in VENT_OFF_WALL_M:
+        if drafted := _vent_beside(site, works, tank, radius, (ts, tv), off):
+            return drafted
+    raise SiteInputMissing("ไม่มีแนวผนังที่ท่ออากาศถังบำบัดขึ้นพ้นหลังคาโดยห่างช่องเปิด")
+
+
+def _vent_beside(
+    site: _Site, works: dict[str, Any], tank: dict[str, Any], radius: float, start: XY, off: float,
+) -> dict[str, Any] | None:
+    from app.services.sanitary_site_works import _pipe
+
+    lot, wide, (ts, tv) = site.lot, site.wide, start
+    faces = site.walls.buffer(radius + off, join_style="mitre")
     found: dict[XY, None] = {}
     for k in range(-30, 31):
         for ray in (LineString([(ts, tv + k * 0.2), (ts + side * 8, tv + k * 0.2)]) for side in (1, -1)):
@@ -271,7 +292,7 @@ def _tank_vent(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
         return {
             "nodes": [site.node("VT-01", "tank_vent", f"ปลายท่ออากาศถังบำบัด DN{TANK_VENT_DN}", "vent", rise, end)],
             "pipes": [_pipe(TANK_VENT, "vent", "ST-01", "VT-01", TANK_VENT_DN, "PVC", "1:100", world)]}
-    raise SiteInputMissing("ไม่มีแนวผนังที่ท่ออากาศถังบำบัดขึ้นพ้นหลังคาโดยห่างช่องเปิด")
+    return None
 
 
 def _hit(found: dict[XY, None], ray: LineString, faces: Any) -> None:
@@ -326,7 +347,9 @@ def _cleanouts(site: _Site) -> list[dict[str, Any]]:
         for k in range(9):
             if k and 0.1 * k > length - 0.1:
                 break
-            at = tuple(p + (q - p) * 0.1 * k / length for p, q in zip(point, onward, strict=True)) if k else point
+            part = 0.1 * k / length if k else 0.0
+            at = (point[0] + (onward[0] - point[0]) * part, point[1] + (onward[1] - point[1]) * part,
+                  point[2] + (onward[2] - point[2]) * part)
             spot = site.lot.local(*at[:2])
             if (site.walls.distance(Point(spot)) >= 0.12 and all(math.dist(spot, f) >= 0.3 for f in fixtures)):
                 place, ready = at, True
@@ -383,10 +406,9 @@ def _joints(site: _Site, works: dict[str, Any]) -> list[dict[str, Any]]:
 
 def checked_parts(works: dict[str, Any] | None) -> dict[str, Any] | None:
     """Read the frozen parts for a document. Reject a register that no longer agrees with the works."""
-    parts = (works or {}).get("parts")
-    if parts is None:
+    parts: dict[str, Any] | None = (works or {}).get("parts")
+    if works is None or parts is None:
         return None
-    assert works is not None
     places = {row["id"] for row in works["nodes"]}
     pipes = {row["id"] for row in works["pipes"]}
     if (parts.get("version") != VERSION or {row["id"] for row in parts["cleanouts"]} != {

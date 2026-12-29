@@ -18,7 +18,7 @@ from app.services.calculators.public_price_reference import equipment_price_snap
 from app.services.calculators.sanitary import household_tank_minimum, septic_tank_size
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.pipe_line_sheet import valve_rows
-from app.services.generators.site_parts_sheet import draw_site_parts_sheet, site_parts_book
+from app.services.generators.site_parts_sheet import draw_site_parts_sheet, part_notes, site_parts_book
 from app.services.generators.site_works_sheet import (
     draw_site_profiles, draw_site_system_views, draw_site_works_sheet, site_works_sheet,
 )
@@ -70,6 +70,8 @@ def test_the_bypass_leaves_the_buried_line_and_joins_past_the_pump(built):
     points = bypass["points"]
     assert _gap(points[0], incoming["points"]) < 0.011 and points[0][2] == pytest.approx(-0.35)
     assert _gap(points[-1], feed["points"]) < 0.011 and points[-1][2] > feed["points"][0][2]
+    joint = next(n for n in works["nodes"] if n["id"] == "BP-01")
+    assert joint["under_house"] is False and not (1 <= joint["x_m"] <= 7 and 1 <= joint["y_m"] <= 6)
     assert (bypass["material"], bypass["diameter_mm"]) == (feed["material"], feed["diameter_mm"])
     for tank in (n for n in works["nodes"] if n["kind"] in {"storage_tank", "treatment_tank"}):
         for x, y, z in _samples(points):
@@ -269,6 +271,13 @@ def test_the_lower_rate_governs_and_soil_alone_asks_for_a_test():
     assert design_rate("sandy_loam", 4.0)[0] == 24.0 and design_rate("coarse_sand", 30.0)[0] < 38
     assert design_rate("fine_sand", None)[0] == 33.0 and "ต้องทดสอบ" in design_rate("fine_sand", None)[1]
     assert design_rate(None, None) == (None, "")
+
+
+def test_a_tank_near_the_boundary_is_named_with_its_gap(built):
+    _, works = built
+    for gap, warned in ((1.99, True), (2.0, False)):
+        text = " ".join(part_notes({**works, "treatment": {**works["treatment"], "boundary_gap_m": gap}}))
+        assert ("1607/2518" in text) is warned and (f"{gap:.2f} ม. น้อยกว่า 2 ม." in text) is warned
 
 
 def test_the_brief_answers_are_frozen_once():
