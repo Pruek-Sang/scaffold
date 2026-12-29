@@ -229,7 +229,8 @@ def _equipment_lines(
     gaps: list[str] = []
 
     def price(code: str, item: dict[str, Any], material: Decimal, labor: Decimal) -> dict[str, Any]:
-        note = " · ".join(part for part in (book["note"], item.get("note")) if part)
+        # A price with its own tax basis has its own note, because the note of the book states another basis.
+        note = item["note"] if "vat_basis" in item else " · ".join(part for part in (book["note"], item.get("note")) if part)
         return dict(code=code, source=item["source"], url=item["url"], version=book["version"], origin="bundled",
                     vat_basis=item.get("vat_basis", book["vat_basis"]), note=note, material=material, labor=labor)
 
@@ -284,7 +285,7 @@ def _equipment_lines(
                 gaps.append(f"surge.{key}")
                 continue
             lines.append((dict(ref=f"surge.{key}", name=f"{name} {item['name']}", quantity=1, unit="each"),
-                          price(item["model"], {**rate, "vat_basis": "ASSUMED_EXCLUDED"}, Decimal(rate["amount"]), Decimal(0)),
+                          price(item["model"], rate, Decimal(rate["amount"]), Decimal(0)),
                           "หนึ่งชุดที่ตู้เมนตาม SLD"))
         if surge["place"] is None:
             gaps.append("surge.enclosure")

@@ -303,7 +303,7 @@ def _draw_riser_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
     cursor = draw_go_eng_panel_table(
         c, sx, sy + sh - 4, sw, section_title="จำนวนรวมทั้งหลัง", headers=("รายการ", "จำนวน"), rows=rows,
         col_ratios=(170, 90), right_align_cols={1}, font_size=TEXT, typo=typo, min_y=sy, require_complete=True) - 6
-    notes = [f"ตู้พักสายอยู่ที่{names[str(layout['rack']['room_id'])]} ข้างเต้ารับเดิม สายทุกเส้นเดินกลับตู้นี้",
+    notes = [f"ตู้พักสายอยู่ที่ {names[str(layout['rack']['room_id'])]} ข้างเต้ารับเดิม สายทุกเส้นเดินกลับตู้นี้",
              "ท่อหนึ่งเส้นต่อหนึ่งจุด ยังไม่รวมข้อต่อและกล่อง ท่อจุดรับเน็ตร้อยไฟเบอร์ของผู้ให้บริการ",
              "งบรวมเฉพาะตู้ เต้ารับ สาย ท่อ และค่าเดินสาย ไม่รวมตัวกล้อง เครื่องบันทึก และเครื่อง WiFi",
              *(str(text) for text in layout["holds"])]

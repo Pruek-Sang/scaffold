@@ -13,6 +13,7 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon
 
+from app.services.calculators.clearance_geometry import VEHICLE_CLEAR_MM
 from app.services.calculators.conduit_detour import (
     TICKS_PER_MM, bodies_crossed, clear_path, read_obstacles, read_open_air, read_rooms,
 )
@@ -36,6 +37,7 @@ CAR_ROOMS = frozenset({"parking", "carport", "garage"})
 KINDS = {"data_tv": "DT", "wifi": "AP", "cctv": "CAM", "entry": "IN"}
 CABLES = {"data_tv": 2, "wifi": 1, "cctv": 1, "entry": 0}  # The provider brings its own fibre.
 OUTLET_HEIGHT_M, RACK_HEIGHT_M, CAMERA_HEIGHT_M = 0.30, 1.80, 2.50
+CAR_CAMERA_HEIGHT_M = round(VEHICLE_CLEAR_MM / 1000 + 0.10, 3)  # Above the height kept free for the vehicle.
 OUTLET_GAP_M, RACK_GAP_M, LIGHT_GAP_M = 0.25, 0.45, 0.60
 OUTLET_HALF_M, RACK_HALF_M = 0.10, 0.30
 COLUMN_HALF_M = 0.15
@@ -44,7 +46,7 @@ FACE_OFFSET_M = 0.09  # From the outer face of the wall.
 ASSUMPTIONS = {
     "cable": "Cat6 UTP, one cable per device and two per internet/TV outlet, each run back to the rack",
     "conduit": "1/2 in uPVC, one conduit per point",
-    "heights_m": {"outlet": OUTLET_HEIGHT_M, "rack": RACK_HEIGHT_M, "camera": CAMERA_HEIGHT_M,
+    "heights_m": {"outlet": OUTLET_HEIGHT_M, "rack": RACK_HEIGHT_M, "camera": CAMERA_HEIGHT_M, "camera_over_car": CAR_CAMERA_HEIGHT_M,
                   "internet_entry": INTERNET_ENTRY["wall_height_m"], "line_at_boundary": INTERNET_ENTRY["boundary_height_m"]},
     "gap_from_power_m": OUTLET_GAP_M,
     "length": f"square route over the ceiling, clear of the beams, columns, pipes and stairs of the Run, {SPARE:.0%} spare cable",
@@ -167,14 +169,15 @@ def _cameras(geometry: Mapping[str, Any], floor_id: str, outline: _Outline, shap
                      key=lambda key: (round(shapes[key].distance(
                          Point(x - sides[0][0] * 0.35, y - sides[0][1] * 0.35)), 3), key))
         head = float(opening.get("sill_height_m") or 0) + float(opening.get("height_m") or 0)
+        over_car = any(kinds[key] in CAR_ROOMS and shape.buffer(0.30).covers(Point(_xy(spot))) for key, shape in shapes.items())
         rows.append({**spot, "id": f"CAM-{opening['id']}", "room_id": inside, "host_wall_id": str(wall["id"]),
-                     "height_m": round(max(CAMERA_HEIGHT_M, head + 0.20), 3), "watches": "door"})
+                     "height_m": round(max(CAR_CAMERA_HEIGHT_M if over_car else CAMERA_HEIGHT_M, head + 0.20), 3), "watches": "door"})
     for room_id, shape in sorted(shapes.items()):
         if kinds[room_id] not in CAR_ROOMS or any(shape.buffer(0.30).covers(Point(_xy(row))) for row in rows):
             continue
         spot_on = outline.ring.interpolate(outline.ring.project(shape.centroid))
         rows.append({"x_m": round(float(spot_on.x), 4), "y_m": round(float(spot_on.y), 4), "id": f"CAM-{room_id}",
-                     "room_id": room_id, "host_wall_id": None, "height_m": CAMERA_HEIGHT_M, "watches": "car"})
+                     "room_id": room_id, "host_wall_id": None, "height_m": CAR_CAMERA_HEIGHT_M, "watches": "car"})
     return sorted(rows, key=lambda row: (round(sign * row["x_m"], 3), round(row["y_m"], 3)))
 
 
