@@ -1,6 +1,7 @@
 """Public cost comparables. No project unit prices or regional factors are assigned here."""
 from __future__ import annotations
 
+import copy
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from hashlib import sha256
@@ -10,6 +11,8 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+
+from app.services.electrical_choices import SPD_PRICES
 
 BOOK_ID = UUID("02630ff2-6992-5e5c-802c-174b0eb9c21d")
 _DIGEST = "c0c86d0641c738a66d99ab3f541ad6910a8ba32805bb4e3fff5cc57e3c5992d4"
@@ -84,7 +87,7 @@ def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
 
     Editions 1 and 2 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
     also names the heater that the catalogue price belongs to, because it is another model of the same power. Edition 4
-    adds the internet, television and camera cabling of the communication layout.
+    adds the internet, television and camera cabling of the communication layout and the surge protection.
     """
     heater = {1: ("DH-3WL1TW", "2,277")}.get(edition, ("DH-3WL2TW", "2,390"))
     heater_note = (
@@ -121,7 +124,7 @@ def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
         "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
                     "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",
                     "note": "ใช้ค่าบนของช่วงราคาที่ร้านแจ้ง รวมติดตั้ง"},
-        **({"communication": _communication_rates(shop)} if edition >= 4 else {}),
+        **({"communication": _communication_rates(shop), "surge": copy.deepcopy(SPD_PRICES)} if edition >= 4 else {}),
     }
 
 

@@ -7,6 +7,8 @@ from itertools import pairwise
 from typing import Any
 
 CONDUIT_MM = 20  # Nominal metric size of the 1/2 in uPVC conduit in the layout.
+DROP_MM = 5  # Nominal size of the drawn provider line. The provider chooses the cable.
+ROAD = "ROAD"
 
 
 def bind_communication(scene: dict[str, Any], layout: Mapping[str, Any] | None) -> None:
@@ -41,6 +43,13 @@ def bind_communication(scene: dict[str, Any], layout: Mapping[str, Any] | None) 
         routes.append({**common, "id": f"{mark}:CD", "point_id": mark, "system": row["kind"], "points": path,
                        "from": rack["mark"], "to": mark, "dn_mm": CONDUIT_MM, "length_m": row["length_m"],
                        "cables": row["cables"], "basis": "draft_ceiling_axis"})
+        if drop := row.get("drop"):
+            line = [[float(value) for value in point] for point in drop["path"]]
+            if len(line) != 2 or math.dist(line[1], spot) > 1e-3 or abs(math.dist(*line) - drop["length_m"]) > 0.0006:
+                raise ValueError(f"Invalid provider line of {mark}")
+            routes.append({**common, "id": f"{mark}:DROP", "point_id": mark, "system": row["kind"], "points": line,
+                           "from": ROAD, "to": mark, "dn_mm": DROP_MM, "length_m": drop["length_m"], "cables": 0,
+                           "basis": "provider_line_from_lot_boundary"})
     if len({point["id"] for point in points}) != len(points):
         raise ValueError("Repeated communication mark")
     scene.update(communication_points=points, communication_routes=routes)

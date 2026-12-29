@@ -58,7 +58,7 @@ def check_step(text, viewer):
     for entity, line in items.items():
         if line.startswith("IFCANNOTATION("):
             anchors[line.split("'")[3]] = line
-        if not line.startswith(("IFCPIPESEGMENT(", "IFCCABLECARRIERSEGMENT(")):
+        if not line.startswith(("IFCPIPESEGMENT(", "IFCCABLECARRIERSEGMENT(", "IFCCABLESEGMENT(")):
             continue
         if "Preliminary centreline only." in line:
             key = line.split("'")[3]
@@ -72,14 +72,15 @@ def check_step(text, viewer):
     for layer, length_key in lengths.items():
         kind = "IFCCABLECARRIERSEGMENT" if layer in {"conduits", "communication_routes"} else "IFCPIPESEGMENT"
         for r in layers.get(layer, []):
+            overhead = r["id"].endswith(":DROP")  # The line of the internet provider, not a conduit.
             entity, line = axis_entities[r["id"]]
             props = properties[entity]
-            for key, value in ((length_key, r["length_m"]), ("NominalDiameter", r["dn_mm"] / 1000)):
+            for key, value in (("CableLength" if overhead else length_key, r["length_m"]), ("NominalDiameter", r["dn_mm"] / 1000)):
                 matches = [p for p in props if p.startswith(f"IFCPROPERTYSINGLEVALUE('{key}',")]
                 assert len(matches) == 1, (r["id"], key)
                 assert float(matches[0].split("IFCLENGTHMEASURE(")[1].split(")")[0]) == pytest.approx(value, abs=1e-6)
             assert any("'ClashReady',$,IFCBOOLEAN(.F.)" in p for p in props)
-            assert line.startswith(kind+"(")
+            assert line.startswith(("IFCCABLESEGMENT" if overhead else kind)+"(")
             zero, shape = placement(line)
             assert zero == pytest.approx((0, 0, floors[r["floor_id"]]), abs=.0001)
             rep = items[refs(items[shape])[-1]]
@@ -97,7 +98,7 @@ def check_step(text, viewer):
         solid = items[refs(items[refs(items[shape])[-1]])[-1]]
         assert solid.startswith("IFCEXTRUDEDAREASOLID(") and solid.endswith(f",{unit['height_m']:.4f});"), unit["id"]
     spots = {line.split("'")[3]: line for line in items.values() if line.startswith(
-        ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE("))}
+        ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE(", "IFCJUNCTIONBOX("))}
     assert spots.keys() == {point["id"] for point in layers.get("communication_points", [])}
     for point in layers.get("communication_points", []):
         xyz, _ = placement(spots[point["id"]])

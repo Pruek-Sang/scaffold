@@ -1,6 +1,7 @@
 """Internet, television, WiFi and camera plans of E4, read from the points frozen in the Run."""
 from __future__ import annotations
 
+import math
 from itertools import pairwise
 from typing import Any
 
@@ -31,9 +32,10 @@ from app.services.generators.site_works_sheet import TEXT, _Labels
 Row = dict[str, Any]
 Box = tuple[float, float, float, float]
 INK = {"data_tv": HexColor("#0B6E99"), "wifi": HexColor("#2E7D32"), "cctv": HexColor("#B3261E"),
-       "rack": HexColor("#37474F")}
-KIND_TH = {"data_tv": "เน็ต/ทีวี", "wifi": "WiFi", "cctv": "กล้อง", "rack": "ตู้พักสาย"}
+       "rack": HexColor("#37474F"), "entry": HexColor("#6A1B9A")}
+KIND_TH = {"data_tv": "เน็ต/ทีวี", "wifi": "WiFi", "cctv": "กล้อง", "rack": "ตู้พักสาย", "entry": "จุดรับเน็ต"}
 HALF = 5.0
+ARROW = 24.0  # The direction of the provider's line, not its length.
 
 
 def _layout(input_data: GeneratorInput) -> Row:
@@ -114,6 +116,13 @@ def _symbol(c: pdf_canvas.Canvas, kind: str, x: float, y: float) -> None:
         c.rect(x - HALF, y - HALF, 2 * HALF, 2 * HALF, fill=1, stroke=1)
         for offset in (-2, 0, 2):
             c.line(x - 3, y + offset, x + 3, y + offset)
+    elif kind == "entry":
+        path = c.beginPath()
+        path.moveTo(x, y + HALF)
+        for dx, dy in ((HALF, 0), (0, -HALF), (-HALF, 0)):
+            path.lineTo(x + dx, y + dy)
+        path.close()
+        c.drawPath(path, fill=1, stroke=1)
     else:
         path = c.beginPath()
         corners = ((-HALF, -4), (HALF, -4), (0, HALF)) if kind == "data_tv" else ((-HALF, 0), (HALF, HALF), (HALF, -HALF))
@@ -147,7 +156,15 @@ def _draw_floor(
              for row in [*([page["rack"]] if page["rack"] else []), *page["points"]]]
     lines = [(at(*a[:2]), at(*b[:2]), point["kind"]) for point in page["points"]
              for a, b in pairwise(point["path"] or ()) if a[:2] != b[:2]]
+    arrows = []
+    for point in page["points"]:
+        if drop := point.get("drop"):
+            (rx, ry, _rz), (ex, ey, _ez) = drop["path"]
+            run = math.dist((rx, ry), (ex, ey))
+            px, py = at(ex, ey)
+            arrows.append((px, py, (rx - ex) / run, (ry - ey) / run))
     ink: list[BaseGeometry] = [LineString((a, b)) for a, b, _kind in lines]
+    ink += [LineString(((px, py), (px + u * ARROW, py + v * ARROW))) for px, py, u, v in arrows]
     ink += [box(px - HALF, py - HALF, px + HALF, py + HALF) for px, py, _mark, _kind in marks]
     busy = unary_union(ink)
     font = get_pdf_font_name(bold=False)
@@ -168,6 +185,12 @@ def _draw_floor(
         c.setStrokeColor(INK[kind])
         c.line(*a, *b)
     c.setDash()
+    c.setStrokeColor(INK["entry"])
+    for px, py, u, v in arrows:
+        # The tip lies at the house, because the line arrives there from the road.
+        c.line(px + u * ARROW, py + v * ARROW, px + u * HALF, py + v * HALF)
+        for turn in (-1, 1):
+            c.line(px + u * HALF, py + v * HALF, px + u * (HALF + 5) - v * 3 * turn, py + v * (HALF + 5) + u * 3 * turn)
     for px, py, _mark, kind in marks:
         _symbol(c, kind, px, py)
         labels.hold(px, py, HALF)
@@ -198,10 +221,17 @@ def _draw_floor_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
         col_ratios=(48, 58, 84, 44, 34, 50), right_align_cols={3, 4, 5}, font_size=TEXT, typo=typo, min_y=sy,
         require_complete=True) - 6
     notes = ["สามเหลี่ยมตั้งคือเต้ารับเน็ต/ทีวี วงกลมคือ WiFi ติดฝ้า สามเหลี่ยมนอนคือกล้อง สี่เหลี่ยมคือตู้พักสาย",
-             "เส้นประคือแนวร่างระดับฝ้าจากตู้พักสายไปแต่ละจุด ใช้วัดความยาว ไม่ใช่แนวติดตั้ง",
+             "เส้นประคือท่อเหนือฝ้าจากตู้พักสายไปแต่ละจุด หลบคาน เสา ท่อน้ำ และบันไดในแบบ",
              "ความสูงวัดจากพื้นสำเร็จของชั้น"]
     if any(p["kind"] == "cctv" for p in page["points"]):
         notes.append("กล้องที่ประตูระบุห้องด้านในของประตูนั้น ตัวกล้องอยู่นอกบ้าน")
+    for point in page["points"]:
+        if drop := point.get("drop"):
+            text = (f"สี่เหลี่ยมข้าวหลามตัดคือจุดรับสายเน็ต ลูกศรคือสายจากแนวเขตด้านถนน ยาว "
+                    f"{drop['length_m']:.2f} ม. ผู้ให้บริการเป็นผู้เดินสาย")
+            notes.append(text + (" แนวนี้ผ่านเหนือส่วนของบ้าน ต้องตรวจก่อน" if drop["over_house"] else ""))
+    if crossed := [p["mark"] for p in page["points"] if p.get("crosses")]:
+        notes.append("ท่อยังผ่านคาน เสา หรือท่อน้ำ ต้องย้ายแนว " + ", ".join(crossed))
     notes += [f"ยังวางไม่ได้ {gap['reason']}" for gap in page["layout"]["gaps"] if gap["floor_id"] == page["floor"]["id"]]
     if unnamed:
         notes.append("ไม่มีที่ว่างเขียนรหัส " + ", ".join(unnamed))
@@ -242,7 +272,7 @@ def _draw_riser(c: pdf_canvas.Canvas, plan: Box, page: Row) -> None:
             c.setFont(bold, TEXT)
             c.drawCentredString(px, base + 28, point["mark"])
             c.setFont(regular, TEXT)
-            c.drawCentredString(px, base + 15, f"{point['cables']}xCat6")
+            c.drawCentredString(px, base + 15, f"{point['cables']}xCat6" if point["cables"] else "Fiber")
             c.setStrokeColor(INK_PRIMARY)
     level = foot + 40
     c.setStrokeColor(INK_PRIMARY)
@@ -266,6 +296,7 @@ def _draw_riser_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
 
     rows = [("ตู้พักสาย", "1 ตู้"), ("เต้ารับเน็ต/ทีวี", f"{counts['data_tv']} จุด"),
             ("WiFi ติดฝ้า", f"{counts['wifi']} จุด"), ("กล้องวงจรปิด", f"{counts['cctv']} จุด"),
+            ("จุดรับสายเน็ตเข้าบ้าน", f"{counts['entry']} จุด"),
             ("สาย Cat6 ตามแนวร่าง", shown(totals["cable_m"], "ม.")),
             ("สาย Cat6 รวมเผื่อ", shown(totals["cable_with_spare_m"], "ม.")),
             ("ท่อ uPVC 1/2 นิ้ว", shown(totals["conduit_m"], "ม."))]
@@ -273,7 +304,7 @@ def _draw_riser_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
         c, sx, sy + sh - 4, sw, section_title="จำนวนรวมทั้งหลัง", headers=("รายการ", "จำนวน"), rows=rows,
         col_ratios=(170, 90), right_align_cols={1}, font_size=TEXT, typo=typo, min_y=sy, require_complete=True) - 6
     notes = [f"ตู้พักสายอยู่ที่{names[str(layout['rack']['room_id'])]} ข้างเต้ารับเดิม สายทุกเส้นเดินกลับตู้นี้",
-             "ท่อหนึ่งเส้นต่อหนึ่งจุด ยังไม่รวมข้อต่อและกล่อง",
+             "ท่อหนึ่งเส้นต่อหนึ่งจุด ยังไม่รวมข้อต่อและกล่อง ท่อจุดรับเน็ตร้อยไฟเบอร์ของผู้ให้บริการ",
              "งบรวมเฉพาะตู้ เต้ารับ สาย ท่อ และค่าเดินสาย ไม่รวมตัวกล้อง เครื่องบันทึก และเครื่อง WiFi",
              *(str(text) for text in layout["holds"])]
     draw_go_eng_panel_notes(c, sx, cursor, sw, section_title="ข้อกำหนดและงานที่รอ", notes=notes, typo=typo, min_y=sy + 4)

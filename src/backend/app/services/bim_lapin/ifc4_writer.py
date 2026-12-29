@@ -464,7 +464,8 @@ def _write_coordination_routes(
         if kind == "cooling":
             fields.update(System=row["system"], OutdoorUnit=row["unit_id"])
         elif kind == "communication":
-            fields.update(System=row["system"], PointId=row["point_id"], Cables=f"{row['cables']} x Cat6")
+            fields.update(System=row["system"], PointId=row["point_id"],
+                          Cables=f"{row['cables']} x Cat6" if row["cables"] else "Fibre of the provider")
         elif kind != "conduit":
             fields.update(SourceModelHash=scene["sanitary"]["model_hash"], System=row["system"],
                           SiteStatus=scene["site_status"])
@@ -491,8 +492,10 @@ def _write_coordination_routes(
             fields.update(FromId=row["from"], ToId=row["to"], GeometryEvidence=row["basis"])
             # CentrelineLength is the indoor sanitary register used by the existing takeoff.
             lengths["NominalDiameter"] = row["dn_mm"] / 1000
-            lengths[{"conduit": "ConduitLength", "cooling": "CoolingPipeLength",
-                     "communication": "ConduitLength"}.get(kind, "SitePipeLength")] = row["length_m"]
+            overhead = row["basis"] == "provider_line_from_lot_boundary"
+            lengths["CableLength" if overhead else {
+                "conduit": "ConduitLength", "cooling": "CoolingPipeLength",
+                "communication": "ConduitLength"}.get(kind, "SitePipeLength")] = row["length_m"]
             if "liquid_mm" in row:
                 lengths["LiquidLineDiameter"] = row["liquid_mm"] / 1000
             if kind == "conduit":
@@ -502,7 +505,8 @@ def _write_coordination_routes(
                     fields["SharedLeg"] = "YES" if row["shared"] else "NO"
                 cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."
             elif kind == "communication":
-                cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."
+                cls, tail = (("IFCCABLESEGMENT", f",{tag},.CABLESEGMENT.") if overhead
+                             else ("IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."))
             else:
                 cls, tail = "IFCPIPESEGMENT", f",{tag},.NOTDEFINED."
                 if row.get("material"):
@@ -539,7 +543,8 @@ def _write_coordination_routes(
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
     # A place to coordinate, without a body, because no product is selected.
     products = {"data_tv": ("IFCOUTLET", "DATAOUTLET"), "wifi": ("IFCCOMMUNICATIONSAPPLIANCE", "NETWORKAPPLIANCE"),
-                "cctv": ("IFCAUDIOVISUALAPPLIANCE", "CAMERA"), "rack": ("IFCCOMMUNICATIONSAPPLIANCE", "NOTDEFINED")}
+                "cctv": ("IFCAUDIOVISUALAPPLIANCE", "CAMERA"), "rack": ("IFCCOMMUNICATIONSAPPLIANCE", "NOTDEFINED"),
+                "entry": ("IFCJUNCTIONBOX", "DATA")}
     for spot in scene.get("communication_points", []):
         sid, key = spot["floor_id"], f"communication:{spot['id']}"
         cls, kind = products[spot["kind"]]

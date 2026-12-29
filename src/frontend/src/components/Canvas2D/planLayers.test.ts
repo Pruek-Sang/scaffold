@@ -24,6 +24,9 @@ describe("plan layers", () => {
       "flat",
       "C-01:1",
       "CU-01:RF",
+      "DT-01:CD",
+      "RK-01",
+      "DT-01",
       "CU-01",
     ]);
     // The pipe from the air conditioner upstairs passes here on its way to its unit.

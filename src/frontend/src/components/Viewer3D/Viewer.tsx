@@ -39,6 +39,7 @@ import {
   describePart,
   describePipe,
   filterSectionHits,
+  isProviderLine,
   type Scene,
   type WallMode,
   type XYZ,
@@ -338,9 +339,15 @@ function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
         </strong>
         {split}
         <div>
-          Cat6 {route.cables} เส้น จาก {route.from} · ท่อ DN {route.dn_mm}
+          {isProviderLine(route)
+            ? "สายของผู้ให้บริการอินเทอร์เน็ต จากแนวเขตด้านถนน"
+            : `${route.cables ? `Cat6 ${route.cables} เส้น` : "ไฟเบอร์"} จาก ${route.from} · ท่อ DN ${route.dn_mm}`}
         </div>
-        <small>แนวร่างระดับฝ้าสำหรับวัดความยาว ตรวจแนวจริงก่อนฝังท่อ</small>
+        <small>
+          {isProviderLine(route)
+            ? "รอผู้ให้บริการยืนยันเสาต้นทางและความสูงสาย"
+            : "แนวร่างหลบคาน เสา ท่อน้ำ และบันไดในแบบ ตรวจหน้างานก่อนฝังท่อ"}
+        </small>
       </div>
     );
   function anchorOffset(id: string, point: XYZ, outlet: boolean) {
@@ -1025,7 +1032,10 @@ export default function Viewer({
                 <div>ม่วง · คอยล์ร้อนและท่อน้ำยา / ฟ้า · น้ำทิ้งแอร์</div>
               )}
               {layers.communication && (
-                <div>น้ำเงิน · เน็ตและทีวี / เขียว · WiFi / แดง · กล้อง</div>
+                <div>
+                  น้ำเงิน · เน็ตและทีวี / เขียว · WiFi / แดง · กล้อง / ม่วง ·
+                  จุดรับสายเน็ต
+                </div>
               )}
               {layers.conduits && <div>ชมพู · ไฟกำลัง / ส้ม · แสงสว่าง</div>}
               {selectedRoute && (

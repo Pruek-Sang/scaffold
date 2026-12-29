@@ -232,7 +232,7 @@ def _equipment_lines(
     def price(code: str, item: dict[str, Any], material: Decimal, labor: Decimal) -> dict[str, Any]:
         note = " · ".join(part for part in (book["note"], item.get("note")) if part)
         return dict(code=code, source=item["source"], url=item["url"], version=book["version"], origin="bundled",
-                    vat_basis=book["vat_basis"], note=note, material=material, labor=labor)
+                    vat_basis=item.get("vat_basis", book["vat_basis"]), note=note, material=material, labor=labor)
 
     for valve in valves:
         key, item = f"site_valve.{valve['mark']}", listed.get(valve["mark"])
@@ -277,6 +277,18 @@ def _equipment_lines(
                                quantity=float(extra), unit="m"),
                           price("AC-PIPE", cooling, Decimal(rate), Decimal(0)),
                           f"แนวท่อ {length:.2f} ม. หัก {cooling['included_pipe_m']:g} ม. ที่รวมในชุดติดตั้ง"))
+    surge = (calc.get("electrical") or {}).get("surge_protection")
+    if surge and "surge" in book:
+        for key, name, item in (("spd", "อุปกรณ์กันไฟกระชาก", surge), ("breaker", "เบรกเกอร์ของ SPD", surge["breaker"])):
+            rate = book["surge"].get(item["model"])
+            if rate is None:
+                gaps.append(f"surge.{key}")
+                continue
+            lines.append((dict(ref=f"surge.{key}", name=f"{name} {item['name']}", quantity=1, unit="each"),
+                          price(item["model"], {**rate, "vat_basis": "ASSUMED_EXCLUDED"}, Decimal(rate["amount"]), Decimal(0)),
+                          "หนึ่งชุดที่ตู้เมนตาม SLD"))
+        if surge["place"] is None:
+            gaps.append("surge.enclosure")
     layout = (calc.get("electrical") or {}).get("communication_layout")
     if layout and "communication" in book:
         rates, points = book["communication"], layout["points"]

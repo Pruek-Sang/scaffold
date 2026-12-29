@@ -16,10 +16,11 @@ from shapely.geometry import LineString, Point, Polygon
 from app.services.bim_lapin import compile_bim_3d_scene, render_ifc4_step
 from app.services.bim_lapin.scene_compiler import coordination_layers
 from app.services.calculators.boq_budget import _equipment_lines
+from app.services.calculators.conduit_detour import bodies_crossed
 from app.services.calculators.public_price_reference import equipment_price_snapshot
 from app.services.communication_layout import communication_layout, scope_note
 from app.services.generators.communication_sheet import communication_pages, draw_communication_page
-from tests.unit.test_split_ac_layout import PLAN, _house
+from tests.unit.test_split_ac_layout import PLAN, _house, _site
 
 RUN = "11111111-1111-4111-8111-111111111111"
 SPEC = "22222222-2222-4222-8222-222222222222"
@@ -33,7 +34,8 @@ def seed_roles() -> None:
 def _source(mirror: bool = False, swap: dict[str, str] | None = None) -> tuple[dict, list[dict]]:
     """The two storey house with an outside door, a window, and an outlet and a light in every room."""
     geometry = _house(mirror, swap)
-    geometry.update(design_run_id=RUN, spec_id=SPEC, pilot_layout={"mirror_x": mirror})
+    geometry.update(design_run_id=RUN, spec_id=SPEC, pilot_layout={"mirror_x": mirror},
+                    ancillary_geometry={"site_boundary_vertices": _site()})
     door_at, window_at = (6.1, 2.0) if mirror else (1.0, 5.0)
     geometry["openings"] = [
         {"id": "front", "floor_id": "f1", "wall_segment_id": "Living-0", "opening_type": "door",
@@ -63,7 +65,7 @@ def _layout(mirror: bool = False, swap: dict[str, str] | None = None, columns: t
 def test_points_stand_clear_in_their_rooms_and_each_length_is_its_path(mirror):
     geometry, devices, layout = _layout(mirror)
     assert layout["gaps"] == [] and "missing" not in layout
-    assert layout["quantities"]["points"] == {"data_tv": 3, "wifi": 2, "cctv": 1}
+    assert layout["quantities"]["points"] == {"data_tv": 3, "wifi": 2, "cctv": 1, "entry": 1}
     rack = layout["rack"]
     assert rack["room_id"] == "Living"
     shapes = {name: Polygon([(8 - x if mirror else x, y) for x, y in ((a, b), (c, b), (c, d), (a, d))])
@@ -73,7 +75,7 @@ def test_points_stand_clear_in_their_rooms_and_each_length_is_its_path(mirror):
     for point in layout["points"]:
         spot = (point["x_m"], point["y_m"])
         inside = shapes[point["room_id"]].covers(Point(spot))
-        assert inside == (point["kind"] != "cctv"), point
+        assert inside == (point["kind"] not in {"cctv", "entry"}), point
         if point["kind"] == "data_tv":
             near = min(math.dist(spot, (x, y)) for x, y, floor in outlets if floor == point["floor_id"])
             assert 0.25 - 1e-6 <= near <= 1.5
@@ -106,6 +108,39 @@ def test_points_follow_a_room_swap_and_keep_off_a_column():
     _g, _d, moved = _layout(columns=((point["x_m"], point["y_m"]),))
     again, = (p for p in moved["points"] if p["room_id"] == "Bed 1")
     assert math.dist((point["x_m"], point["y_m"]), (again["x_m"], again["y_m"])) > 0.15
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_the_internet_line_reaches_the_road_wall_clear_of_the_openings(mirror):
+    geometry, _devices, layout = _layout(mirror)
+    entry, = (p for p in layout["points"] if p["kind"] == "entry")
+    camera, = (p for p in layout["points"] if p["kind"] == "cctv")
+    spot = entry["x_m"], entry["y_m"]
+    assert entry["y_m"] == pytest.approx(-0.165) and entry["cables"] == 0 and entry["mark"] == "IN-01"
+    for low, high in ([(6.1, 7.0), (2.0, 3.0)] if mirror else [(1.0, 1.9), (5.0, 6.0)]):
+        assert not low - 0.3 < spot[0] < high + 0.3
+    assert math.dist(spot, (camera["x_m"], camera["y_m"])) >= 0.5
+    road, wall = entry["drop"]["path"]
+    assert (road, wall) == ([spot[0], -2.0, 5.5], [*spot, 2.6]) and entry["drop"]["over_house"] is False
+    geometry["ancillary_geometry"]["site_boundary_vertices"] = []
+    without = communication_layout(geometry, _devices, run_id=RUN)
+    assert [g["kind"] for g in without["gaps"]] == ["entry"] and without["quantities"]["points"]["entry"] == 0
+
+
+def test_a_conduit_goes_around_a_beam_and_a_pipe_of_the_run():
+    geometry, devices, base = _layout()
+    target = next(p for p in base["points"] if p["room_id"] == "Bed 1")
+    (ax, ay, az), (bx, by, _bz) = next(
+        (a, b) for a, b in zip(target["path"], target["path"][1:]) if a[2] == b[2] and math.dist(a, b) > 1)
+    x, y = (ax + bx) / 2, (ay + by) / 2
+    box = [round(v * 10000) for v in (x - 0.1, y - 0.1, az - 0.05, x + 0.1, y + 0.1, az + 0.05)]
+    frozen = {"schema": "scaffold.branch_obstacles/1", "ticks_per_mm": 10, "envelope_mm": 32.0, "gap_mm": 8.0,
+              "area": None, "rows": [{"kind": "pipe", "id": "P-1", "box": box}]}
+    assert bodies_crossed(target["path"], frozen) == [{"kind": "pipe", "id": "P-1"}]
+    moved = communication_layout(geometry, devices, run_id=RUN, obstacles=frozen)
+    again = next(p for p in moved["points"] if p["room_id"] == "Bed 1")
+    assert again["crosses"] == [] and again["length_m"] > target["length_m"]
+    assert again["path"][0] == target["path"][0] and again["path"][-1] == target["path"][-1]
 
 
 def test_a_room_without_an_outlet_and_a_floor_without_a_ceiling_keep_a_reason():
@@ -163,7 +198,7 @@ def test_the_budget_bills_the_drawn_points_once_and_an_earlier_book_does_not():
     billed = {row["ref"].removeprefix("communication."): (row["quantity"], float(price["material"])) for row, price, _ in lines}
     extra = sum(max(0, p["length_m"] - 20) for p in layout["points"])
     expected = {"rack": (1, 2500), "outlet": (3, 814), "cable": (totals["cable_with_spare_m"], 18.03),
-                "conduit": (totals["conduit_m"], 21.23), "work": (6, 1500)}
+                "conduit": (totals["conduit_m"], 21.23), "work": (7, 1500)}
     if extra:
         expected["work_extra"] = (pytest.approx(extra), 20)
     assert gaps == [] and billed == expected
@@ -186,11 +221,14 @@ def test_the_viewer_and_the_ifc_hold_the_same_points_and_conduits():
     layers = coordination_layers(scene)
     marks = [layout["rack"]["mark"], *(p["mark"] for p in layout["points"])]
     assert [p["id"] for p in layers["communication_points"]] == marks
-    assert {r["to"]: (r["length_m"], r["cables"]) for r in layers["communication_routes"]} == {
-        p["mark"]: (p["length_m"], p["cables"]) for p in layout["points"]}
+    entry, = (p for p in layout["points"] if p["kind"] == "entry")
+    assert {r["id"]: (r["length_m"], r["cables"]) for r in layers["communication_routes"]} == {
+        f"{p['mark']}:CD": (p["length_m"], p["cables"]) for p in layout["points"]} | {
+        "IN-01:DROP": (entry["drop"]["length_m"], 0)}
     text = render_ifc4_step(scene)
     assert [text.count(f"={name}(") for name in (
-        "IFCOUTLET", "IFCCOMMUNICATIONSAPPLIANCE", "IFCAUDIOVISUALAPPLIANCE", "IFCCABLECARRIERSEGMENT")] == [3, 3, 1, 6]
+        "IFCOUTLET", "IFCCOMMUNICATIONSAPPLIANCE", "IFCAUDIOVISUALAPPLIANCE", "IFCJUNCTIONBOX",
+        "IFCCABLECARRIERSEGMENT", "IFCCABLESEGMENT")] == [3, 3, 1, 1, 7, 1]
     assert ".DATAOUTLET." in text and ".CAMERA." in text
     assert "communication_points" not in coordination_layers(_scene(geometry, None))
 
