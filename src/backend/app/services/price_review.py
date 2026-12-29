@@ -97,6 +97,17 @@ def pending_review_problems(
     return problems
 
 
+def _first_wording(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The row with the note of the frozen price edition, as Runs before 25 December 2026 saved it."""
+    from app.services.calculators.public_price_reference import _WORDING, _edition
+
+    current = _WORDING.get(str((row or {}).get("code")), {}).get("note")
+    if row is None or current is None or row.get("note") != current:
+        return row
+    item = next(item for item in _edition()["items"].values() if item["ref_key"] == row["code"])
+    return {**row, "note": item["note_th"]}
+
+
 def verify_budget(data: Any, review: dict[str, Any], saved: dict[str, Any] | None) -> None:
     """Re-price from the same Run and frozen books. Totals alone cannot prove coverage."""
     from app.services.calculators.boq_budget import build_budget
@@ -124,7 +135,7 @@ def verify_budget(data: Any, review: dict[str, Any], saved: dict[str, Any] | Non
         original = indexed(expected[field])
         frozen = indexed(saved[field])
         for key in sorted(original.keys() | frozen.keys()):
-            if original.get(key) != frozen.get(key):
+            if frozen.get(key) not in (original.get(key), _first_wording(original.get(key))):
                 raise ValueError(f"Inconsistent budget {run}/{field}/{key}")
     for field, value in expected.items():
         if field not in {"items", "covered", "pipe_accessories"} and saved[field] != value:

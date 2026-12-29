@@ -142,6 +142,21 @@ def _terrace_seal(geometry: dict[str, Any]) -> list[tuple[str, float]]:
             for deck in terrace_decks(geometry)]
 
 
+# Rows that joined the list on 25 and 26 December 2026, before measured work had a rate book.
+_ADDED_WITHOUT_RATES = frozenset({"unbilled.lintel", "unbilled.pile"})
+
+
+def _absent_when_issued(data: GeneratorInput) -> frozenset[str]:
+    """Rows the saved budget of this Run was issued without.
+
+    They were never in its total. Adding one on replay would refuse every workbook of the Run.
+    """
+    issued = (data.spec_json.get("boq_budget") or {}).get("scope_resolution")
+    if not issued or data.spec_json.get("unbilled_price_reference"):
+        return frozenset()
+    return _ADDED_WITHOUT_RATES - {row["ref"] for row in issued}
+
+
 def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     geometry = data.spec_json.get("architecture_geometry")
     if not isinstance(geometry, dict):
@@ -159,6 +174,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         [p["material"], p["diameter_mm"]] != book["site_pipes"][f"unbilled.{key}"][:2] for p in found)}
     if book and not _assumed_piles(data, book["pile"]["safe_load_kn"]):
         unmatched.add("unbilled.pile")
+    absent = _absent_when_issued(data)
     for ref, name, unit, parts, missing in (
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
@@ -192,7 +208,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
          "เลือกระบบกันซึม"),
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)
-        if quantity > 0:
+        if quantity > 0 and ref not in absent:
             priced = bool(book) and ref not in unmatched
             rows.append(dict(
                 ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
