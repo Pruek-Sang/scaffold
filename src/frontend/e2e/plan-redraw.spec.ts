@@ -240,6 +240,12 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
   const look = async (name: string) => {
     await page.waitForTimeout(400);
     await page.evaluate(() => window.scrollTo(0, 0));
+    // The room list can gain a horizontal scrollbar when the floor changes.
+    const rooms = page.locator(".canvas-room-navigator");
+    await expect(rooms).toBeVisible();
+    const navBottom = await rooms.evaluate((el) => el.getBoundingClientRect().bottom);
+    const planTop = await stage.evaluate((el) => el.getBoundingClientRect().top);
+    expect(planTop - navBottom, name).toBeGreaterThanOrEqual(4);
     const png = await stage.screenshot({
       path: test.info().outputPath(`${name}.png`),
     });

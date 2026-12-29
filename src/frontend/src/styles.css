@@ -3457,11 +3457,13 @@ fieldset.canvas-tool-section {
   max-width: calc(100% - 145px);
   gap: 4px;
   overflow-x: auto;
+  /* Leave clearance above the plan when Windows reserves scrollbar space. */
+  scrollbar-width: thin;
   border: 1px solid rgba(105, 117, 126, 0.48);
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.94);
-  padding: 4px;
-  box-shadow: 0 4px 14px rgba(8, 10, 13, 0.16);
+  padding: 2px 4px;
+  box-shadow: 0 1px 4px rgba(8, 10, 13, 0.16);
 }
 
 .canvas-room-navigator button {
