@@ -2549,10 +2549,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
             check_axes(files["BIM-MODEL"].decode("utf8"), viewer, electrical,
                        calculations["sanitary"]["route_measurements"]["site_works"], legs)
-            from tests.helpers.wall_device_readback import pipes_over_wall_devices
+            from tests.helpers.wall_device_readback import pipes_over_wall_devices, pipes_over_windows
 
             blocked = pipes_over_wall_devices(viewer["layers"], {s["id"]: s["elevation_m"] for s in viewer["storeys"]})
             assert blocked == [] and "pipes_before_devices" not in calculations["sanitary"]["route_measurements"], (case, blocked)
+            blocked = pipes_over_windows(viewer["layers"], scene["openings"])
+            assert blocked == [], (case, blocked)
             labels = {d["id"]: d["label"] for d in devices}
             for circuit in electrical["circuits"]:
                 key, route = circuit["circuit_id"], circuit["branch_route"]
