@@ -47,7 +47,7 @@ SCALES = (20, 25, 30, 40, 50, 60, 75, 100)
 # One sheet for each system of a floor, so that a 2 m bathroom stays readable with every mark.
 SHEETS = (("น้ำทิ้งและโสโครก", ("drain", "soil")), ("น้ำดี", ("supply",)), ("ท่ออากาศ", ("vent",)))
 SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "soil": "น้ำโสโครก", "vent": "ท่ออากาศ"}
-KINDS = {"elbow": "ข้องอ", "tee": "สามทาง", "branch_assembly": "ชุดแยกหลายทาง", "coupling": "ข้อต่อตรง",
+KINDS = {"elbow": "ข้องอ", "tee": "สามทาง", "branch_assembly": "ชุดแยกหลายทาง", "wye": "วาย 45° พร้อมข้องอ 45°", "coupling": "ข้อต่อตรง",
          "reducer": "ข้อลด", "hanger": "ที่แขวนท่อแนวราบ", "vertical_guide": "ตัวรัดท่อแนวดิ่ง"}
 ENDS = {"toward main stack": "ท่อดิ่งหลัก", "toward septic/tank": "ถังบำบัด", "from main supply": "เมนน้ำดี",
         "toward roof vent": "ท่ออากาศ", "to preliminary roof terminal": "ปลายหลังคา",
@@ -123,7 +123,10 @@ def valve_rows(works: dict[str, Any] | None, budget: dict[str, Any] | None = Non
         ("V-01", "วาล์วหลังมิเตอร์", "SW-02", 0), ("V-02", "วาล์วเข้าถังพร้อมลูกลอย", "SW-02", -1),
         ("V-03", "วาล์วออกถัง", "SW-03", 0), ("V-04", "วาล์วหลังปั๊ม", "SW-04", 0),
         ("CV-01", "เช็ควาล์วหลังปั๊ม", "SW-04", 0),
+        ("V-05", "วาล์วบายพาส ปกติปิด", "SW-05", -1), ("CV-02", "เช็ควาล์วบายพาส", "SW-05", -1),
     ):
+        if mark in {"V-05", "CV-02"} and mark not in drafted and pipe_id not in pipes:
+            continue  # A Run without a pump bypass
         pipe = pipes.get(pipe_id)
         if mark not in drafted or pipe is None:
             raise ValueError(f"Drafted valve {mark} has no pipe")

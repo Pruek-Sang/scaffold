@@ -1017,7 +1017,7 @@ export default function Viewer({
               />
               {layers.site && (
                 <div>
-                  น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง{" "}
+                  น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง / ส้ม · ท่ออากาศ{" "}
                   {s.layers.site_status === "PARTIAL" && " (ข้อมูลบางส่วน)"}
                 </div>
               )}
@@ -1047,6 +1047,10 @@ export default function Viewer({
           )}
           {housePipes.length > 0 && (
             <div className="bim-route-details">
+              <div>
+                น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง / น้ำตาล · น้ำโสโครก / ส้ม ·
+                ท่ออากาศ
+              </div>
               <select
                 aria-label="เลือกท่อในบ้าน"
                 value={selectedPipe?.id ?? ""}

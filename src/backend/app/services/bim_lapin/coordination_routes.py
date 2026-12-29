@@ -40,7 +40,7 @@ def bind_routes(
             values = [node.get(k) for k in ("x_m", "y_m", "level_m")]
             if node.get("level_out_m") is not None:
                 values.append(node["level_out_m"])
-            if (node.get("system") not in ("supply", "drain")
+            if (node.get("system") not in ("supply", "drain", "vent")
                     or not all(type(v) in (float, int) and math.isfinite(v) for v in values)):
                 raise ValueError(f"Invalid site anchor {key}")
             anchors[key] = {**node, "floor_id": storeys[0]["id"], "design_run_id": run_id}
@@ -54,7 +54,10 @@ def bind_routes(
                        or not all(type(v) in (float, int) and math.isfinite(v) for v in point) for point in points)):
             raise ValueError(f"Invalid coordination route {uid}")
         if site:
-            if any(anchors[row[k]]["system"] != row.get("system") for k in ("from", "to")):
+            # The vent of a treatment tank starts at a tank that belongs to the drains.
+            if any(anchors[row[k]]["system"] != row.get("system") and not (
+                    row.get("system") == "vent" and k == "from" and anchors[row[k]]["kind"] == "treatment_tank")
+                   for k in ("from", "to")):
                 raise ValueError(f"Site route {uid} crosses incompatible systems")
         else:
             circuit = row.get("circuit_id")

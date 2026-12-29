@@ -11,6 +11,8 @@ import {
 } from "./scene";
 import {
   metricBox,
+  pipeTints,
+  siteNodeGeometry,
   metricCylinder,
   applyView,
   buildModel,
@@ -144,6 +146,30 @@ describe("3D coordination", () => {
     disposeModel(root);
     s.layers.site_routes[0]!.length_m = 3;
     expect(() => validateScene(s, "p", "r")).toThrow();
+  });
+  it("draws a site body at its frozen size and colours each pipe system", () => {
+    const size = (geometry: THREE.BufferGeometry) => {
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      return max.clone().sub(min).toArray();
+    };
+    const node = { id: "ST-01", name: "ST-01", floor_id: "f", x_m: 1, y_m: 2 };
+    const tank = siteNodeGeometry({
+      ...node,
+      level_m: -0.5,
+      diameter_m: 1.5,
+      top_m: -0.2,
+      bottom_m: -2,
+    });
+    size(tank).forEach((v, i) => expect(v).toBeCloseTo([1.5, 1.5, 1.8][i]!, 1));
+    expect(tank.boundingBox!.max.z).toBeCloseTo(-0.2);
+    const chamber = siteNodeGeometry({ ...node, level_m: -0.6, side_m: 0.6 });
+    size(chamber).forEach((v, i) =>
+      expect(v).toBeCloseTo([0.6, 0.6, 0.7][i]!, 5),
+    );
+    const point = siteNodeGeometry({ ...node, level_m: 0 });
+    expect(size(point)[2]).toBeCloseTo(0.16);
+    expect(new Set(Object.values(pipeTints)).size).toBe(4);
   });
   it("shows an outdoor unit at its catalogue size with its pipes on one switch", () => {
     const s = sample();

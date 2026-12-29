@@ -89,7 +89,13 @@ export interface CoolingUnit extends Position {
 export interface SiteNode {
   id: string;
   design_run_id?: string;
-  system?: "supply" | "drain";
+  system?: "supply" | "drain" | "vent";
+  kind?: string;
+  /** Plan size and levels of a body whose size is in the run. */
+  diameter_m?: number;
+  side_m?: number;
+  top_m?: number;
+  bottom_m?: number;
   level_out_m?: number | null;
   segment_id?: string;
   name: string;
@@ -167,7 +173,9 @@ export interface Scene {
       conductors: number;
       shared?: boolean;
     })[];
-    site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
+    site_routes?: (CoordinationRoute & {
+      system: "supply" | "drain" | "vent";
+    })[];
     site_nodes?: SiteNode[];
     cooling_units?: CoolingUnit[];
     cooling_routes?: CoolingRoute[];
@@ -212,12 +220,19 @@ export function invalidRoutes(
     return true;
   const anchors = new Map(nodes.map((n) => [n.id, n] as const));
   for (const route of s.layers.site_routes ?? []) {
-    if (route.system !== "supply" && route.system !== "drain") return true;
+    if (!["supply", "drain", "vent"].includes(route.system)) return true;
     for (const id of [route.from, route.to]) {
       const anchor = anchors.get(id);
       if (
         !anchor ||
-        (anchor.system !== undefined && anchor.system !== route.system)
+        (anchor.system !== undefined &&
+          anchor.system !== route.system &&
+          // The vent of the treatment tank starts at a tank of the drains.
+          !(
+            route.system === "vent" &&
+            id === route.from &&
+            anchor.kind === "treatment_tank"
+          ))
       )
         return true;
     }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { ElementRange, Scene, XYZ, WallMode } from "./scene";
+import type { ElementRange, Scene, SiteNode, XYZ, WallMode } from "./scene";
 
 export interface PickedElement {
   id: string;
@@ -81,6 +81,13 @@ const colors: Record<string, string> = {
   site: "#00866b",
   cooling: "#7257d6",
   communication: "#0b6e99",
+};
+/** One colour for each pipe system, in the house and on the site. */
+export const pipeTints: Record<string, string> = {
+  supply: "#1179cd",
+  drain: "#00866b",
+  soil: "#5a4632",
+  vent: "#c27a3a",
 };
 const inWall = new Set(["lintel", "sill_beam", "lintel_post"]);
 const mep = new Set([
@@ -167,6 +174,21 @@ export function metricBox(center: XYZ, size: XYZ) {
   )
     throw new Error("Invalid box");
   return new THREE.BoxGeometry(...size).translate(...center);
+}
+/** A body with a size in the run is drawn at that size. Any other point stays a small ball. */
+export function siteNodeGeometry(node: SiteNode) {
+  const { x_m: x, y_m: y, level_m: z } = node;
+  const low = node.bottom_m;
+  const high = node.top_m;
+  if (node.diameter_m && low !== undefined && high !== undefined)
+    return metricCylinder([x, y, low], [x, y, high], node.diameter_m / 2);
+  if (node.side_m) {
+    // The cover of a chamber is at the assumed ground level.
+    const base = z - 0.1;
+    if (base < 0)
+      return metricBox([x, y, base / 2], [node.side_m, node.side_m, -base]);
+  }
+  return new THREE.SphereGeometry(0.08, 12, 8).translate(x, y, z);
 }
 export function metricCylinder(a: XYZ, b: XYZ, r: number) {
   const from = new THREE.Vector3(...a),
@@ -299,12 +321,18 @@ export function buildModel(s: Scene, study = true) {
   for (const r of s.layers.xyz)
     r.points.slice(1).forEach((end, i) => {
       const start = r.points[i]!;
-      if (start.some((v, j) => v !== end[j]))
-        add(
-          metricCylinder(start, end, r.dn_mm / 2000),
-          "sanitary",
-          r.id,
-        ).userData.floor_id = r.floor_id;
+      if (!start.some((v, j) => v !== end[j])) return;
+      const m = add(
+        metricCylinder(start, end, r.dn_mm / 2000),
+        "sanitary",
+        r.id,
+      );
+      const tint = pipeTints[r.system];
+      Object.assign(m.userData, { floor_id: r.floor_id, tint });
+      if (tint) {
+        m.material.color.set(tint);
+        m.material.emissive.set(tint);
+      }
     });
   for (const unit of s.layers.cooling_units ?? []) {
     const outline = new THREE.Shape(
@@ -321,7 +349,7 @@ export function buildModel(s: Scene, study = true) {
     Object.assign(m.userData, { floor_id: unit.floor_id });
   }
   const tints: Record<string, string> = {
-    supply: "#1179cd",
+    ...pipeTints,
     condensate: "#3f9dc4",
     refrigerant: colors.cooling!,
     data_tv: colors.communication!,
@@ -379,15 +407,7 @@ export function buildModel(s: Scene, study = true) {
     });
   }
   for (const node of s.layers.site_nodes ?? []) {
-    const m = add(
-      new THREE.SphereGeometry(0.08, 12, 8).translate(
-        node.x_m,
-        node.y_m,
-        node.level_m,
-      ),
-      "site",
-      node.id,
-    );
+    const m = add(siteNodeGeometry(node), "site", node.id);
     Object.assign(m.userData, { floor_id: node.floor_id, anchor: true });
   }
   // Study routes. They never enter the exported model, because no arrangement is chosen.

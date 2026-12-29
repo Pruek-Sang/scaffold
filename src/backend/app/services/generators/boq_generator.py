@@ -50,6 +50,7 @@ from app.services.generators.electrical_route_sheet import electrical_route_book
 from app.services.generators.pipe_line_sheet import line_book_sheets, line_register, valve_rows
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
 from app.services.generators.floor_finish_codes import floor_code_rows, floor_code_sheet
+from app.services.generators.site_parts_sheet import site_parts_book
 from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
     PR4, add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
@@ -1244,6 +1245,7 @@ class BOQGenerator(BaseGenerator):
                     line_book_sheets(wb, register, lines, valve_rows(site_works, input_data.spec_json.get("boq_budget")))
             if site_works:
                 site_works_sheet(wb, site_works)
+                site_parts_book(wb, site_works)
         if self._doc_code == "BOQ-ELEC":
             electrical = input_data.calc_results.get("electrical") or {}
             if routed_circuits(electrical):

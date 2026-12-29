@@ -11,6 +11,7 @@ from typing import Any
 from app.services.calculators.sanitary import (
     daily_water_demand,
     dfu_total,
+    household_tank_minimum,
     pump_power,
     resolve_sanitary_profiles,
     septic_tank_size,
@@ -205,6 +206,9 @@ def resolve_sanitary_document_source(
             "septic.sludge_allowance_l",
             allow_zero=True,
         ),
+        # Runs before the household minimum have no occupants here and keep the formula alone.
+        occupants=(None if septic.get("occupants") is None
+                   else _positive_float(septic["occupants"], "septic.occupants")),
     )
     _assert_mapping_scalars(septic, expected_septic, "septic")
 
@@ -271,6 +275,7 @@ def resolve_sanitary_document_source(
         "septic_basis": {
             "retention_days": expected_septic["retention_days"],
             "sludge_allowance_l": expected_septic["sludge_allowance_l"],
+            **({"occupants": expected_septic["occupants"]} if "occupants" in expected_septic else {}),
         },
         "pump_basis": {
             "flow_m3_s": pump_flow,
@@ -447,6 +452,9 @@ def verify_sanitary_evidence_manifest(manifest: dict[str, Any]) -> list[str]:
             "septic.sludge_allowance_l",
             allow_zero=True,
         )
+        if septic_basis.get("occupants") is not None:
+            legal = household_tank_minimum(_positive_float(septic_basis["occupants"], "septic.occupants"))
+            septic_volume = max(septic_volume, legal[0]) if legal else septic_volume
         pump_basis = _required_mapping(inputs.get("pump_basis"), "pump_basis")
         pump_w = (
             1000.0

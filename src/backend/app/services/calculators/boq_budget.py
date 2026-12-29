@@ -11,7 +11,7 @@ from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
     breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
     masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot,
-    unbilled_price_snapshot, wet_door_price_snapshot,
+    site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -227,6 +227,7 @@ def _equipment_lines(
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []
+    listed = {**book["valves"], **(spec.get("site_parts_price_reference") or {}).get("valves", {})}
 
     def price(code: str, item: dict[str, Any], material: Decimal, labor: Decimal) -> dict[str, Any]:
         note = " · ".join(part for part in (book["note"], item.get("note")) if part)
@@ -234,7 +235,7 @@ def _equipment_lines(
                     vat_basis=book["vat_basis"], note=note, material=material, labor=labor)
 
     for valve in valves:
-        key, item = f"site_valve.{valve['mark']}", book["valves"].get(valve["mark"])
+        key, item = f"site_valve.{valve['mark']}", listed.get(valve["mark"])
         if valve["tank_allowance"]:
             continue
         if item is None or item["dn_mm"] != valve["dn_mm"]:
@@ -358,6 +359,8 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                     raise ValueError(f"Duplicate rain pipe rate source {ref}")
                 rain_sizes[ref] = diameter
     unbilled = spec.get("unbilled_price_reference")
+    if spec.get("site_parts_price_reference") not in (None, site_parts_price_snapshot()):
+        raise ValueError("Invalid site parts price reference")
     if unbilled is not None and unbilled not in (unbilled_price_snapshot(), unbilled_price_snapshot(1)):
         raise ValueError("Invalid unbilled price reference")
     amounts: list[dict[str, Any]] = []
@@ -377,9 +380,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     register = sanitary.get("route_measurements") or {}
     parts = register.get("accessories", [])
     if parts:
-        from app.services.calculators.pipe_accessories import EDITION
+        from app.services.calculators.pipe_accessories import EDITIONS
 
-        if (register.get("accessory_edition") != EDITION or len({p["id"] for p in parts}) != len(parts)
+        if (register.get("accessory_edition") not in EDITIONS or len({p["id"] for p in parts}) != len(parts)
                 or any(p["ref"] not in allowance or not p["pipe_ids"] or not set(p["pipe_ids"]) <= routes.keys()
                        or p["material_thb"] <= 0 for p in parts)):
             raise ValueError("Invalid pipe accessory register")
@@ -661,6 +664,21 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     lines, gaps = _equipment_lines(spec, data.calc_results, valve_rows(works), traps)
     for row, price, basis in lines:
         record(row, "equipment", price, basis)
+    if parts_book := spec.get("site_parts_price_reference"):
+        from app.services.sanitary_site_parts import part_lines
+
+        priced_parts, open_parts = part_lines(works, parts_book)
+        gaps += open_parts
+        for ref, name, quantity, unit, code, basis in priced_parts:
+            listed_rate = parts_book["rates"][code]
+            if listed_rate.get("pipe_code"):
+                unit_rate = pipe_rate(listed_rate["pipe_code"])
+            else:
+                material = Decimal(listed_rate["material"])
+                unit_rate = dict(code=code, source=listed_rate["source"], url=listed_rate["url"], origin="bundled",
+                                 version=parts_book["version"], vat_basis=parts_book["vat_basis"], note=parts_book["note"],
+                                 material=material, labor=material * Decimal("0.30"))
+            record(dict(ref=ref, name=name, quantity=quantity, unit=unit), "equipment", unit_rate, basis)
 
     subtotal = sum_thb(row["total_price_thb"] for row in amounts)
     included = sum_thb(row["total_price_thb"] for row in amounts if row["vat_basis"] == "VAT_INCLUDED")

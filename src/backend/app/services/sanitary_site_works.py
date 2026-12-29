@@ -149,8 +149,12 @@ def _pump(electrical: dict[str, Any]) -> tuple[XY, str]:
 def design_site_works(
     rows: list[dict[str, Any]], scene: dict[str, Any], panel: dict[str, Any] | None,
     model: SanitaryRouteModel, sanitary: dict[str, Any], electrical: dict[str, Any],
+    choice: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Draft drainage and water separately, so a missing input of one never hides the other."""
+    """Draft drainage and water separately, so a missing input of one never hides the other.
+
+    `choice` is the frozen `site_parts` of a Run. A Run without it keeps the works it was issued with.
+    """
     works: dict[str, Any] = {"nodes": [], "pipes": []}
     missing: dict[str, str] = {}
     site = None
@@ -168,6 +172,10 @@ def design_site_works(
             works["nodes"] += part.pop("nodes")
             works["pipes"] += part.pop("pipes")
             works.update(part)
+        if choice is not None and works["pipes"]:
+            from app.services.sanitary_site_parts import add_site_parts
+
+            works = add_site_parts(site, works, sanitary, choice)
     status = "DRAFTED" if not missing else "PARTIAL" if works["pipes"] else "NEEDS_INPUT"
     return {"schema": SCHEMA, "status": status, **works, "missing": missing,
             "assumptions": ASSUMPTIONS, "holds": HOLDS, "construction_release": False}
@@ -272,6 +280,10 @@ class _Site:
                 "treatment": {
                     "occupants": (sanitary.get("demand_basis") or {}).get("occupants"),
                     "needed_l": septic.get("volume_l"), "litres": litres, "body_model": origin["body_model"],
+                    **({"legal_minimum_l": septic["legal_minimum_l"],
+                        "legal_governs": bool(septic["legal_minimum_l"])
+                        and septic["legal_minimum_l"] > septic["calculated_volume_l"]}
+                       if "legal_minimum_l" in septic else {}),
                     "lid_m": round(max(0.0, inlet_z + 0.25), 3),
                     "house_gap_m": round(treatment.distance(self.house), 3),
                     "boundary_gap_m": round(min(ts, lot.width - ts, tv, lot.depth - tv) - body / 2, 3)},
@@ -444,7 +456,8 @@ def feed_head(works: dict[str, Any], check: dict[str, Any] | None) -> dict[str, 
     """Add the measured tank and pump pipes to the head check, which assumes one straight rise."""
     from app.services.calculators.sanitary import hazen_williamns_head_loss
 
-    feed = [row for row in works["pipes"] if row["system"] == "supply" and row["material"]]
+    # The bypass is closed while the pump works.
+    feed = [row for row in works["pipes"] if row["system"] == "supply" and row["material"] and row["id"] != "SW-05"]
     bore = {20: 16.2, 32: 26.2}.get(feed[0]["diameter_mm"]) if feed else None
     if not check or bore is None:
         return {}

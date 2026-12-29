@@ -860,9 +860,34 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert pipe["id"] not in rows
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 site_plan, site_views, profiles = (" ".join(plan[i].get_text().split()) for i in (-3, -2, -1))
+            parts = works["parts"]
+            # Every part has a place. A reason instead of a part means this pilot lost it.
+            assert not parts["missing"], parts["missing"]
+            assert {"SW-05", "SV-01"} <= {pipe["id"] for pipe in works["pipes"]}
+            cleanouts = {row["id"] for row in parts["cleanouts"]}
+            assert cleanouts == {n["id"] for n in works["nodes"] if n["kind"] == "cleanout"} and cleanouts
             for item in (*works["nodes"], *works["pipes"]):
-                assert item["id"] in outside_book and item["id"] in site_plan
-            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"])
+                assert item["id"] in outside_book and (item["id"] in site_plan or item["id"] in cleanouts)
+            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"] if node["id"] not in cleanouts)
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                parts_page, = [text for page in plan if "SITE PARTS AND CLEANOUTS" in (
+                    text := " ".join(page.get_text().split())) and "บายพาส ท่ออากาศ และข้อต่ออ่อน" in text]
+            part_book = {line[0]: line for line in sanitary_book["อุปกรณ์ท่อนอกบ้าน"].values}
+            for key in (*cleanouts, "FJ-01", "FJ-02"):
+                assert key in parts_page and key in part_book, key
+            assert {"SW-05", "SV-01", "VT-01", "BP-01", "BP-02"} <= set(parts_page.split())
+            traps = [row for row in parts["traps"] if row["integral"] is None]
+            assert {row["tag"] for row in parts["traps"]} <= part_book.keys()
+            expected = {f"trap.{row['fixture_id']}" for row in traps} | {
+                f"{kind}.{key}" for key in cleanouts for kind in ("cleanout", "cleanout.pipe")} | {
+                "flexible_joint.FJ-01", "flexible_joint.FJ-02", "tank_vent.SV-01"}
+            billed = {row["ref"]: row for row in run["input_snapshot"]["boq_budget"]["items"]
+                      if row["ref"].startswith(("trap.", "cleanout.", "flexible_joint.", "tank_vent."))}
+            assert billed.keys() == expected and all(row["total_price_thb"] > 0 for row in billed.values())
+            vent, = [pipe for pipe in works["pipes"] if pipe["id"] == "SV-01"]
+            assert billed["tank_vent.SV-01"]["quantity"] == vent["length_m"]
+            septic = calculations["sanitary"]["septic"]
+            assert septic["legal_minimum_l"] <= septic["volume_l"] <= septic["recommended_size_l"]
             assert {"ST-01", "WT-01", "PU-01", "IN-01", "OUT-01"} <= set(profiles.split())
             # Each bathroom has a plan and four walls that show the fixtures and connections of this Run.
             fixtures = run["input_snapshot"]["sanitary_layout"]["fixtures"]
@@ -2202,7 +2227,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert f"{row[6]} {row[7]:.3f} {row[8]:.3f} {row[9]:.3f}" in text, row[1]
         pipes = {pipe["id"]: pipe for pipe in register["site_works"]["pipes"]}
         valves = {row[0]: row for row in book["รหัสแนวท่อ"].values if str(row[0]).startswith(("V-", "CV-"))}
-        assert valves.keys() == {"V-01", "V-02", "V-03", "V-04", "CV-01"} <= set(printed)
+        assert valves.keys() == {"V-01", "V-02", "V-03", "V-04", "V-05", "CV-01", "CV-02"} <= set(printed)
         for mark, row in valves.items():
             pipe = pipes[row[2]]
             assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
@@ -2210,7 +2235,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         # Each valve is paid for once: in the tank allowance, or as its own line of the same budget.
         budget = run["input_snapshot"]["boq_budget"]
         lines = {r["ref"]: r for r in budget["items"] if r["ref"].startswith("site_valve.")}
-        assert lines.keys() == {"site_valve.V-01", "site_valve.V-04", "site_valve.CV-01"}, lines
+        assert lines.keys() == {f"site_valve.{mark}" for mark in ("V-01", "V-04", "V-05", "CV-01", "CV-02")}, lines
         assert not budget.get("equipment_gaps"), budget["equipment_gaps"]
         traps = {f"grease_trap.{n['id']}" for n in register["site_works"]["nodes"] if n["kind"] == "grease_trap"}
         assert traps and traps == {r["ref"] for r in budget["items"] if r["ref"].startswith("grease_trap.")}

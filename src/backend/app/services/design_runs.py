@@ -1623,6 +1623,9 @@ async def execute_design_run(
 
             runtime_snapshot["pipe_dimension_profile"] = pipe_profile
             runtime_snapshot["site_drain_lane_version"] = 1
+            from app.services.sanitary_site_parts import frozen_choice
+
+            runtime_snapshot["site_parts"] = frozen_choice(runtime_snapshot.get("brief_configuration"))
             if any(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY].get(key)
                    for key in ("hip_drainage_rule", "roof_draft_design_basis")):
                 runtime_snapshot["rain_pipe_dimension_profile"] = pipe_profile
@@ -2176,7 +2179,7 @@ async def execute_design_run(
             from app.services.calculators.public_price_reference import (
                 breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
                 masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
-                septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
+                septic_price_snapshot, site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
             )
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
@@ -2188,6 +2191,8 @@ async def execute_design_run(
             runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()
             runtime_snapshot["unbilled_price_reference"] = unbilled_price_snapshot()
+            if runtime_snapshot.get("site_parts"):
+                runtime_snapshot["site_parts_price_reference"] = site_parts_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
             if runtime_spec.wall_type.value == "brick_plaster":
                 runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()
@@ -2232,6 +2237,10 @@ async def execute_design_run(
             site_works = route_register.get("site_works") or {}
             if site_works.get("missing"):
                 all_warnings.append("ยังร่างท่อนอกบ้านไม่ครบ: " + " · ".join(sorted(set(site_works["missing"].values()))))
+            if (site_works.get("parts") or {}).get("missing"):
+                all_warnings.append("ยังวางอุปกรณ์ท่อนอกบ้านไม่ได้: " + " · ".join(site_works["parts"]["missing"].values()))
+            if (site_works.get("soakaway") or {}).get("status") in {"HOLD", "NOT_FEASIBLE"}:
+                all_warnings.append("ปลายน้ำทิ้ง: " + site_works["soakaway"]["reason"])
             if site_works.get("meets_design_head") is False:
                 all_warnings.append("เฮดที่รวมท่อจากถังน้ำถึงบ้านเกินค่าออกแบบของปั๊ม ต้องทวนรุ่นปั๊มหรือขนาดท่อ")
         elif runtime_snapshot.get("pilot_pipe_study_version"):

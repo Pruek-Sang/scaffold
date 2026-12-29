@@ -148,6 +148,27 @@ def _communication_rates(shop: str) -> dict[str, Any]:
     }
 
 
+def site_parts_price_snapshot() -> dict[str, Any]:
+    """Cleanouts, traps, flexible joints and the pump bypass. SCG list prices of 1 May 2025 and shop prices."""
+    scg = "https://npi-pipe.com/file_pdf/library_19/778LP-SCG%20PIPE-1-MAY-2025_small.pdf#page="
+    shop = "https://www.homepro.co.th/p/"
+    valves = equipment_price_snapshot()["valves"]
+    return {
+        "version": "th-site-parts-20261229-v1", "captured_date": "2026-12-29", "vat_basis": "VAT_INCLUDED",
+        "note": "ราคาตั้ง SCG 1 พ.ค. 2568 และราคาหน้าร้าน 29 ธ.ค. 2569 แรงประมาณ 30% ของวัสดุ รอใบเสนอราคา",
+        "valves": {"V-05": valves["V-04"], "CV-02": valves["CV-01"]},
+        "rates": {
+            # Wye 193.50, 45 degree elbow 84.60 and the 250 baht brass cap.
+            "CLEANOUT-100": {"material": "528.10", "url": shop + "1284193",
+                             "source": "SCG 2568 · วาย 4 นิ้ว 193.50 + ข้องอ 45° 84.60 + HomePro ฝาล้างท่อทองเหลือง SCG 4 นิ้ว 250"},
+            "P-TRAP-50": {"material": "266.00", "source": "SCG 2568 · พีแทรฟมีช่องระบาย 2 นิ้ว", "url": scg + "21"},
+            "FLEX-100": {"material": "287.00", "source": "HomePro · ข้อต่ออ่อน DOS 4 นิ้ว ยาว 200 มม.",
+                         "url": shop + "1190548"},
+            "PIPE-PVC-50": {"pipe_code": "SAN-PVC-2"}, "PIPE-PVC-100": {"pipe_code": "SAN-PVC-4"},
+        },
+    }
+
+
 def unbilled_price_snapshot(edition: int = 2) -> dict[str, Any]:
     """Rates of the work that the model measures and no bill row carries. Codes without an amount use the regional book.
 
