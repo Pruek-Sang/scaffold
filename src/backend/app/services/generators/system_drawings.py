@@ -121,16 +121,20 @@ def _scene(input_data: GeneratorInput, geometry: Mapping[str, Any]) -> Row:
 def _network_plans(input_data: GeneratorInput, geometry: Mapping[str, Any], names: Mapping[str, str]) -> list[Plan]:
     from app.services.bim_lapin.communication_routes import bind_communication
 
-    layout = (input_data.calc_results.get("electrical") or {}).get("communication_layout")
+    electrical = input_data.calc_results.get("electrical") or {}
+    layout, surge = electrical.get("communication_layout"), electrical.get("surge_protection")
     if not layout or not layout.get("rack"):
         return []
+    # The surge device sits inside the main panel, so its sign is on the panel.
+    panels = [d for d in electrical.get("coordination_devices") or [] if d["type"] == "distribution_panel"] if surge else []
     scene = _scene(input_data, geometry)
     bind_communication(scene, layout)
     plans: list[Plan] = []
     floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
     for floor in floors:
         points = [p for p in scene["communication_points"] if p["floor_id"] == floor["id"]]
-        if not points:
+        guarded = [p for p in panels if p["floor_id"] == floor["id"]]
+        if not points and not guarded:
             continue
         number = int(floor["floor_number"])
         routes = [r for r in scene["communication_routes"] if r["floor_id"] == floor["id"]]
@@ -148,6 +152,15 @@ def _network_plans(input_data: GeneratorInput, geometry: Mapping[str, Any], name
                   [(r["id"], f"{'แนวเขตด้านถนน' if r['from'] == 'ROAD' else r['from']} > {r['to']}",
                     "–" if r["id"].endswith(":DROP") else str(r["dn_mm"]), _text(r["cables"] or None),
                     f"{r['length_m']:.3f}") for r in routes])]
+        for panel in guarded:
+            cb, place = surge["breaker"], surge["place"]
+            plan.items.append({"id": "SPD", "kind": "surge", "name": surge["name"], "marker": "SURGE_PROTECTION",
+                               "x": panel["x_m"], "y": panel["y_m"], "z": level + float(panel["mounting_height_m"] or 0),
+                               "room_id": panel["room_id"], "square": True,
+                               "own": (f"panel={panel['label']}", f"model={surge['model']}", f"breaker={cb['model']}")})
+            plan.tables.append(Table(f"กันไฟกระชากในตู้ {panel['label']}", ("รหัส", "อุปกรณ์", "เบรกเกอร์", "ช่องในตู้"), [
+                ("SPD", surge["name"], cb["name"], "ยังไม่มีช่องติดกัน" if place is None else
+                 f"แถว {place['row']} โมดูล {place['first_module']}-{place['last_module']}")]))
         plans.append(plan)
     return plans
 
@@ -280,6 +293,10 @@ def _symbol(item: Row, scale: int) -> tuple[list[tuple[Any, ...]], float]:
         return [("loop", ring)], max(max(abs(px - x), abs(py - y)) for px, py in ring)
     half = float(item["size"]) * 500 if item.get("size") else SYMBOL_MM * scale
     kind = item["kind"]
+    if kind == "surge":
+        return [("loop", [(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)]),
+                ("line", (x + half / 3, y + half * 0.8), (x - half / 3, y)), ("line", (x - half / 3, y), (x + half / 3, y)),
+                ("line", (x + half / 3, y), (x - half / 3, y - half * 0.8))], half
     if item.get("square"):
         return [("loop", [(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)])], half
     if kind == "entry":
@@ -406,9 +423,9 @@ def _draw(plan: Plan, input_data: GeneratorInput, geometry: Mapping[str, Any], a
     for item in plan.items:
         shapes, half = _symbol(item, scale)
         x, y = item["x"] * 1000, item["y"] * 1000
-        xdata = xdata_strings("SYSTEM_ITEM", f"item_id={item['id']}", f"item_type={item['kind']}", f"name={item['name']}",
+        xdata = xdata_strings(item.get("marker", "SYSTEM_ITEM"), f"item_id={item['id']}", f"item_type={item['kind']}", f"name={item['name']}",
                               f"room_id={item.get('room_id') or ''}", f"level_m={item['z']:.3f}",
-                              "source_status=derived_preliminary", audit_tag)
+                              *item.get("own", ()), "source_status=derived_preliminary", audit_tag)
         mark = place_symbol(space, f"SC_SYS_{item['kind'].upper()}", shapes, (x, y), layer=plan.symbol_layer,
                             xdata=xdata, sized=True)
         mark.dxf.insert = (x, y, item["z"] * 1000)
@@ -454,7 +471,9 @@ def _draw(plan: Plan, input_data: GeneratorInput, geometry: Mapping[str, Any], a
         "file_name": plan.file_name, "sheet_number": plan.sheet_number, "title": plan.title_en,
         "sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content), "paper_format": sheet.paper,
         "drawing_scale": f"1:{scale}", "source_status": "derived_preliminary",
-        "items": [item["id"] for item in plan.items], "lines": {row["id"]: row["length_m"] for row in plan.lines}})
+        "items": [item["id"] for item in plan.items if "marker" not in item],
+        "devices": [item["id"] for item in plan.items if "marker" in item],
+        "lines": {row["id"]: row["length_m"] for row in plan.lines}})
 
 
 def build_system_drawings(

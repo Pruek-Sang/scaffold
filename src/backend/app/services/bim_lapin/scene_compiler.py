@@ -1260,6 +1260,7 @@ def compile_bim_3d_scene(
     service_panel: dict[str, Any] | None = None,
     cooling: dict[str, Any] | None = None,
     communication: dict[str, Any] | None = None,
+    surge: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic 3D architectural + structural scene dict in SI meters."""
     arch = input_snapshot.get("architecture_geometry") or input_snapshot.get("_architecture_geometry_snapshot")
@@ -2823,6 +2824,8 @@ def compile_bim_3d_scene(
     bind_routes(scene, sanitary_calc, electrical_routes)
     bind_cooling(scene, cooling)
     bind_communication(scene, communication)
+    if surge:
+        scene["surge_protection"] = surge
     if arch.get("roof_draft_design_basis") or arch.get("hip_drainage_rule"):
         from .roof_details import roof_details
 

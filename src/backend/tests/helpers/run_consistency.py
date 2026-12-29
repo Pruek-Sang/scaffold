@@ -1266,9 +1266,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         check("CAD-BLOCKS", cad_blocks_match)
 
         def cad_systems_match():
-            from tests.helpers.cad_system_readback import check_cad_systems
+            from tests.helpers.cad_system_readback import check_cad_systems, check_surge_device
 
-            return check_cad_systems(files["FLR-PLAN-DXF"], viewer["layers"], run_id)
+            surge = check_surge_device(
+                files["FLR-PLAN-DXF"], files["BIM-MODEL"].decode("utf8"), calculations["electrical"],
+                {str(f["id"]): (int(f["floor_number"]), float(f["level_z_m"])) for f in geometry["floors"]})
+            return f"{check_cad_systems(files['FLR-PLAN-DXF'], viewer['layers'], run_id)}, {surge}"
 
         check("CAD-SYSTEMS", cad_systems_match)
 
