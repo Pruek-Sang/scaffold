@@ -100,9 +100,9 @@ def check_step(text, viewer):
     spots = {line.split("'")[3]: line for line in items.values() if line.startswith(
         ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE(", "IFCJUNCTIONBOX(")) and ".POWEROUTLET." not in line}
     assert spots.keys() == {point["id"] for point in layers.get("communication_points", [])}
-    for point in layers.get("communication_points", []):
-        xyz, _ = placement(spots[point["id"]])
-        assert xyz == pytest.approx((point["x_m"], point["y_m"], point["z_m"]), abs=.0002)
+    for spot in layers.get("communication_points", []):
+        xyz, _ = placement(spots[spot["id"]])
+        assert xyz == pytest.approx((spot["x_m"], spot["y_m"], spot["z_m"]), abs=.0002)
     for node in layers["site_nodes"]:
         xyz, _ = placement(anchors[node["id"]])
         assert xyz == pytest.approx((node["x_m"], node["y_m"], node["level_m"]), abs=.0002)
