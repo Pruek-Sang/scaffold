@@ -1,0 +1,59 @@
+name: V2 isolated IFC and BOQ
+on:
+  push:
+    branches: ['worker/codex/v2-exports-20261230']
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.repository == 'Pruek-Sang/scaffold' && github.actor == 'Pruek-Sang'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    environment:
+      name: bim124-v2-export-check-3012-0156
+      deployment: false
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: replay
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U postgres -d replay" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check exact main source
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD:src)" = "13ade53b6f8518ebecbe3dc965349301bf624154"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt ifcopenshell==0.8.4
+      - name: Render and read IFC4 and BOQ-ARCH on disposable PostgreSQL
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          V2_RESULT_KEY: ${{ secrets.V2_RESULT_KEY }}
+          V2_DATA_00: ${{ secrets.V2_DATA_00 }}
+          V2_DATA_01: ${{ secrets.V2_DATA_01 }}
+          V2_DATA_02: ${{ secrets.V2_DATA_02 }}
+          V2_DATA_03: ${{ secrets.V2_DATA_03 }}
+          V2_DATA_04: ${{ secrets.V2_DATA_04 }}
+          V2_DATA_05: ${{ secrets.V2_DATA_05 }}
+          V2_DATA_06: ${{ secrets.V2_DATA_06 }}
+        run: |
+          export PYTHONPATH="$PWD/src/backend:$PWD"
+          python -B scratch/ci/github/replay_v2.py > "$RUNNER_TEMP/replay.log" 2>&1 || { cat status.json; exit 1; }
+          cat status.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: v2-verified
+          path: |
+            status.json
+            replay.enc
+          retention-days: 1
+          if-no-files-found: error
