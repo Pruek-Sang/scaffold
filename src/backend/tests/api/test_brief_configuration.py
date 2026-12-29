@@ -2292,7 +2292,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     if mirror:
         # Test answers for a lot without a public drain. The house gap is below the 6 m of the code on purpose.
         payload["configuration"]["fields"].update({
-            "catalog.public_drain": "none", "catalog.percolation_min_per_25mm": 4, "catalog.groundwater_depth_m": 3.5,
+            "catalog.public_drain": "none", "catalog.percolation_min_per_25mm": 2, "catalog.groundwater_depth_m": 3.5,
             "catalog.soakaway_house_gap_m": 2})
 
     def renew_test_auth():

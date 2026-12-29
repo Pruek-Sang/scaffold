@@ -22,8 +22,8 @@ from app.services.generators.site_parts_sheet import draw_site_parts_sheet, part
 from app.services.generators.site_works_sheet import (
     draw_site_profiles, draw_site_system_views, draw_site_works_sheet, site_works_sheet,
 )
-from app.services.sanitary_site_parts import checked_parts, frozen_choice, part_lines
-from app.services.sanitary_site_works import design_site_works, drafted_site_works, feed_head
+from app.services.sanitary_site_parts import _bypass, checked_parts, frozen_choice, part_lines
+from app.services.sanitary_site_works import _Site, design_site_works, drafted_site_works, feed_head
 from app.services.soakaway import design_rate
 from tests.unit.test_sanitary_site_works import _samples, _source
 
@@ -87,6 +87,20 @@ def test_the_bypass_leaves_the_buried_line_and_joins_past_the_pump(built):
     marks = {row["mark"]: row for row in valve_rows(works)}
     assert marks.keys() == {"V-01", "V-02", "V-03", "V-04", "V-05", "CV-01", "CV-02"}
     assert {marks[key]["pipe"] for key in ("V-05", "CV-02")} == {"SW-05"}
+
+
+def test_the_bypass_takes_the_level_pipe_when_the_riser_is_out_of_reach():
+    source, works = _works()
+    feed = _pipe(works, "SW-04")
+    z = feed["points"][0][2]
+    # A riser too short for the tee leaves only the level part of the line.
+    x, y = feed["points"][0][:2]
+    level = [(x, y, z), (x + 1.6, y, z)]
+    feed["points"] = [*level, (x + 1.6, y, z + 0.4)]
+    works["pipes"] = [p for p in works["pipes"] if p["id"] in {"SW-01", "SW-02", "SW-03", "SW-04"}]
+    points = _bypass(_Site(*source[:4]), works)["pipes"][0]["points"]
+    assert points[-1][2] == points[-2][2] == pytest.approx(z) and points[0][2] == pytest.approx(-0.35)
+    assert _gap(points[-1], level) < 0.011 and math.dist(points[-1], level[0]) >= 0.39
 
 
 def test_the_closed_bypass_adds_no_pump_head(built):
@@ -318,6 +332,7 @@ def test_the_sheets_and_the_book_list_every_part(hand, choice, size):
     with fitz.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
         page, plan, views, profile = (" ".join(sheet.get_text().split()) for sheet in pdf)
     parts = works["parts"]
+    assert not any("…" in text for text in (page, plan, views, profile))
     for row in (*parts["cleanouts"], *parts["flexible_joints"]):
         assert row["id"] in page
     for row in parts["traps"]:

@@ -97,7 +97,8 @@ def draw_site_parts_sheet(
 
     portrait = h > w
     # The usable frame is known only after the chrome, so estimate the scale from the same viewport as the site plan.
-    share = (0.40 if portrait else 0.42) if pits else 0.52
+    beside = bool(pits) and not portrait  # An upright page has room for the pits below the other tables.
+    share = 0.42 if beside else 0.52
     font = get_pdf_font_name()
     frame_w, frame_h = (w - 30 * mm, h - 75 * mm)
     notes = [part for line in part_notes(works) for part in simpleSplit(line, font, TEXT, frame_w - 12 * mm)]
@@ -154,7 +155,7 @@ def draw_site_parts_sheet(
     c.restoreState()
     sheet._draw_scale_bar(c, x + 12, low + 14, scale)
 
-    columns = 2 if pits else 1
+    columns = 2 if beside else 1
     table_w = (width - plan_w - 10 * columns) / columns
     table_x = x + plan_w + 10
     top = y + height - 4
@@ -163,13 +164,14 @@ def draw_site_parts_sheet(
         rows=[(r["id"], f"{r['reason']} {r['room'] or 'นอกบ้าน'}", r["dn_mm"], f"{r['axis_m'][2]:+.3f}",
                f"{r['extension_m']:.3f}") for r in parts["cleanouts"]] or [("–", "ไม่มีท่อเมนที่ต้องมีช่องล้าง", "–", "–", "–")],
         col_ratios=(46, 110, 34, 48, 46), right_align_cols={2, 3, 4}, font_size=TEXT, typo=typo, min_y=low, require_complete=True)
-    draw_go_eng_panel_table(
+    top = draw_go_eng_panel_table(
         c, table_x, top - 10, table_w, section_title="บายพาส ท่ออากาศ และข้อต่ออ่อน", headers=("รหัส", "รายการ", "ยาว/ระดับ"),
         rows=equipment_rows(works) or [("–", "ยังไม่มีรายการ", "–")], col_ratios=(46, 176, 62), right_align_cols={2},
         font_size=TEXT, typo=typo, min_y=low, require_complete=True)
     if pits:
         draw_go_eng_panel_table(
-            c, table_x + table_w + 10, y + height - 4, table_w, section_title="บ่อซึม", headers=("บ่อ", "ท่อ", "เข้า", "ก้น", "ยาว (ม.)"),
+            c, table_x + table_w + 10 if beside else table_x, y + height - 4 if beside else top - 10, table_w,
+            section_title="บ่อซึม", headers=("บ่อ", "ท่อ", "เข้า", "ก้น", "ยาว (ม.)"),
             rows=[(n["id"], drains[n["id"]]["id"], f"{n['level_m']:+.3f}", f"{n['bottom_m']:+.3f}",
                    f"{drains[n['id']]['length_m']:.3f}") for n in pits],
             col_ratios=(44, 44, 48, 48, 50), right_align_cols={2, 3, 4}, font_size=TEXT, typo=typo, min_y=low, require_complete=True)

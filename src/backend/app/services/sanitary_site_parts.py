@@ -26,6 +26,7 @@ XY = tuple[float, float]
 BYPASS = "SW-05"
 TANK_VENT = "SV-01"
 TANK_VENT_DN = 50
+BESIDE_RISER_M = (0.25, 0.0), (-0.25, 0.0), (0.0, 0.25), (0.35, 0.0), (-0.35, 0.0), (0.0, 0.35), (0.5, 0.0), (-0.5, 0.0)
 VENT_OFF_WALL_M = (0.04, 0.09, 0.14)  # Ground beams and columns can stand proud of the wall.
 VENT_FROM_OPENING_M = 3.0
 VENT_ABOVE_OPENING_M = 0.9
@@ -171,12 +172,25 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
     incoming, feed = pipes["SW-02"], pipes["SW-04"]
     radius = _radius(site, feed["material"], feed["diameter_mm"])
     rises = [(tuple(a), tuple(b)) for a, b in pairwise(feed["points"]) if a[:2] == b[:2]]
-    if not rises:
-        raise SiteInputMissing("ท่อหลังปั๊มไม่มีช่วงดิ่งสำหรับต่อบายพาส")
-    foot, head = max(rises, key=lambda leg: abs(leg[1][2] - leg[0][2]))
-    if head[2] - foot[2] < 0.6:
-        raise SiteInputMissing("ช่วงดิ่งหลังปั๊มสั้นกว่าที่ต่อบายพาสได้")
-    tee_s, tee_v = lot.local(*foot[:2])
+    tees: list[tuple[int, float, XY, float, tuple[XY, ...]]] = []
+    if rises:
+        foot, head = max(rises, key=lambda leg: abs(leg[1][2] - leg[0][2]))
+        tees += [(0, lift, lot.local(*foot[:2]), round(foot[2] + lift, 4), BESIDE_RISER_M)
+                 for lift in (0.4, 0.3, 0.5, 0.6, 0.8, 1.0) if foot[2] + lift <= head[2] - 0.2]
+    # A drain can lie between the incoming line and the riser. The level pipe before the riser takes the tee then.
+    for a, b in pairwise(feed["points"]):
+        length = math.dist(a, b)
+        if abs(a[2] - b[2]) > 1e-6 or length < 0.8:
+            continue
+        (as_, av), (bs, bv) = lot.local(*a[:2]), lot.local(*b[:2])
+        steps = int((length - 0.6) / 0.2)
+        for k in range(steps + 1):
+            t = (0.4 + 0.2 * k) / length
+            across = (av - bv) / length, (bs - as_) / length
+            tees.append((1, 0.0, (as_ + (bs - as_) * t, av + (bv - av) * t), round(a[2], 4),
+                         tuple((across[0] * off, across[1] * off) for off in (0.25, -0.25, 0.35, -0.35, 0.5, -0.5))))
+    if not tees:
+        raise SiteInputMissing("ท่อหลังปั๊มสั้นกว่าที่ต่อบายพาสได้")
     tank = next(n for n in works["nodes"] if n["id"] == "WT-01")
     (hub_s, hub_v), half = lot.local(tank["x_m"], tank["y_m"]), tank["diameter_m"] / 2 + BODY_CLEAR_M + radius + 0.05
     # A buried joint outside the house can be dug up. One below the floor is the last choice.
@@ -191,21 +205,18 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
             t = (0.2 + (length - 0.4) * k / steps) / length
             starts.append(lot.local(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     routes = []
-    for lift in (0.4, 0.3, 0.5, 0.6, 0.8, 1.0):
-        level = round(foot[2] + lift, 4)
-        if level > head[2] - 0.2:
-            continue
-        for ds, dv in ((0.25, 0.0), (-0.25, 0.0), (0.0, 0.25), (0.35, 0.0), (-0.35, 0.0), (0.0, 0.35), (0.5, 0.0), (-0.5, 0.0)):
-            rise = tee_s + ds, tee_v + dv
+    for kind, lift, tee, level, offsets in tees:
+        for ds, dv in offsets:
+            rise = tee[0] + ds, tee[1] + dv
             for start in starts:
                 below = ground.covers(Point(start))
                 for path in _plan(start, rise, [hub_s - half, hub_s + half], [hub_v - half, hub_v + half]):
-                    rank = (below, round(_run(path), 3), len(path), lift, math.hypot(ds, dv), round(rise[0] * wide, 3),
+                    rank = (below, kind, round(_run(path), 3), len(path), lift, math.hypot(ds, dv), round(rise[0] * wide, 3),
                             tuple((round(s * wide, 3), round(v, 3)) for s, v in path))
-                    routes.append((rank, path, rise, level))
+                    routes.append((rank, path, rise, tee, level))
     seen: dict[tuple[XY, ...], bool] = {}
     tried = set()
-    for (below, *_), path, rise, level in sorted(routes, key=lambda row: row[0]):
+    for (below, *_), path, rise, tee, level in sorted(routes, key=lambda row: row[0]):
         if len(path) < 2 or (path, level) in tried:
             continue
         tried.add((path, level))
@@ -216,7 +227,7 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
                 for line, top in site.drains)
         if seen[path]:
             continue
-        points = lot.world([*((*p, -BURIED_WATER_M) for p in path), (*rise, level), (tee_s, tee_v, level)])
+        points = lot.world([*((*p, -BURIED_WATER_M) for p in path), (*rise, level), (*tee, level)])
         if (not _inside_lot(site, points) or _at_ground_door(site, points)
                 or not _clear_of_site(site, works, points, radius, {"from": points[0], "to": points[-1]})
                 or site.router.blocked_by(points, radius, "site-water") is not None):
@@ -224,7 +235,7 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
         return {
             "nodes": [site.node("BP-01", "bypass_tee", "สามทางบายพาสก่อนถังน้ำ", "supply", path[0], -BURIED_WATER_M,
                                 under_house=below),
-                      site.node("BP-02", "bypass_tee", "สามทางบายพาสหลังปั๊ม", "supply", (tee_s, tee_v), level)],
+                      site.node("BP-02", "bypass_tee", "สามทางบายพาสหลังปั๊ม", "supply", tee, level)],
             "pipes": [_pipe(BYPASS, "supply", "BP-01", "BP-02", feed["diameter_mm"], feed["material"], None, points)],
             "valves": ["V-05 และเช็ควาล์ว CV-02 บนบายพาส ปิดไว้ เปิดเมื่อปั๊มเสีย"],
         }

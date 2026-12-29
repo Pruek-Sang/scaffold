@@ -447,6 +447,15 @@ def _unfold(points: list[Any], start: float = 0.0) -> list[tuple[float, float]]:
     return path
 
 
+def _on_profile(points: list[Any], profile: list[tuple[float, float]], node: dict[str, Any]) -> tuple[float, float]:
+    """Unfolded place of a tee on the pipe that carries it."""
+    tee = node["x_m"], node["y_m"], node["level_m"]
+    legs = zip(pairwise(points), pairwise(profile), strict=True)
+    (a, b), (p, q) = min(legs, key=lambda leg: math.dist(leg[0][0], tee) + math.dist(tee, leg[0][1]) - math.dist(*leg[0]))
+    part = math.dist(a, tee) / math.dist(a, b)
+    return p[0] + (q[0] - p[0]) * part, p[1] + (q[1] - p[1]) * part
+
+
 def _water_profile(
     sheet: Any, c: pdf_canvas.Canvas, works: dict[str, Any], places: dict[str, Any], pipes: dict[str, Any],
     floor: float, box: tuple[float, float, float, float],
@@ -491,7 +500,11 @@ def _water_profile(
         (feed[-1], f"IN-01 {feed[-1][1]:+.3f}"),
     ]
     if "SW-05" in pipes:
-        marks.append(((rise[0][0], places["BP-02"]["level_m"]), f"BP-02 SW-05 V-05 CV-02 {places['BP-02']['level_m']:+.3f}"))
+        tee = _on_profile(pipes["SW-04"]["points"], feed, places["BP-02"])
+        # The valve and the check valve of the pump stand before the bypass tee.
+        before = [p for p in feed if p[0] <= tee[0] and p != tee and (p[0] < tee[0] or p[1] < tee[1])][-1]
+        marks[5] = ((before[0] + tee[0]) / 2, (before[1] + tee[1]) / 2), "V-04 CV-01"
+        marks.append((tee, f"BP-02 SW-05 V-05 CV-02 {places['BP-02']['level_m']:+.3f}"))
     for sleeve in works.get("sleeves") or []:
         # A sleeve sits on a level leg. Find its station on the unfolded axis.
         for (a3, b3), (p, q) in zip(pairwise(pipes["SW-04"]["points"]), pairwise(feed), strict=True):
