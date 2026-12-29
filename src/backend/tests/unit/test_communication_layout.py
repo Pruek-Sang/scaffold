@@ -16,7 +16,7 @@ from shapely.geometry import LineString, Point, Polygon
 from app.services.bim_lapin import compile_bim_3d_scene, render_ifc4_step
 from app.services.bim_lapin.scene_compiler import coordination_layers
 from app.services.calculators.boq_budget import _equipment_lines
-from app.services.calculators.conduit_detour import bodies_crossed
+from app.services.calculators.conduit_detour import bodies_crossed, conduit_rows
 from app.services.calculators.public_price_reference import equipment_price_snapshot
 from app.services.communication_layout import communication_layout, scope_note
 from app.services.generators.communication_sheet import communication_pages, draw_communication_page
@@ -154,6 +154,29 @@ def test_a_conduit_goes_around_a_beam_and_a_pipe_of_the_run():
     again = next(p for p in moved["points"] if p["room_id"] == "Bed 1")
     assert again["crosses"] == [] and again["length_m"] > target["length_m"]
     assert again["path"][0] == target["path"][0] and again["path"][-1] == target["path"][-1]
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_the_conduits_keep_below_and_off_the_power_conduits(mirror):
+    geometry, devices = _source(mirror)
+    levels = {"f1": 2.7, "f2": 2.7}
+    alone = communication_layout(geometry, devices, run_id=RUN, run_levels=levels)
+    # A circuit on the same lines as every conduit, and its drop to a lamp in the way of one of them.
+    legs = [sorted((a, b)) for p in alone["points"] for a, b in zip(p["path"], p["path"][1:]) if a[2] == b[2]]
+    (ax, ay, az), (bx, by, _z) = max(legs, key=lambda leg: math.dist(*leg))
+    legs.append([[(ax + bx) / 2, (ay + by) / 2, az - 0.3], [(ax + bx) / 2, (ay + by) / 2, az]])
+    ticks = [{"from": [round(v * 10000) for v in a], "to": [round(v * 10000) for v in b]} for a, b in legs]
+    circuits = [{"circuit_id": "C-01", "branch_route": {"ticks_per_m": 10000, "segments": ticks}}, {"circuit_id": "C-02"}]
+    power = {"rows": conduit_rows(circuits)}
+    assert any(bodies_crossed(p["path"], power) for p in alone["points"])
+    layout = communication_layout(geometry, devices, run_id=RUN, run_levels=levels, circuits=circuits)
+    assert [(p["id"], p["x_m"], p["y_m"]) for p in layout["points"]] == [(p["id"], p["x_m"], p["y_m"]) for p in alone["points"]]
+    for point, before in zip(layout["points"], alone["points"], strict=True):
+        assert point["crosses"] == [] and not bodies_crossed(point["path"], power), point["mark"]
+        assert (point["path"][0], point["path"][-1]) == (before["path"][0], before["path"][-1])
+    circuits[0]["branch_route"]["ticks_per_m"] = 1000
+    with pytest.raises(ValueError, match="Unknown unit"):
+        communication_layout(geometry, devices, run_id=RUN, run_levels=levels, circuits=circuits)
 
 
 def test_a_room_without_an_outlet_and_a_floor_without_a_ceiling_keep_a_reason():

@@ -45,6 +45,10 @@ SPD_PRICES: dict[str, dict[str, Any]] = {
 # Spare length of every Cat6 cable, as a part of its measured route.
 CABLE_SPARE = 0.10
 
+# The communication conduits run this far below the power conduits of the same ceiling, from axis to axis, so the two
+# systems never lie in one another. A draft choice that fits the space over the lamps. It is not a separation rule.
+BELOW_POWER_M = 0.05
+
 # Where the provider's line reaches the house: the front wall, as straight as possible from the rack to the road.
 # The height at the boundary is the lower end of 5.5 to 5.9 m, which the NBTC office gave for lines over a minor road.
 # https://www.thebangkokinsight.com/news/pr-news/10505/ (8 May 2018). It is not a rule for a drop to a house.

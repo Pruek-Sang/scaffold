@@ -2683,6 +2683,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 f"{entry['mark']}:DROP": entry["drop"]["length_m"]}, case
             # The conduits keep clear of the bodies that the power conduits of this Run keep clear of.
             assert not [(p["mark"], p["crosses"]) for p in points if p["crosses"]], case
+            from app.services.calculators.conduit_detour import KEEP_OFF, bodies_crossed, conduit_rows
+
+            # And clear of the power conduits: the full envelope of both and the gap between them, wherever they pass.
+            power, near = conduit_rows(electrical["circuits"]), KEEP_OFF - 1
+            grown = [{**r, "box": [*(v - near for v in r["box"][:3]), *(v + near for v in r["box"][3:])]} for r in power]
+            assert power and not [(p["mark"], hit) for p in points if (hit := bodies_crossed(p["path"], {"rows": grown}))], case
             lot = Polygon([(v["x_m"], v["y_m"]) for v in sorted(
                 geometry["ancillary_geometry"]["site_boundary_vertices"], key=lambda v: v["vertex_order"])])
             road, wall = entry["drop"]["path"]
@@ -2692,6 +2698,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert surge["place"]["last_module"] - surge["place"]["first_module"] + 1 == surge["total_modules"], case
             assert {r["ref"]: r["quantity"] for r in run["input_snapshot"]["boq_budget"]["items"]
                     if r["ref"].startswith("surge.")} == {"surge.spd": 1, "surge.breaker": 1}, case
+            stated, = [r for r in load_workbook(io.BytesIO(files["LOAD-SCHEDULE"]))["COMPLIANCE"].iter_rows(values_only=True)
+                       if r[0] == "อุปกรณ์กันไฟกระชาก (SPD)"]
+            assert stated[2] == surge["total_modules"] and surge["name"] in stated[4], (case, stated)
+            assert stated[3] == "แถว {row} โมดูล {first_module} ถึง {last_module}".format(**surge["place"]), (case, stated)
             wired = [d for d in devices if d["type"] not in {"light"}]
             for p in points:
                 if p["kind"] == "data_tv":

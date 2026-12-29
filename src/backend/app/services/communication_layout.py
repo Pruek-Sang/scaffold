@@ -15,10 +15,10 @@ from shapely.geometry import LineString, Point, Polygon
 
 from app.services.calculators.clearance_geometry import VEHICLE_CLEAR_MM
 from app.services.calculators.conduit_detour import (
-    TICKS_PER_MM, bodies_crossed, clear_path, read_obstacles, read_open_air, read_rooms,
+    TICKS_PER_MM, bodies_crossed, clear_path, conduit_rows, read_obstacles, read_open_air, read_rooms,
 )
 from app.services.calculators.wall_span_ledger import free_wall_intervals
-from app.services.electrical_choices import CABLE_SPARE as SPARE, INTERNET_ENTRY
+from app.services.electrical_choices import BELOW_POWER_M, CABLE_SPARE as SPARE, INTERNET_ENTRY
 from app.services.exhaust_fans import WALL_OFFSET_M, stair_outlines
 from app.services.split_ac_layout import (
     OPEN_ROOMS, LayoutInputMissing, _front_normal, _host, _Outline, _polygon, _wall_axis,
@@ -50,13 +50,14 @@ ASSUMPTIONS = {
     "heights_m": {"outlet": OUTLET_HEIGHT_M, "rack": RACK_HEIGHT_M, "camera": CAMERA_HEIGHT_M, "camera_over_car": CAR_CAMERA_HEIGHT_M,
                   "internet_entry": INTERNET_ENTRY["wall_height_m"], "line_at_boundary": INTERNET_ENTRY["boundary_height_m"]},
     "gap_from_power_m": OUTLET_GAP_M,
-    "length": f"square route over the ceiling, clear of the beams, columns, pipes and stairs of the Run, {SPARE:.0%} spare cable",
+    "below_power_conduits_m": BELOW_POWER_M,
+    "length": f"square route over the ceiling, clear of the beams, columns, pipes, stairs and power conduits of the Run, {SPARE:.0%} spare cable",
     "basis": "draft of this program after an owner-supplied example of a data and CCTV riser, not a code value",
 }
 HOLDS = [
     "เจ้าของบ้านยืนยันจำนวนจุด ตำแหน่งทีวี และจุดที่ต้องการกล้อง",
     "ผู้ให้บริการอินเทอร์เน็ตยืนยันเสาต้นทาง จุดนำสายเข้าบ้าน และความสูงสาย",
-    "แนวท่อหลบคาน เสา ท่อน้ำ และบันไดในแบบแล้ว ช่างตรวจกับท่อไฟฟ้าและหน้างานก่อนฝังท่อ",
+    "แนวท่อหลบคาน เสา ท่อน้ำ บันได และท่อไฟฟ้าในแบบแล้ว วิศวกรยืนยันระยะห่างจากสายไฟ และช่างตรวจหน้างานก่อนฝังท่อ",
     "ตู้พักสายใช้เต้ารับเดิมข้างตู้ ตรวจโหลดของอุปกรณ์ที่ซื้อกับวงจรนั้นก่อนใช้",
 ]
 
@@ -185,10 +186,12 @@ def _cameras(geometry: Mapping[str, Any], floor_id: str, outline: _Outline, shap
 def communication_layout(
     geometry: Mapping[str, Any], devices: Iterable[Mapping[str, Any]], *, run_id: str, columns: Sequence[XY] = (),
     run_levels: Mapping[str, float] | None = None, obstacles: Mapping[str, Any] | None = None,
+    circuits: Iterable[Mapping[str, Any]] = (),
 ) -> Row | None:
     """Place the points of every floor and the rack that all cables return to. None without placed outlets.
 
     `run_levels` and `obstacles` are the frozen records that the power conduits of the same Run follow.
+    `circuits` are the routed circuits. The communication conduits run below them and step around their drops.
     """
     devices = [d for d in devices if d.get("room_id")]
     outlets = [d for d in devices if d["type"] == "receptacle"]
@@ -196,16 +199,20 @@ def communication_layout(
         return None
     head: Row = {"schema": SCHEMA, "run_id": run_id, "status": "PRELIMINARY", "installation_verified": False,
                  "assumptions": ASSUMPTIONS, "holds": HOLDS}
+    power = conduit_rows(circuits)
+    if power and run_levels:
+        run_levels = {floor: round(level - BELOW_POWER_M, 3) for floor, level in run_levels.items()}
     sign = -1.0 if (geometry.get("pilot_layout") or {}).get("mirror_x") is True else 1.0
     try:
-        return {**head, **_place(geometry, devices, outlets, columns, sign, run_levels, obstacles)}
+        return {**head, **_place(geometry, devices, outlets, columns, sign, run_levels, obstacles, power)}
     except LayoutInputMissing as error:
         return {**head, "rack": None, "points": [], "gaps": [], "missing": str(error)}
 
 
 def _place(geometry: Mapping[str, Any], devices: Sequence[Mapping[str, Any]], outlets: Sequence[Mapping[str, Any]],
            columns: Sequence[XY], sign: float, run_levels: Mapping[str, float] | None,
-           obstacles: Mapping[str, Any] | None) -> Row:
+           obstacles: Mapping[str, Any] | None, power: Sequence[Mapping[str, Any]]) -> Row:
+    bodies = {"rows": [*((obstacles or {}).get("rows") or []), *power]}
     floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
     kinds = {str(r["id"]): _kind(r) for r in geometry["rooms"]}
     names = {str(r["id"]): str(r["name"]) for r in geometry["rooms"]}
@@ -275,9 +282,9 @@ def _place(geometry: Mapping[str, Any], devices: Sequence[Mapping[str, Any]], ou
             except LayoutInputMissing as error:
                 gaps.append({"kind": "entry", "room_id": None, "floor_id": fid, "reason": f"จุดนำสายเน็ตเข้าบ้าน {error}"})
         for row in here:
-            path = _path(row, floor, rack, ground, lights, run_levels, obstacles)
+            path = _path(row, floor, rack, ground, lights, run_levels, obstacles, power)
             points.append({**row, "floor_id": fid, "cables": CABLES[row["kind"]], "path": path,
-                           "crosses": bodies_crossed(path, obstacles) if path else [],
+                           "crosses": bodies_crossed(path, bodies) if path else [],
                            "length_m": round(math.fsum(math.dist(a, b) for a, b in pairwise(path)), 3) if path else None})
     counts = dict.fromkeys(KINDS, 0)
     for point in points:
@@ -334,7 +341,8 @@ def _internet_entry(geometry: Mapping[str, Any], ground: Mapping[str, Any], outl
 
 
 def _path(point: Row, floor: Mapping[str, Any], rack: Row, ground: Mapping[str, Any], lights: Sequence[Mapping[str, Any]],
-          run_levels: Mapping[str, float] | None, obstacles: Mapping[str, Any] | None) -> list[list[float]] | None:
+          run_levels: Mapping[str, float] | None, obstacles: Mapping[str, Any] | None,
+          power: Sequence[Mapping[str, Any]]) -> list[list[float]] | None:
     """From the rack over the ceiling of the floor to the point, around the bodies of the Run. House levels in metres."""
     heights = [float(light["mounting_height_m"]) for light in lights if light["floor_id"] == floor["id"]]
     run = (run_levels or {}).get(floor["id"], max(heights, default=None))
@@ -348,6 +356,7 @@ def _path(point: Row, floor: Mapping[str, Any], rack: Row, ground: Mapping[str, 
     start = ticks(*_xy(rack), float(ground["level_z_m"]) + rack["height_m"])
     end = ticks(*_xy(point), level + point["height_m"])
     bodies, area = read_obstacles(obstacles)
+    bodies += tuple((x0, y0, z0, x1, y1, z1) for x0, y0, z0, x1, y1, z1 in (row["box"] for row in power))
     path = clear_path((start[0], start[1], start[2]), (end[0], end[1], end[2]), ticks(level + float(run))[0], bodies, area,
                       (*read_rooms(obstacles), *read_open_air(obstacles)))
     return [[value / (1000 * TICKS_PER_MM) for value in corner] for corner in path] if len(path) > 1 else None

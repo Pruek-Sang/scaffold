@@ -1897,6 +1897,7 @@ async def execute_design_run(
                                  if isinstance(c, dict) and "x_m" in c and "y_m" in c],
                         run_levels=calc_dict["electrical"].get("branch_run_levels"),
                         obstacles=calc_dict["electrical"].get("branch_obstacles"),
+                        circuits=calc_dict["electrical"].get("circuits") or [],
                     )
                     surge = surge_protection(calc_dict["electrical"])
                     if surge:

@@ -250,6 +250,21 @@ def pipe_rows(pipes: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
+def conduit_rows(circuits: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One box for each straight leg of the power conduits, at the envelope that covers every conduit size."""
+    rows = []
+    for circuit in circuits:
+        route = circuit.get("branch_route")
+        if not route:
+            continue
+        if route["ticks_per_m"] != 1000 * TICKS_PER_MM:
+            raise ValueError(f"Unknown unit of the conduit route {circuit['circuit_id']}")
+        rows += [{"kind": "conduit", "id": str(circuit["circuit_id"]),
+                  "box": [*(v - RADIUS for v in leg["from"]), *(v + RADIUS for v in leg["to"])]}
+                 for leg in route["segments"]]
+    return rows
+
+
 def house_area(geometry: Mapping[str, Any]) -> list[int] | None:
     """The plan extent of the rooms. A detour never leaves it."""
     corners = [(float(v["x_m"]), float(v["y_m"])) for v in geometry.get("boundaries") or []]

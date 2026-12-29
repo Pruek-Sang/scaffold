@@ -221,7 +221,7 @@ def _draw_floor_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
         col_ratios=(48, 58, 84, 44, 34, 50), right_align_cols={3, 4, 5}, font_size=TEXT, typo=typo, min_y=sy,
         require_complete=True) - 6
     notes = ["สามเหลี่ยมตั้งคือเต้ารับเน็ต/ทีวี วงกลมคือ WiFi ติดฝ้า สามเหลี่ยมนอนคือกล้อง สี่เหลี่ยมคือตู้พักสาย",
-             "เส้นประคือท่อเหนือฝ้าจากตู้พักสายไปแต่ละจุด หลบคาน เสา ท่อน้ำ และบันไดในแบบ",
+             "เส้นประคือท่อเหนือฝ้าจากตู้พักสายไปแต่ละจุด หลบคาน เสา ท่อน้ำ บันได และท่อไฟในแบบ",
              "ความสูงวัดจากพื้นสำเร็จของชั้น"]
     if any(p["kind"] == "cctv" for p in page["points"]):
         notes.append("กล้องที่ประตูระบุห้องด้านในของประตูนั้น ตัวกล้องอยู่นอกบ้าน")
@@ -231,7 +231,7 @@ def _draw_floor_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
                     f"{drop['length_m']:.2f} ม. ผู้ให้บริการเป็นผู้เดินสาย")
             notes.append(text + (" แนวนี้ผ่านเหนือส่วนของบ้าน ต้องตรวจก่อน" if drop["over_house"] else ""))
     if crossed := [p["mark"] for p in page["points"] if p.get("crosses")]:
-        notes.append("ท่อยังผ่านคาน เสา หรือท่อน้ำ ต้องย้ายแนว " + ", ".join(crossed))
+        notes.append("ท่อยังผ่านคาน เสา ท่อน้ำ หรือท่อไฟ ต้องย้ายแนว " + ", ".join(crossed))
     notes += [f"ยังวางไม่ได้ {gap['reason']}" for gap in page["layout"]["gaps"] if gap["floor_id"] == page["floor"]["id"]]
     if unnamed:
         notes.append("ไม่มีที่ว่างเขียนรหัส " + ", ".join(unnamed))
