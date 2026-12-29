@@ -490,7 +490,10 @@ def draw_electrical_sld_view(
             source.semantic_type == "panel_bus"
             and target.semantic_type in {"branch_breaker", "surge_breaker"}
         ):
-            trunk_x = start[0] + 2_000.0
+            # Clear of the ground bus, its earth sign and its caption, and short of the first column.
+            # A Run from before the surge device keeps the sheet it was issued with.
+            trunk_x = (positions[source.device_id][0] + 5_400.0 if "SPD-BREAKER" in positions
+                       else start[0] + 2_000.0)
             row_bus_y = end[1] + 2_050.0
             connection_points = [
                 start,
