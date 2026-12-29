@@ -177,8 +177,10 @@ def design_site_works(
 
             works = add_site_parts(site, works, sanitary, choice)
     status = "DRAFTED" if not missing else "PARTIAL" if works["pipes"] else "NEEDS_INPUT"
+    # A lot that drains to its own pits does not wait for a public drain.
+    pits = any(row["kind"] == "soakaway_pit" for row in works["nodes"])
     return {"schema": SCHEMA, "status": status, **works, "missing": missing,
-            "assumptions": ASSUMPTIONS, "holds": HOLDS, "construction_release": False}
+            "assumptions": ASSUMPTIONS, "holds": HOLDS[1:] if pits else HOLDS, "construction_release": False}
 
 
 class _Site:

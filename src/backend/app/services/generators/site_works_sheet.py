@@ -135,11 +135,13 @@ def draw_site_works_sheet(
                _level(n["level_m"]), _level(n.get("level_out_m"))) for n in nodes if n["kind"] not in PARTS_SHEET],
         col_ratios=(40, 122, 38, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
+    # A wide page has no room for a long row of pits. The parts sheet lists every one of them.
+    long = not portrait and sum(p["to"].startswith("SP-") for p in works["pipes"]) > 4
     top = draw_go_eng_panel_table(
         c, side_x, top - 8, side_w, section_title="แนวท่อนอกบ้าน",
         headers=("รหัส", "จาก > ถึง", "DN", "ยาว (ม.)", "ลาด"),
         rows=[(p["id"], f"{p['from']} > {p['to']}", p["diameter_mm"], f"{p['length_m']:.3f}", p["slope"] or "–")
-              for p in works["pipes"] if not p["to"].startswith("SP-")],
+              for p in works["pipes"] if not (long and p["to"].startswith("SP-"))],
         col_ratios=(36, 90, 30, 44, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
     top = draw_go_eng_panel_table(

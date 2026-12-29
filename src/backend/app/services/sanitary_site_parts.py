@@ -244,7 +244,7 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
 
 def _tank_vent(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
     """Vent of the treatment tank along a house wall, away from the openings and over the roof."""
-    from app.services.sanitary_site_works import SiteInputMissing, _pipe
+    from app.services.sanitary_site_works import SiteInputMissing
 
     tank = next((n for n in works["nodes"] if n["id"] == "ST-01"), None)
     if tank is None:
