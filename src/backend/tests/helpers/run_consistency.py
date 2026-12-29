@@ -212,6 +212,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         levels = [log.level for log in times]
         handler = logging.FileHandler(directory / f"render-times-{case}.log", encoding="utf8") if directory else logging.NullHandler()
         for log in times:
+            log.disabled = False  # The migration setup switches off every logger that exists by then.
             log.setLevel(logging.INFO)
             log.addHandler(handler)
         try:

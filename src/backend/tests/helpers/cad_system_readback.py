@@ -12,7 +12,9 @@ from zipfile import ZipFile
 
 import ezdxf
 from ezdxf import bbox
+from shapely.geometry import LineString, box
 
+from app.services.generators.cad_font_profile import canonical_cad_font
 from tests.helpers.report_rcp_cad import data, markers
 
 SYSTEM_FILE = re.compile(r"(P-SITE|M-COOLING|E-NETWORK-F\d+)\.dxf")
@@ -54,6 +56,24 @@ def read_drawing(name: str, content: bytes) -> tuple[Items, dict[str, float]]:
     boxes = [(e.dxf.text, _box(e)) for e in space.query("TEXT") if "SYSTEM_LABEL" in markers(e)]
     for (one, a), (two, b) in combinations(boxes, 2):
         assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (name, one, two, "codes overlap")
+    # A code beside its part stays readable: no pipe, wall, opening or boundary runs through it.
+    paths = []
+    for entity in space:
+        if entity.dxftype() == "LWPOLYLINE":
+            corners = [(point[0], point[1]) for point in entity.get_points()]
+            paths.append([*corners, corners[0]] if entity.closed else corners)
+        elif "SYSTEM_LINE" in markers(entity):
+            paths.append([(vertex.dxf.location.x, vertex.dxf.location.y) for vertex in entity.vertices])
+        elif entity.dxftype() == "LINE" and entity.dxf.layer in {"A-DOOR", "A-WIND"}:
+            paths.append([(entity.dxf.start.x, entity.dxf.start.y), (entity.dxf.end.x, entity.dxf.end.y)])
+    segments = [LineString([a, b]) for path in paths for a, b in pairwise(path) if math.dist(a, b) > 1]
+    font = canonical_cad_font(1.0)
+    for entity in space.query("TEXT"):
+        if "label_for" in data(entity):
+            middle, height = entity.dxf.align_point, float(entity.dxf.height)
+            wide = font.text_width(entity.dxf.text) * height / 2
+            body = box(middle.x - wide, middle.y - height / 2, middle.x + wide, middle.y + height / 2)
+            assert not any(body.intersects(line) for line in segments), (name, entity.dxf.text, "a line runs through")
     view, = (v for v in document.layout("Layout1").query("VIEWPORT") if int(v.dxf.get("id", 0)) != 1)
     scale = view.dxf.view_height / view.dxf.height
     x, y = view.dxf.view_center_point.x, view.dxf.view_center_point.y

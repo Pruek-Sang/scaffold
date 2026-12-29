@@ -122,7 +122,7 @@ def _network_plans(input_data: GeneratorInput, geometry: Mapping[str, Any], name
     from app.services.bim_lapin.communication_routes import bind_communication
 
     electrical = input_data.calc_results.get("electrical") or {}
-    layout, surge = electrical.get("communication_layout"), electrical.get("surge_protection")
+    layout, surge = electrical.get("communication_layout"), electrical.get("surge_protection") or {}
     if not layout or not layout.get("rack"):
         return []
     # The surge device sits inside the main panel, so its sign is on the panel.
@@ -241,47 +241,58 @@ def _walls(geometry: Mapping[str, Any], floor_id: str) -> tuple[BaseGeometry, li
 
 
 class _Labels:
-    """Put each code beside its part, clear of the other codes and symbols, with a leader when it is far."""
+    """Put each code beside its part, clear of codes, symbols, pipes and walls, with a leader when it is far."""
 
     def __init__(self, space: Any, font: Any, scale: int, area: Box, ink: BaseGeometry, layer: str) -> None:
         self.space, self.font, self.scale, self.area = space, font, scale, box(*area)
         self.ink, self.layer = ink, layer
         self.taken: list[BaseGeometry] = []
+        self.leaders: list[BaseGeometry] = []
 
     def hold(self, x: float, y: float, half: float) -> None:
         self.taken.append(box(x - half, y - half, x + half, y + half))
 
-    def put(self, text: str, x: float, y: float, half: float, tag: str, *, over: bool = False) -> None:
-        """``over`` places a room name on the middle of its room. It never gets a leader."""
+    def put(self, text: str, x: float, y: float, half: float, tag: str, *, room: Polygon | None = None) -> None:
+        """A name of a ``room`` stays inside that room, near its middle, and never gets a leader."""
         height = TEXT_MM * self.scale
         wide, high = self.font.text_width(text) * height * 1.04, height * 1.5
-        spots = [(x, y, 0.0)] if over else []
-        for gap in (1.0, 3.5, 7.0, 11.0, 16.0, 22.0, 29.0, 37.0):
-            for step in range(16):
-                angle = math.radians(45 + 22.5 * step)
-                reach = half + gap * self.scale
-                spots.append((x + math.cos(angle) * (reach + wide / 2), y + math.sin(angle) * (reach + high / 2), gap))
-        for strict in (True, False):
+        spots: list[tuple[float, float, float]] = []
+        if room is not None:
+            x0, y0, x1, y1 = room.bounds
+            grid = [(x0 + (x1 - x0) * i / 24, y0 + (y1 - y0) * j / 24, 0.0) for i in range(25) for j in range(25)]
+            spots = [(x, y, 0.0), *sorted((s for s in grid if room.covers(Point(s[:2]))), key=lambda s: math.dist(s[:2], (x, y)))]
+        else:
+            for gap in (1.0, 3.5, 7.0, 11.0, 16.0, 22.0, 29.0, 37.0):
+                for step in range(16):
+                    angle = math.radians(45 + 22.5 * step)
+                    reach = half + gap * self.scale
+                    spots.append((x + math.cos(angle) * (reach + wide / 2), y + math.sin(angle) * (reach + high / 2), gap))
+        # The middle of a short pipe can lie inside a symbol, so its leader has to cross that symbol.
+        others = [other for other in self.taken if not other.covers(Point(x, y))]
+        for level in range(3):
             for cx, cy, gap in spots:
                 body = box(cx - wide / 2, cy - high / 2, cx + wide / 2, cy + high / 2)
                 if not self.area.covers(body) or any(body.intersects(other) for other in self.taken):
                     continue
-                far = gap > 3.5 and not over
+                far = gap > 3.5
                 angle = math.atan2(cy - y, cx - x)
                 start = x + math.cos(angle) * half * 1.45, y + math.sin(angle) * half * 1.45
                 near = body.exterior.interpolate(body.exterior.project(Point(start)))
                 leader = LineString([start, (near.x, near.y)])
-                if strict and (body.intersects(self.ink) or far and any(leader.intersects(o) for o in self.taken)):
+                if level < 2 and (body.intersects(self.ink) or any(body.intersects(line) for line in self.leaders)):
+                    continue
+                if level < 1 and far and any(leader.intersects(other) for other in others):
                     continue
                 self.taken.append(body)
                 note = self.space.add_text(text, dxfattribs={"layer": self.layer, "height": height, "style": "Standard"})
                 note.set_placement((cx, cy), align=TextEntityAlignment.MIDDLE_CENTER)
                 note.set_xdata(APPID_SCAFFOLD, xdata_strings("SYSTEM_LABEL", tag))
                 if far:
+                    self.leaders.append(leader)
                     line = self.space.add_line(start, (near.x, near.y), dxfattribs={"layer": self.layer})
                     line.set_xdata(APPID_SCAFFOLD, xdata_strings("SYSTEM_LEADER", tag))
                 return
-        if not over:
+        if room is None:
             raise ValueError(f"No readable place for {text} on the system drawing")
 
 
@@ -409,7 +420,10 @@ def _draw(plan: Plan, input_data: GeneratorInput, geometry: Mapping[str, Any], a
     if lot:
         space.add_lwpolyline([(x * 1000, y * 1000) for x, y in lot], close=True, dxfattribs={"layer": "C-SITE"})
 
-    ink: list[BaseGeometry] = []
+    ink: list[BaseGeometry] = [LineString([*ring, ring[0]]) for ring in _rings(walls)]
+    ink += [LineString([(x * 1000, y * 1000) for x, y in line.coords]) for _layer, line in openings]
+    if lot:
+        ink.append(LineString([(x * 1000, y * 1000) for x, y in [*lot, lot[0]]]))
     for row in plan.lines:
         points = [tuple(1000 * float(value) for value in point) for point in row["points"]]
         axis = space.add_polyline3d(points, dxfattribs={"layer": row["layer"]})
@@ -444,9 +458,9 @@ def _draw(plan: Plan, input_data: GeneratorInput, geometry: Mapping[str, Any], a
     if plan.room_names:
         for room in geometry["rooms"]:
             if room["floor_id"] == plan.floor["id"]:
-                spot = _polygon(geometry, room["id"]).representative_point()
-                labels.put(_short_room_caption(str(room["name"])), spot.x * 1000, spot.y * 1000, 0.0,
-                           f"room_name={room['id']}", over=True)
+                shape = Polygon([(x * 1000, y * 1000) for x, y in _polygon(geometry, room["id"]).exterior.coords])
+                spot = shape.representative_point()
+                labels.put(_short_room_caption(str(room["name"])), spot.x, spot.y, 0.0, f"room_name={room['id']}", room=shape)
 
     draw_north(space, (x1 - x0) * 1000 + PAD_MM * scale, (y1 - y0) * 1000, x0 * 1000, y0 * 1000, orientation, audit_tag,
                site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None)
