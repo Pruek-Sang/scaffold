@@ -1251,6 +1251,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")) and "FLR-PLAN-DXF" in files:
         check("CAD-BLOCKS", cad_blocks_match)
 
+        def cad_systems_match():
+            from tests.helpers.cad_system_readback import check_cad_systems
+
+            return check_cad_systems(files["FLR-PLAN-DXF"], viewer["layers"], run_id)
+
+        check("CAD-SYSTEMS", cad_systems_match)
+
     def finish_quantities():
         rows = {key: row["quantity"] for row in lines if row["kind"] == "floor_finish"
                 for key in row["quantity_trace"]}

@@ -43,6 +43,18 @@ CAD_DISCIPLINE_EXPECTATIONS = {
         "required_layers": ["S-ANNO"],
         "required_texts": ["NOT FOR CONSTRUCTION"],
     },
+    "P-SITE.dxf": {
+        "required_layers": ["A-WALL", "C-SITE", "P-PIPE-CW", "P-PIPE-SAN", "P-ANNO"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    },
+    **{f"E-NETWORK-F{floor}.dxf": {
+        "required_layers": ["A-WALL", "E-POWER", "E-TEXT"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    } for floor in (1, 2, 3)},
+    "M-COOLING.dxf": {
+        "required_layers": ["A-WALL", "P-FIXT", "P-ANNO"],
+        "required_texts": ["NOT FOR CONSTRUCTION"],
+    },
 }
 
 # Document semantic expectations map keyed by doc_code

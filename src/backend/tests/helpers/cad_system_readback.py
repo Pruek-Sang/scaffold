@@ -1,0 +1,95 @@
+"""Measure the site, network and cooling drawings of a CAD package, without the code that draws them."""
+from __future__ import annotations
+
+import io
+import json
+import math
+import re
+from collections import Counter
+from itertools import combinations, pairwise
+from typing import Any
+from zipfile import ZipFile
+
+import ezdxf
+from ezdxf import bbox
+
+from tests.helpers.report_rcp_cad import data, markers
+
+SYSTEM_FILE = re.compile(r"(P-SITE|M-COOLING|E-NETWORK-F\d+)\.dxf")
+Items = dict[str, tuple[float, float, float]]
+
+
+def _box(entity: Any) -> tuple[float, float, float, float]:
+    found = bbox.extents((entity,), fast=True)
+    return found.extmin.x, found.extmin.y, found.extmax.x, found.extmax.y
+
+
+def read_drawing(name: str, content: bytes) -> tuple[Items, dict[str, float]]:
+    """Return the place of every part and the length of every line, both measured in metres."""
+    document = ezdxf.read(io.StringIO(content.decode("utf8")))
+    assert not document.audit().errors, name
+    assert document.header["$INSUNITS"] == 4, name
+    space = document.modelspace()
+    items: Items = {}
+    lines: dict[str, float] = {}
+    labels: Counter[str] = Counter()
+    for entity in space:
+        kind, own = markers(entity), data(entity)
+        if "SYSTEM_ITEM" in kind:
+            values = {row.dxf.tag: row.dxf.text for row in entity.attribs}
+            assert entity.dxftype() == "INSERT" and values["ITEM_ID"] == values["TAG"] == own["item_id"], (name, own)
+            assert own["item_id"] not in items, (name, own["item_id"])
+            items[own["item_id"]] = tuple(value / 1000 for value in entity.dxf.insert)
+        elif "SYSTEM_LINE" in kind:
+            points = [vertex.dxf.location for vertex in entity.vertices]
+            assert own["item_id"] not in lines, (name, own["item_id"])
+            lines[own["item_id"]] = math.fsum(a.distance(b) for a, b in pairwise(points)) / 1000
+            assert abs(lines[own["item_id"]] - float(own["length_m"])) < 0.002, (name, own)
+        elif "SYSTEM_LABEL" in kind:
+            labels[str(entity.dxf.text)] += 1
+    assert items, name
+    assert not [key for key in items if labels[key] != 1], (name, "a part without one printed code")
+
+    # No code covers another, and the sheet shows everything that was drawn.
+    boxes = [(e.dxf.text, _box(e)) for e in space.query("TEXT") if "SYSTEM_LABEL" in markers(e)]
+    for (one, a), (two, b) in combinations(boxes, 2):
+        assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (name, one, two, "codes overlap")
+    view, = (v for v in document.layout("Layout1").query("VIEWPORT") if int(v.dxf.get("id", 0)) != 1)
+    scale = view.dxf.view_height / view.dxf.height
+    x, y = view.dxf.view_center_point.x, view.dxf.view_center_point.y
+    half_w, half_h = view.dxf.width * scale / 2, view.dxf.view_height / 2
+    drawn = bbox.extents(space, fast=True)
+    assert x - half_w - 1 <= drawn.extmin.x and drawn.extmax.x <= x + half_w + 1, (name, "wider than the sheet")
+    assert y - half_h - 1 <= drawn.extmin.y and drawn.extmax.y <= y + half_h + 1, (name, "higher than the sheet")
+    assert all(e.dxf.height / scale >= 2.49 for e in space.query("TEXT") if e.dxf.layer != "X-NORT"), name
+    return items, lines
+
+
+def check_cad_systems(content: bytes, layers: dict[str, Any], run_id: str) -> str:
+    """Every part and line of the 3D view is in one drawing, at the same place and with the same length."""
+    with ZipFile(io.BytesIO(content)) as package:
+        names = sorted(name for name in package.namelist() if SYSTEM_FILE.fullmatch(name))
+        read = {name: read_drawing(name, package.read(name)) for name in names}
+        manifest = json.loads(package.read("manifest.json"))
+    assert manifest["design_run_id"] == run_id
+    assert sorted(row["file_name"] for row in manifest.get("system_drawings", [])) == names
+    groups = (("P-SITE", "site_nodes", "site_routes"), ("E-NETWORK", "communication_points", "communication_routes"),
+              ("M-COOLING", "cooling_units", "cooling_routes"))
+    counts = []
+    for prefix, nodes, routes in groups:
+        own = [value for name, value in read.items() if name.startswith(prefix)]
+        items: Items = {}
+        lines: dict[str, float] = {}
+        for found, axes in own:
+            assert not items.keys() & found.keys() and not lines.keys() & axes.keys(), prefix
+            items |= found
+            lines |= axes
+        expected = {row["id"]: (row["x_m"], row["y_m"], row["z_m"] if "z_m" in row else row["level_m"])
+                    for row in layers.get(nodes) or []}
+        assert items.keys() == expected.keys(), (prefix, sorted(items.keys() ^ expected.keys()))
+        assert not [key for key in items if math.dist(items[key], expected[key]) > 0.001], prefix
+        measured = {row["id"]: row["length_m"] for row in layers.get(routes) or []}
+        assert lines.keys() == measured.keys(), (prefix, sorted(lines.keys() ^ measured.keys()))
+        assert not [key for key in lines if abs(lines[key] - measured[key]) > 0.002], prefix
+        counts.append(f"{prefix} {len(items)} parts {len(lines)} lines")
+    return ", ".join(counts)

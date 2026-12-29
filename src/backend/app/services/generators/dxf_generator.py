@@ -181,6 +181,7 @@ from app.services.generators.section_dimensions import section_dimension_grids
 from app.services.generators.section_foundations import section_foundation_sources
 from app.services.generators.source_gap_evidence import review_source_gaps
 from app.services.generators.stair_presentation import draw_stair_plan
+from app.services.generators.system_drawings import build_system_drawings
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.lldxf.const import DXFTableEntryError
@@ -3401,6 +3402,12 @@ class DXFGenerator(BaseGenerator):
                         discipline_artifact.file_name,
                         discipline_artifact.content,
                     )
+                system_drawings = build_system_drawings(
+                    input_data, audit_tag=audit_tag, orientation=orientation, assembler_factory=CompositeAssembler,
+                    draw_paper_space=self._draw_paper_space, draw_north=self._draw_north_arrow,
+                )
+                for system_drawing in system_drawings:
+                    zf.writestr(system_drawing.file_name, system_drawing.content)
 
                 # Write manifest.json — aligned with DXF Composition Spec v2 §5.1.1
                 building_id_str = (
@@ -3498,6 +3505,7 @@ class DXFGenerator(BaseGenerator):
                         } if panel_schedule_payload is not None else None
                     ),
                     "auxiliary_sheet_count": auxiliary_sheet_count,
+                    **({"system_drawings": [drawing.record for drawing in system_drawings]} if system_drawings else {}),
                 }
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2))
 

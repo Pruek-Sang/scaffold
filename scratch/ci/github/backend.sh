@@ -80,6 +80,7 @@ extra=(
   tests/unit/test_wet_room_details.py
   tests/unit/test_sanitary_site_works.py
   tests/unit/test_sanitary_site_parts.py
+  tests/unit/test_system_drawings.py
   tests/unit/test_fixture_connection_sheet.py
   tests/unit/test_wet_room_sheet.py
   tests/unit/test_thai_pdf_font.py
