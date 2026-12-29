@@ -280,7 +280,8 @@ def test_quantities_keep_systems_apart_and_out_of_the_price(drafted):
     assumption = equipment_price_snapshot()
     screen = grease_coordination(works)
     assert screen["status"] == "HOLD" and screen["connections"] == [("GT-01", "LAV")]
-    assert assumption["version"].startswith(screen["basis"])
+    assert screen["basis"] == assumption["version"]
+    assert {equipment_price_snapshot(i)["grease_trap"]["litres"] for i in range(1, 6)} == {30}
     assert screen["assumed_l_per_sink"] == assumption["grease_trap"]["litres"] == 30
     assert screen["drainage_unit_lps"] == 0.8 and screen["volume_equivalent_s"] == 37.5
     text = " ".join(str(row[0]) for row in cells)

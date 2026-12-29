@@ -511,11 +511,14 @@ def grease_coordination(works: dict[str, Any]) -> dict[str, Any] | None:
     people = (works.get("treatment") or {}).get("occupants")
     if isinstance(people, (int, float)) and not isinstance(people, bool) and 0 < people <= 10:
         guidance_l, household_l = (170.0, 15.0) if people <= 5 else (340.0, 30.0)
-    # The trap of the equipment price book, the same litres in both editions. Never imply a product was selected.
-    assumed_l = 30.0
+    # This coordination assumption follows the catalogue. It does not select a product or reprice a Run.
+    from app.services.calculators.public_price_reference import equipment_price_snapshot
+
+    assumption = equipment_price_snapshot()
+    assumed_l = float(assumption["grease_trap"]["litres"])
     unit_lps = DISCHARGE["kitchen_sink"]
     return {
-        "status": "HOLD", "basis": "th-equipment-20261226", "assumed_l_per_sink": assumed_l,
+        "status": "HOLD", "basis": assumption["version"], "assumed_l_per_sink": assumed_l,
         "drainage_unit_lps": unit_lps, "volume_equivalent_s": assumed_l / unit_lps,
         "connections": [(n["id"], n["fixture_id"]) for n in traps],
         "occupants": people, "guidance_l": guidance_l, "household_l": household_l,

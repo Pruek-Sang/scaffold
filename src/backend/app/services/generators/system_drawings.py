@@ -124,25 +124,25 @@ def _network_plans(input_data: GeneratorInput, geometry: Mapping[str, Any], name
 
     electrical = input_data.calc_results.get("electrical") or {}
     layout, surge = electrical.get("communication_layout"), electrical.get("surge_protection") or {}
-    if not layout or not layout.get("rack"):
-        return []
     # The surge device sits inside the main panel, so its sign is on the panel.
     panels = [d for d in electrical.get("coordination_devices") or [] if d["type"] == "distribution_panel"] if surge else []
+    rack = (layout or {}).get("rack")
+    if not panels and not rack:
+        return []
     scene = _scene(input_data, geometry)
     bind_communication(scene, layout)
     plans: list[Plan] = []
     floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
     for floor in floors:
-        points = [p for p in scene["communication_points"] if p["floor_id"] == floor["id"]]
+        points = [p for p in scene.get("communication_points", []) if p["floor_id"] == floor["id"]]
         guarded = [p for p in panels if p["floor_id"] == floor["id"]]
         if not points and not guarded:
             continue
         number = int(floor["floor_number"])
-        routes = [r for r in scene["communication_routes"] if r["floor_id"] == floor["id"]]
+        routes = [r for r in scene.get("communication_routes", []) if r["floor_id"] == floor["id"]]
         plan = Plan(f"E-NETWORK-F{number}.dxf", f"E-3{number:02d}", f"ผังเดินสายสื่อสาร ชั้น {number}",
                     f"COMMUNICATION PLAN L{number}", floor, "E-TEXT", "E-POWER", lot=floor is floors[0], room_names=True)
-        rack = layout["rack"]
-        if routes and floor["id"] != rack["floor_id"]:
+        if routes and rack and floor["id"] != rack["floor_id"]:
             source, = (f["floor_number"] for f in floors if f["id"] == rack["floor_id"])
             plan.riser = float(rack["x_m"]), float(rack["y_m"]), f"จาก {rack['mark']} ชั้น {source}"
         plan.items = [{"id": p["id"], "kind": p["kind"], "name": KIND_TH[p["kind"]], "x": p["x_m"], "y": p["y_m"],
@@ -157,6 +157,7 @@ def _network_plans(input_data: GeneratorInput, geometry: Mapping[str, Any], name
                   [(r["id"], f"{'แนวเขตด้านถนน' if r['from'] == 'ROAD' else r['from']} > {r['to']}",
                     "–" if r["id"].endswith(":DROP") else str(r["dn_mm"]), _text(r["cables"] or None),
                     f"{r['length_m']:.3f}") for r in routes])]
+        plan.tables = [table for table in plan.tables if table.rows]
         for panel in guarded:
             cb, place = surge["breaker"], surge["place"]
             plan.items.append({"id": "SPD", "kind": "surge", "name": surge["name"], "marker": "SURGE_PROTECTION",

@@ -20,6 +20,7 @@ SOIL_FIELD = "catalog.soakaway_soil"
 INPUT_FIELDS = {
     "soil": SOIL_FIELD, "percolation_min": "catalog.percolation_min_per_25mm",
     "groundwater_depth_m": "catalog.groundwater_depth_m", "house_gap_m": "catalog.soakaway_house_gap_m",
+    "domestic_water_gap_m": "catalog.soakaway_domestic_water_gap_m",
     "well_gap_m": "catalog.soakaway_well_gap_m", "water_gap_m": "catalog.soakaway_public_water_gap_m",
 }
 # Wastewater infiltration by soil in L/m2/day. CAWST Technical Brief, July 2015, page 16, after Harvey et al. 2002.
@@ -43,7 +44,7 @@ BOUNDARY_RULE = "ป.พ.พ. มาตรา 1342"
 # Ministerial Regulation 39 (B.E. 2537) clause 10.
 WATER_GAP_M = 10.0
 WATER_RULE = "กฎกระทรวงฉบับที่ 39 ข้อ 10"
-# Public Health Ministry notice B.E. 2561: pit at least 1 m above groundwater, outlet at least 0.5 m deep, 30 m from wells.
+# Public Health Ministry notice B.E. 2561: pit at least 1 m above groundwater, outlet at least 0.5 m deep, 30 m from water sources for domestic use.
 RULE = "https://download.asa.or.th/03media/04law/pha/ma61.pdf"
 ABOVE_GROUNDWATER_M = 1.0
 OUTLET_DEPTH_M = 0.5
@@ -88,8 +89,12 @@ def design_soakaway(site: _Site, works: dict[str, Any], sanitary: dict[str, Any]
     values.setdefault("house_gap_m", HOUSE_GAP_M)
     base |= {**values, "rate_basis": basis, "open": _open_checks(choice)}
     refused = [basis] if basis and rate is None else []
-    for key, least, name, rule in (("well_gap_m", WELL_GAP_M, "บ่อน้ำดื่ม", "ประกาศกระทรวงสาธารณสุข 2561"),
-                                   ("water_gap_m", WATER_GAP_M, "แหล่งน้ำสาธารณะ", WATER_RULE)):
+    public_health = "เกณฑ์ประกาศกระทรวงสาธารณสุข 2561"
+    for key, least, name, rule in (
+        ("well_gap_m", WELL_GAP_M, "บ่อน้ำดื่ม", public_health),
+        ("domestic_water_gap_m", WELL_GAP_M, "แหล่งน้ำอุปโภคบริโภค", public_health),
+        ("water_gap_m", WATER_GAP_M, "แหล่งน้ำสาธารณะ", WATER_RULE),
+    ):
         if choice.get(key) is not None and choice[key] < least:
             refused.append(f"ห่าง{name} {choice[key]:g} ม. ต่ำกว่า {least:g} ม. ตาม{rule}")
     if refused:
@@ -98,7 +103,8 @@ def design_soakaway(site: _Site, works: dict[str, Any], sanitary: dict[str, Any]
                *([] if "groundwater_depth_m" in values else ["ความลึกน้ำใต้ดินสูงสุดจากผิวดิน (ม.)"])]
     if rate is None or missing:
         return {**base, "status": "HOLD", "missing": missing, "reason": "ขาดค่าออกแบบบ่อซึม: " + ", ".join(missing)}
-    base["infiltration_l_m2_day"] = values["infiltration_l_m2_day"] = round(rate, 1)
+    base["infiltration_l_m2_day"] = round(rate, 1)
+    values["infiltration_l_m2_day"] = rate
     flow = sanitary.get("daily_demand_l")
     if end is None or not flow:
         return {**base, "status": "HOLD", "missing": [], "reason": "ยังไม่มีแนวน้ำออกจากถังบำบัดหรือปริมาณน้ำต่อวัน"}
@@ -112,11 +118,14 @@ def _open_checks(choice: dict[str, Any]) -> list[str]:
     """What the drawing still asks for, with the rule behind it."""
     gap = choice.get("house_gap_m")
     return [
+        "ทวนเขตบังคับและเงื่อนไขตามประกาศ สธ. 2561 ข้อ 8–10 ก่อนใช้บ่อซึม",
         *([f"บ่อซึมห่างบ้าน {gap:g} ม. ต่ำกว่า {HOUSE_GAP_M:g} ม. ตาม {CODE[0]} วิศวกรโครงสร้างต้องยืนยัน"]
           if gap is not None and gap < HOUSE_GAP_M else []),
         *([] if choice.get("percolation_min") is not None
           else ["ทดสอบการซึมที่ระดับบ่อ: แช่หลุม 24 ชม. แล้วจับเวลาที่น้ำลด 25 มม."]),
         *([] if choice.get("well_gap_m") is not None else [f"ยืนยันว่าบ่อซึมห่างบ่อน้ำดื่มอย่างน้อย {WELL_GAP_M:g} ม."]),
+        *([] if choice.get("domestic_water_gap_m") is not None
+          else [f"ยืนยันว่าบ่อซึมห่างแหล่งน้ำอุปโภคบริโภคทุกแห่งอย่างน้อย {WELL_GAP_M:g} ม."]),
         *([] if choice.get("water_gap_m") is not None
           else [f"ยืนยันว่าบ่อซึมห่างแหล่งน้ำสาธารณะอย่างน้อย {WATER_GAP_M:g} ม."]),
     ]
@@ -135,7 +144,9 @@ def _place(site: _Site, works: dict[str, Any], values: dict[str, Any], flow: flo
     replaced = [p for p in works["pipes"] if p["system"] == "drain"]
     s0, v0 = lot.local(*last["points"][0][:2])
     z0, fall = last["points"][0][2], _slope(DRAIN_SLOPE)
-    bottom = -min(values["groundwater_depth_m"] - ABOVE_GROUNDWATER_M, DEEPEST_M)
+    limit = min(values["groundwater_depth_m"] - ABOVE_GROUNDWATER_M, DEEPEST_M)
+    # Draw to millimetres without rounding the pit down into the required separation.
+    bottom = -math.floor(limit * 1000) / 1000
     area = flow / values["infiltration_l_m2_day"]
     # The pit needs its least depth between the outlet of the tank and the height kept above the groundwater.
     least = LEAST_DEPTH_M + ABOVE_GROUNDWATER_M - z0

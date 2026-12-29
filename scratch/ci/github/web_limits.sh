@@ -46,5 +46,9 @@ python -u scratch/ci/github/web_limits.py "$family" "$hand" "$out" || {
   exit 1
 }
 
+# How long the DWG copies of this house take inside the same limits.
+docker cp -q "$out/$family-$hand/FLR-PLAN-DXF.zip" web-limits-gateway:/tmp/cad.zip
+docker exec -i web-limits-gateway python - /tmp/cad.zip < scratch/ci/github/check_dwg.py
+
 # The workbooks of the first version, recalculated by LibreOffice. The gateway is no longer needed.
 python -u scratch/ci/github/boq_recalc.py "$out/$family-$hand" "$out/boq-recalc"

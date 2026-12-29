@@ -58,6 +58,26 @@ def test_the_site_drawing_measures_like_the_quantities(hand, choice):
     assert _build(geometry, {"sanitary": {"route_measurements": earlier}}) == {}
 
 
+@pytest.mark.parametrize("layout", [None, {"rack": None, "points": [], "missing": "no space"}])
+def test_the_panel_keeps_its_surge_device_without_a_network_rack(layout):
+    from app.services.electrical_choices import surge_protection
+    from app.services.generators.system_drawings import _network_plans
+
+    geometry, _, _ = _layout(False)
+    panel = {"type": "distribution_panel", "label": "DB", "floor_id": "f1", "room_id": "Living",
+             "x_m": 1.0, "y_m": 2.0, "mounting_height_m": 1.5}
+    electrical = {"surge_protection": surge_protection({"phase_count": 1}), "coordination_devices": [panel],
+                  "communication_layout": layout}
+    source = SimpleNamespace(design_run_id=RUN, calc_results={"electrical": electrical})
+    plan, = _network_plans(source, geometry, {})
+    assert plan.file_name == "E-NETWORK-F1.dxf"
+    assert [item["id"] for item in plan.items] == ["SPD"]
+    assert not plan.lines and len(plan.tables) == 1 and plan.riser is None
+    assert "model=A9L40501" in plan.items[0]["own"]
+    electrical.pop("surge_protection")
+    assert _network_plans(source, geometry, {}) == []
+
+
 @pytest.mark.parametrize("mirror", [False, True])
 def test_the_network_and_the_cooling_are_drawn_once_on_their_plans(mirror):
     geometry, _devices, layout = _layout(mirror)

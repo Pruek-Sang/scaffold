@@ -222,9 +222,19 @@ def test_the_treatment_tank_is_never_below_the_notice(people, litres, size):
     assert result["legal_minimum_l"] == household_tank_minimum(people)[0] <= size
 
 
-def test_the_notice_stops_at_fifteen_people_and_old_runs_keep_the_formula():
-    assert household_tank_minimum(16) is None
-    assert septic_tank_size(3200.0, occupants=16)["legal_minimum_l"] is None
+@pytest.mark.parametrize(("people", "expected"), [
+    (16, (6500, 5000, 1500)), (20, (6500, 5000, 1500)), (21, (7900, 6000, 1900)),
+    (60, (17300, 12800, 4500)), (200, (52500, 37500, 15000)),
+])
+def test_the_extended_household_table(people, expected):
+    assert household_tank_minimum(people) == expected
+    result = septic_tank_size(3200.0, occupants=people)
+    assert result["volume_l"] == result["legal_minimum_l"] == expected[0]
+    assert result["recommended_size_l"] >= expected[0]
+
+
+def test_the_notice_stops_at_two_hundred_and_old_runs_keep_the_formula():
+    assert household_tank_minimum(201) is None
     old = septic_tank_size(1400.0)
     assert old["volume_l"] == 2300 and "occupants" not in old and "legal_minimum_l" not in old
 
@@ -284,6 +294,7 @@ def test_a_lot_without_room_states_the_shortage():
 
 @pytest.mark.parametrize(("answer", "words"), [
     ({"percolation_min": 31.0}, "ช้ากว่า 30 นาที"), ({"soil": "clay"}, "ดินเหนียวใช้บ่อซึมไม่ได้"),
+    ({"well_gap_m": 35.0, "water_gap_m": 15.0, "domestic_water_gap_m": 15.0}, "แหล่งน้ำอุปโภคบริโภค 15 ม."),
     ({"well_gap_m": 29.0}, "บ่อน้ำดื่ม 29 ม."), ({"water_gap_m": 9.0}, "แหล่งน้ำสาธารณะ 9 ม.")])
 def test_a_rule_that_fails_refuses_the_pit(answer, words):
     row = _works(**{**SOIL, **answer})[1]
@@ -310,9 +321,21 @@ def test_a_tank_near_the_boundary_is_named_with_its_gap(built):
         assert ("1607/2518" in text) is warned and (f"{gap:.2f} ม. น้อยกว่า 2 ม." in text) is warned
 
 
+def test_a_drinking_well_answer_does_not_clear_the_other_domestic_water_sources():
+    answers = {**SOIL, "well_gap_m": 35.0, "water_gap_m": 30.0}
+    unknown = _works(**answers)[1]["soakaway"]
+    assert any("แหล่งน้ำอุปโภคบริโภค" in text for text in unknown["open"])
+    boundary = _works(**answers, domestic_water_gap_m=30.0)[1]["soakaway"]
+    assert boundary["status"] == "PRELIMINARY"
+    assert not any("แหล่งน้ำอุปโภคบริโภค" in text for text in boundary["open"])
+
+
 def test_the_brief_answers_are_frozen_once():
     paths = [path for path in FIELDS if FIELDS[path][0] == "ระบายน้ำทิ้ง"]
-    assert len(paths) == 7
+    assert len(paths) == 8
+    path = "catalog.soakaway_domestic_water_gap_m"
+    assert path in paths and _valid(path, 30.0) and not _valid(path, -1)
+    assert frozen_choice({"fields": {path: {"value": 30.0}}})["domestic_water_gap_m"] == 30.0
     assert _valid("catalog.public_drain", "none") and not _valid("catalog.public_drain", "maybe")
     assert _valid("catalog.groundwater_depth_m", 2.5) and not _valid("catalog.groundwater_depth_m", -1)
     fields = {"catalog.public_drain": {"value": "none"}, "catalog.groundwater_depth_m": {"value": 2.5},

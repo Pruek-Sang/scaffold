@@ -223,16 +223,23 @@ def _equipment_lines(
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
-    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3, 4)]:
+    current = book == equipment_price_snapshot()
+    if not current and book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3, 4)]:
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []
-    listed = {**book["valves"], **(spec.get("site_parts_price_reference") or {}).get("valves", {})}
+    site_book = spec.get("site_parts_price_reference") or {}
+    listed = {**book["valves"], **site_book.get("valves", {})}
 
     def price(code: str, item: dict[str, Any], material: Decimal, labor: Decimal) -> dict[str, Any]:
         # A price with its own tax basis has its own note, because the note of the book states another basis.
-        note = item["note"] if "vat_basis" in item else " · ".join(part for part in (book["note"], item.get("note")) if part)
-        return dict(code=code, source=item["source"], url=item["url"], version=book["version"], origin="bundled",
+        if current and code.startswith("COMM-"):
+            note = item["note"] + " · สมมติรวม VAT รอใบเสนอราคา"
+        else:
+            note = item["note"] if "vat_basis" in item else " · ".join(
+                part for part in (book["note"], item.get("note")) if part)
+        version = site_book["version"] if current and code in site_book.get("valves", {}) else book["version"]
+        return dict(code=code, source=item["source"], url=item["url"], version=version, origin="bundled",
                     vat_basis=item.get("vat_basis", book["vat_basis"]), note=note, material=material, labor=labor)
 
     for valve in valves:
@@ -295,8 +302,16 @@ def _equipment_lines(
         rates, points = book["communication"], layout["points"]
         if not layout["rack"] or any(point["length_m"] is None for point in points):
             return lines, [*gaps, "communication"]
+        if current and layout.get("gaps"):
+            gaps.append("communication")
         totals = layout["quantities"]
-        extra = sum((max(Decimal(0), Decimal(str(point["length_m"])) - rates["work"]["included_m"]) for point in points),
+        # The entry carries the provider's fibre. Keep its conduit, but do not charge Cat6 work.
+        # Preserve the issued quantity and allocation when reading edition 4.
+        wired = [point for point in points if point["cables"] > 0] if current else points
+        eligible = not current or len(wired) >= 3
+        if wired and not eligible:
+            gaps.append("communication.work.minimum_three_points")
+        extra = sum((max(Decimal(0), Decimal(str(point["length_m"])) - rates["work"]["included_m"]) for point in wired),
                     Decimal(0))
         cable, conduit, work = rates["cable"], rates["conduit"], rates["work"]
         plan = "จำนวนจากผังสื่อสารใน E4"
@@ -309,15 +324,18 @@ def _equipment_lines(
             ("conduit", "ท่อร้อยสายสื่อสาร uPVC 1/2 นิ้ว", totals["conduit_m"], "m",
              (Decimal(conduit["length_amount"]) / Decimal(str(conduit["length_m"]))).quantize(Decimal("0.01")),
              "ความยาวแนวร่าง หนึ่งท่อต่อจุด"),
-            ("work", "ค่าเดินสายสื่อสารร้อยท่อ", len(points), "each", Decimal(work["amount"]),
-             f"ต่อจุด ระยะไม่เกิน {work['included_m']} ม."),
-            ("work_extra", "ค่าเดินสายสื่อสารส่วนเกินระยะ", float(extra), "m", Decimal(work["extra_per_m"]),
+            ("work", "ค่าเดินสายสื่อสารร้อยท่อ", len(wired) if eligible else 0, "each", Decimal(work["amount"]),
+             ("เฉพาะจุด Cat6 ขั้นต่ำ 3 จุด " if current else "ต่อจุด ") + f"ระยะไม่เกิน {work['included_m']} ม."),
+            ("work_extra", "ค่าเดินสายสื่อสารส่วนเกินระยะ", float(extra) if eligible else 0, "m",
+             Decimal(work["extra_per_m"]),
              f"เฉพาะส่วนที่เกิน {work['included_m']} ม. ต่อจุด"),
         ):
             if quantity:
                 rate = rates["work" if key == "work_extra" else key]
+                labor_only = current and key in {"work", "work_extra"}
+                material, labor = (Decimal(0), amount) if labor_only else (amount, Decimal(0))
                 lines.append((dict(ref=f"communication.{key}", name=name, quantity=quantity, unit=unit),
-                              price("COMM-" + key.upper().replace("_", "-"), rate, amount, Decimal(0)), basis))
+                              price("COMM-" + key.upper().replace("_", "-"), rate, material, labor), basis))
     return lines, gaps
 
 
@@ -435,7 +453,10 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         seen.add(key)
         qty = Decimal(str(row["quantity"]))
         material, labor = price["material"], price["labor"]
-        if not qty.is_finite() or qty <= 0 or material <= 0 or labor < 0:
+        labor_only = (group == "equipment" and price.get("version") == "th-equipment-20261229-v5"
+                      and key in {"communication.work", "communication.work_extra"})
+        invalid_rate = (material != 0 or labor <= 0) if labor_only else (material <= 0 or labor < 0)
+        if not qty.is_finite() or qty <= 0 or invalid_rate:
             raise ValueError(f"Invalid budget quantity or rate: {key}")
         amounts.append({
             **{k: v for k, v in price.items() if k not in ("material", "labor")},

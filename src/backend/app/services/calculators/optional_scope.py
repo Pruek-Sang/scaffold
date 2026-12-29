@@ -139,11 +139,18 @@ def optional_context(data: GeneratorInput, review: dict[str, Any]) -> dict[str, 
         return None
     pv, ev = _facts(data)
     points = (data.calc_results.get("electrical") or {}).get("communication_layout")
-    priced = _cabling_priced(review)
+    budget = review.get("boq_budget") or {}
+    refs = {row.get("ref") for row in budget.get("items") or []}
+    gaps = set(budget.get("equipment_gaps") or [])
+    required = {"communication.rack", "communication.outlet", "communication.cable",
+                "communication.conduit", "communication.work"}
+    priced = required <= refs and not any(gap == "communication" or gap.startswith("communication.") for gap in gaps)
+    minimum = "communication.work.minimum_three_points" in gaps
     return {
         "project_id": str(data.project_id), "spec_id": str(data.spec_id), "run_id": str(data.design_run_id),
         "edition": review["edition"], "solar": pv, "ev": ev,
-        "scopes": [{"code": code, "label": label, "unit": unit, "hint": hint + scope_note(points, code, priced=priced)}
+        "scopes": [{"code": code, "label": label, "unit": unit,
+                    "hint": hint + scope_note(points, code, priced=priced, below_minimum=minimum)}
                    for code, (label, unit, hint) in _SCOPES.items()],
     }
 
