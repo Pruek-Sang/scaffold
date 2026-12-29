@@ -30,6 +30,7 @@ import {
 } from "react";
 import { GENERATE_ALL_CODES } from "./components/documentsCatalog";
 import RunHistory from "./components/RunHistory";
+import { readableReference } from "./components/revisionLabels";
 import { NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   fetchProject,
@@ -558,9 +559,9 @@ function PageHeader({
       </div>
       <div className="project-pill" aria-label="Project summary">
         <span>{activeProject ? "โปรเจกต์ที่กำลังเปิด" : "พื้นที่ทำงาน"}</span>
-        <strong>
+        <strong title={activeProject?.name}>
           {activeProject
-            ? activeProject.name
+            ? readableReference(activeProject.name)
             : projectId
               ? "กำลังโหลดโปรเจกต์..."
               : projectCount > 0

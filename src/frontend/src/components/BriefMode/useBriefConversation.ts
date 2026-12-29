@@ -1,6 +1,10 @@
 import { selectedReference } from "../HouseGallery/draft";
 import { useAuthStore } from "../../stores/authStore";
-import { runExportsKey, scheduleKey } from "../../services/projectQueryKeys";
+import {
+  briefRunKey,
+  runExportsKey,
+  scheduleKey,
+} from "../../services/projectQueryKeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -594,6 +598,7 @@ export function useBriefConversation(
   // advances the next intentional run. A lost response reuses the same key.
   const runKey = (id: string) => `${guard.key}.run.${id}.${region}`;
   const designRunMutation = useMutation({
+    mutationKey: briefRunKey(projectId),
     mutationFn: ({ specId }: DesignRunMutationInput) =>
       guard.send(() => {
         const key = runKey(specId);

@@ -21,11 +21,15 @@ python src/database/seeds/seed_standard_profiles.py
 python src/database/seeds/seed_catalog_price_v2.py
 python src/database/seeds/seed_geometry_type_catalog.py
 
-(cd src/backend && python -m pytest -c pytest.ini -o addopts= -q \
-  tests/unit/test_pilot_promotion.py tests/unit/bim_lapin/test_banded_raster.py \
-  tests/api/test_interrupted_documents.py tests/unit/test_ceiling_plan_door_clearance.py \
-  tests/unit/test_eave_product_reference.py tests/unit/test_rainfall_reference.py \
-  tests/unit/test_room_name_placement.py)
+# These seven modules do not receive the house parameters. Run them once on the
+# smaller house in the required matrix. A standalone invocation still runs them.
+if [[ "${GITHUB_ACTIONS:-}" != true || "$family $hand" == "muji right" ]]; then
+  (cd src/backend && python -m pytest -c pytest.ini -o addopts= -q \
+    tests/unit/test_pilot_promotion.py tests/unit/bim_lapin/test_banded_raster.py \
+    tests/api/test_interrupted_documents.py tests/unit/test_ceiling_plan_door_clearance.py \
+    tests/unit/test_eave_product_reference.py tests/unit/test_rainfall_reference.py \
+    tests/unit/test_room_name_placement.py)
+fi
 
 docker build -q -f Docker/Dockerfile.backend --target production -t scaffold-gateway-limits:local .
 docker run -d --name web-limits-gateway --network host --restart unless-stopped \

@@ -899,6 +899,14 @@ def _layout_text(layout: Any) -> tuple[str, ...]:
     return tuple(values)
 
 
+def paper_project_label(value: str) -> str:
+    """Abbreviate generated keys only in the printed project name and code."""
+    value = _VISIBLE_UUID_PATTERN.sub(lambda match: match[0][:8].upper(), value)
+    return _VISIBLE_DIGEST_PATTERN.sub(
+        lambda match: match[0][:8].upper() if len(match[0]) in (32, 40, 64) else match[0], value,
+    )
+
+
 def _visible_layout_identity_values(layout: Any) -> tuple[str, ...]:
     """Return human-visible paper-space strings, excluding hidden attributes.
 

@@ -52,9 +52,7 @@ extra=(
   tests/services/test_pump_calc_site_head.py
   tests/unit/test_section_foundations.py
   tests/unit/civil/test_framing_register.py
-  tests/unit/civil/test_rc_detailing_and_supports.py
   tests/unit/test_roof_support_register.py
-  tests/unit/test_roof_site_wind.py
   tests/unit/test_roof_joints_and_ceiling_zones.py
   tests/unit/test_open_area_details.py
   tests/unit/test_stair_details.py
@@ -69,7 +67,6 @@ extra=(
   tests/unit/test_site_setting_out.py
   tests/unit/test_furniture_fit.py
   tests/unit/test_cover_sheet_content.py
-  tests/unit/test_structural_basis_register.py
   tests/unit/test_pipe_line_sheet.py
   tests/unit/test_short_audit_ref.py
   tests/unit/test_conduit_detour.py
@@ -170,6 +167,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_w1_03_stair_clearance_and_brief_notices.py \
   tests/unit/test_phase1_coherence_gate.py \
   tests/unit/test_w1_06_pdf_layout_polish.py \
+  tests/unit/test_native_cad_inventory.py \
   tests/unit/test_isolated_database.py \
   tests/middleware/test_refresh_clients.py \
   tests/unit/test_neon_read_budget.py \

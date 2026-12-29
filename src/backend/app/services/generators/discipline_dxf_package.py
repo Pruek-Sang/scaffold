@@ -3587,7 +3587,10 @@ def _reflow_rcp_device_annotations(
         if entity.dxftype() in {"TEXT", "MTEXT"}
         and entity.dxf.handle not in movable_handles
     ]
-    fixed_bounds = [*fixed_text_bounds, *(_entity_bounds((symbol,)) for symbol in symbols.values())]
+    # Only text and leaders move during this pass. Measuring every INSERT for
+    # every candidate used to re-expand the same block thousands of times.
+    symbol_boxes = {key: _entity_bounds((symbol,)) for key, symbol in symbols.items()}
+    fixed_bounds = [*fixed_text_bounds, *symbol_boxes.values()]
     boundaries = {
         _xdata_value(entity, "room_id"): _entity_bounds((entity,))
         for entity in entities
@@ -3631,7 +3634,7 @@ def _reflow_rcp_device_annotations(
             else:
                 label.dxf.text = reference
             _set_xdata_property(label, "detail_sheet_id", target)
-        symbol_bounds = _entity_bounds((symbols[device_id],))
+        symbol_bounds = symbol_boxes[device_id]
         anchor = (
             (symbol_bounds[0] + symbol_bounds[2]) / 2.0,
             (symbol_bounds[1] + symbol_bounds[3]) / 2.0,
@@ -3653,6 +3656,9 @@ def _reflow_rcp_device_annotations(
                 positions.extend((min_x + (max_x - min_x) * x / 8,
                                   min_y + (max_y - min_y) * y / 8, False)
                                  for x in range(9) for y in range(9))
+        obstacles = (*fixed_bounds, *occupied)
+        leader_obstacles = [box for key, box in symbol_boxes.items() if key != device_id]
+        leader_obstacles.extend((*fixed_text_bounds, *occupied))
         candidates = []
         for x, y, right_aligned in positions:
             position = (x, y)
@@ -3670,26 +3676,22 @@ def _reflow_rcp_device_annotations(
                 room_bounds[2] - 100.0, room_bounds[3] - 100.0,
             )):
                 continue
-            conflicts = sum(
+            if any(
                 not (
                     bounds[2] < obstacle[0] - 100.0
                     or bounds[0] > obstacle[2] + 100.0
                     or bounds[3] < obstacle[1] - 100.0
                     or bounds[1] > obstacle[3] + 100.0
                 )
-                for obstacle in (*fixed_bounds, *occupied)
-            )
-            conflicts += sum(_segment_bbox_intersects(segment, bounds, clearance=100.0)
-                             for segment in fixed_segments)
+                for obstacle in obstacles
+            ) or any(_segment_bbox_intersects(segment, bounds, clearance=100.0)
+                     for segment in fixed_segments):
+                continue
             landing = (min(max(anchor[0], bounds[0]), bounds[2]),
                        min(max(anchor[1], bounds[1]), bounds[3]))
             route = (anchor, landing)
-            other_obstacles = [bounds for key, symbol in symbols.items()
-                               if key != device_id for bounds in [_entity_bounds((symbol,))]]
-            other_obstacles.extend((*fixed_text_bounds, *occupied))
-            conflicts += sum(_segment_bbox_intersects(route, obstacle, clearance=25.0)
-                             for obstacle in other_obstacles)
-            if conflicts == 0:
+            if not any(_segment_bbox_intersects(route, obstacle, clearance=25.0)
+                       for obstacle in leader_obstacles):
                 candidates.append((math.dist(anchor, landing), position, align, route))
         if not candidates:
             if paper_callouts is None:
@@ -4046,6 +4048,17 @@ def _local_power_bank_limits(layout: Any, sheet: CadSheetContract, viewport: Any
                  if entity.dxftype() == "DIMENSION" else
                  list(_opening_parts(entity)) if source_layer.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-FIXT"))
                  or "DEVICE" in _xdata_values(entity) else [])
+        # Visible grid tags are plotted text even when the grid strokes are
+        # excluded from the power plan silhouette. Measure them in WCS.
+        if entity.dxftype() == "INSERT" and {"GRID", "OPENING", "ARCH_DETAIL"}.intersection(_xdata_values(entity)):
+            for attr in entity.attribs:
+                if attr.is_invisible or attr.dxf.get("invisible", 0):
+                    continue
+                attr_layer = layout.doc.layers.get(attr.dxf.layer)
+                if (attr_layer.is_off() or attr_layer.is_frozen() or not attr_layer.dxf.get("plot", 1)
+                        or str(attr.dxf.layer).casefold() in frozen):
+                    continue
+                parts.append(attr)
         for part in parts:
             b = _entity_bounds((part,))
             points = [_paper_space_point(viewport, (x, y)) for x in (b[0], b[2]) for y in (b[1], b[3])]

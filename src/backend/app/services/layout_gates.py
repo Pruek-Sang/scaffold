@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from sqlalchemy import select
@@ -28,6 +28,14 @@ REQUIRED_DISCIPLINES = frozenset({"architecture", "civil", "electrical", "sanita
 RECORD_ONLY_DOCUMENTS = frozenset({"FLR-PLAN-DXF"})
 
 
+@dataclass
+class _GateReads:
+    """Read-only inputs shared by checks within one promotion attempt."""
+
+    source: DesignRun | None = None
+    draft_scene: dict[str, Any] | None = None
+
+
 @dataclass(frozen=True)
 class GateContext:
     project_id: uuid.UUID
@@ -35,6 +43,23 @@ class GateContext:
     source_spec_id: uuid.UUID
     source_run_id: uuid.UUID
     run: DesignRun | None
+    _reads: _GateReads = field(default_factory=_GateReads, init=False, compare=False, repr=False)
+
+    async def source(self, db: AsyncSession) -> DesignRun | None:
+        # SQLAlchemy only keeps weak references to clean rows. Keep this row alive
+        # until all checks against the same frozen revision have finished.
+        if self._reads.source is None:
+            self._reads.source = await db.get(DesignRun, self.source_run_id)
+        return self._reads.source
+
+    async def draft_scene(self, db: AsyncSession) -> dict[str, Any]:
+        from app.api.bim_lapin import _build_scene_for_run
+
+        if self.run is None:
+            raise LookupError("No design run exists for this draft")
+        if self._reads.draft_scene is None:
+            self._reads.draft_scene, _ = await _build_scene_for_run(db, self.run)
+        return self._reads.draft_scene
 
 
 class OpenGap(Exception):
@@ -111,6 +136,8 @@ def can_promote(gates: list[dict[str, Any]], *, preliminary: bool = False) -> bo
 
 
 async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[str, Any]]:
+    # Re-evaluating the same context must read afresh, including after a failed lease.
+    context = replace(context)
     rows: list[dict[str, Any]] = []
     for code in REQUIRED_GATES:
         checker = _CHECKERS.get(code)
@@ -198,13 +225,12 @@ async def _switch_door(db: AsyncSession, context: GateContext) -> list[str]:
 
 @register_gate("PLAN")
 async def _plan(db: AsyncSession, context: GateContext) -> list[str]:
-    from app.api.bim_lapin import _build_scene_for_run
     from app.services.plan_review import plan_problems
 
-    source = await db.get(DesignRun, context.source_run_id)
+    source = await context.source(db)
     if context.run is None or source is None:
         return ["The draft or its source run is missing"]
-    scene, _ = await _build_scene_for_run(db, context.run)
+    scene = await context.draft_scene(db)
     return plan_problems(
         (context.run.input_snapshot or {})["architecture_geometry"], scene,
         (source.input_snapshot or {})["architecture_geometry"],
@@ -216,11 +242,12 @@ async def _pipes(db: AsyncSession, context: GateContext) -> list[str]:
     from app.api.bim_lapin import _build_scene_for_run
     from app.services.pipe_review import pipe_problems
 
-    source = await db.get(DesignRun, context.source_run_id)
+    source = await context.source(db)
     if context.run is None or source is None:
         return ["The draft or its source run is missing"]
-    scenes = [(await _build_scene_for_run(db, run))[0] for run in (context.run, source)]
-    problems, gaps = pipe_problems(*scenes)
+    draft_scene = await context.draft_scene(db)
+    source_scene, _ = await _build_scene_for_run(db, source)
+    problems, gaps = pipe_problems(draft_scene, source_scene)
     if gaps and not problems:
         raise OpenGap(gaps)
     return problems
@@ -295,14 +322,15 @@ async def _price(db: AsyncSession, context: GateContext) -> list[str]:
     from app.services.generators.estimate_scope import owner_pending_finishes, pending_items
     from app.services.price_review import compare_prices, pending_review_problems, price_problems
 
-    source = await db.get(DesignRun, context.source_run_id)
+    source = await context.source(db)
     if context.run is None or source is None:
         return ["The draft or its source run is missing"]
     boq, _ = await _outputs(db, context, "boq")
     rows = await _price_rows(db, context.run.id)
     problems, gaps = price_problems(
         boq.get("items") or [], rows, (context.run.input_snapshot or {}).get("preliminary_boq_parameter_register") or [])
-    data = _build_generator_input(*await ExportService()._load_generation_data(db, context.run.id))
+    data = _build_generator_input(*await ExportService()._load_generation_data(
+        db, context.run.id, authorized_run=context.run))
     report = estimate_review(data)
     finishes = owner_pending_finishes(data, pending_items(data.spec_json, "architecture", boq.get("items") or []))
     problems += pending_review_problems(data.spec_json.get("preliminary_boq_parameter_register") or [], finishes, report)
@@ -347,7 +375,7 @@ async def _structure(db: AsyncSession, context: GateContext) -> list[str]:
     from app.services.structure_review import failed_members, frame_changes, load_problems
 
     civil, source_civil = await _outputs(db, context, "civil")
-    source = await db.get(DesignRun, context.source_run_id)
+    source = await context.source(db)
     if context.run is None or source is None:
         return ["The draft or its source run is missing"]
     before, after = ((run.input_snapshot or {})["architecture_geometry"] for run in (source, context.run))
@@ -443,12 +471,12 @@ async def _viewer(db: AsyncSession, context: GateContext) -> list[str]:
 
     from starlette.concurrency import run_in_threadpool
 
-    from app.api.bim_lapin import _build_scene_for_run, _viewer_response
+    from app.api.bim_lapin import _viewer_response
     from app.services.package_bundles import _load_export_map
 
     if context.run is None:
         return ["No draft run for the viewer"]
-    scene, _ = await _build_scene_for_run(db, context.run)
+    scene = await context.draft_scene(db)
     response = await run_in_threadpool(_viewer_response, scene, context.run.project_id)
     viewer = json.loads(bytes(response.body))
     if problems := viewer_problems(context, scene, viewer):

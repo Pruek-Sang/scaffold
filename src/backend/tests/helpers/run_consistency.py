@@ -107,7 +107,28 @@ def _register_pages(rcp):
     return [rcp[number] for number in held]
 
 
-async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair, *, delivery=None):
+async def _batch_metadata(session, run_id, records):
+    """Match the latest valid files without streaming a second copy of every document."""
+    from sqlalchemy import select
+
+    from app.models.drawing_export import Export
+    from app.services.package_bundles import _load_export_index
+
+    index = await _load_export_index(session, run_id)
+    ids = {index[code].id: code for code in records}
+    assert len(ids) == len(records)
+    for export_id, code in ids.items():
+        assert str(export_id) == records[code]["id"]
+    rows = await session.execute(select(Export.id, Export.export_metadata).where(
+        Export.design_run_id == run_id, Export.id.in_(list(ids))))
+    metadata = {ids[row.id]: row.export_metadata for row in rows}
+    assert metadata.keys() == records.keys()
+    for code, record in records.items():
+        assert metadata[code]["batch_id"] == record["batch_id"]
+    return metadata
+
+
+async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair, *, boq, delivery=None):
     """Return the run's output ledger. `rooms` is the current or historical room list by code."""
     from app.api.bim_lapin import _build_scene_for_run
     from app.models.run_results import DesignRun
@@ -144,7 +165,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     viewer = (await get(f"/projects/{project}/design-runs/{run_id}/bim/scene.json")).json()
     if delivery:
         delivery.pending = "BOQ"
-    boq = (await get(f"/design-runs/{run_id}/boq")).json()
     if delivery:
         await delivery.readback(session, result_rows, canvas, scene, viewer, boq)
     ledger = {}
@@ -174,7 +194,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     files, metadata = {}, {}
     keep = os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
     directory = Path(config.getoption("xmlpath")).resolve().parent if keep else None
-    issued = None
+    records = None
     if os.getenv("SCAFFOLD_TEST_BATCH") == "1":
         from scratch.ci.github.export_batch import issued_exports
 
@@ -187,16 +207,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             return response.json()
 
         records = await issued_exports(run_id, available, get=listed, start=issue)
-        # Refresh before binding IDs and metadata. Keep the exact verified rows alive for MEP parity.
+        # The authenticated downloads below still read and check every file.
         session.expire_all()
-        issued = await _load_export_map(session, UUID(run_id))
+        metadata = await _batch_metadata(session, UUID(run_id), {code: records[code] for code in available})
 
     for code in sorted(available, key=lambda value: value == "A-00"):
-        if issued is not None:
+        if records is not None:
             record = records[code]
-            assert str(issued[code].id) == record["id"]
-            metadata[code] = issued[code].export_metadata
-            assert metadata[code]["batch_id"] == record["batch_id"]
         else:
             response = await client.post(f"/api/v1/design-runs/{run_id}/exports/{code}", headers=headers)
             if response.status_code != 200:
@@ -2814,11 +2831,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def framing_sheets_match():
         from app.services.calculators.civil_v2.framing_register import column_lines, floor_framing
+        from tests.helpers.column_readback import check_c4_plan_columns
 
         v2, ancillary = calculations["civil"]["civil_v2"], geometry["ancillary_geometry"]
         lines, floors = column_lines(geometry, v2), floor_framing(geometry, v2)
         pages = {}
         with _pdf(files["C4"]) as doc:
+            plan_columns = check_c4_plan_columns(doc[0], ancillary)
             for page in doc:
                 text = " ".join(page.get_text().split())
                 sheet = re.search(r"\b([CS]-[A-Z0-9-]+) \(\d+/\d+\)", text)
@@ -2849,7 +2868,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 span = slab["design_span"]
                 assert f"DB{slab['bar_diameter_mm']}@{slab['bar_spacing_mm']}@{span['room_bar_spacing_mm']}" in report
         review = [f"{bay['bay']} {bay['status']}" for bay in bays]
-        return f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; bays {', '.join(review)}"
+        return (f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; "
+                f"{plan_columns} C4 column centres and sizes at scale; bays {', '.join(review)}")
 
     check("C4-FRAMING", framing_sheets_match)
 
@@ -3275,10 +3295,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("ID-CHAIN", one_code_for_each_part)
 
-    if issued is None:
-        session.expire_all()
-        issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})
-    exports = issued
+    # Independently read the three stored files used by MEP parity. A superseding
+    # batch must never be compared against downloads from an earlier one.
+    session.expire_all()
+    exports = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})
+    if records is not None:
+        for code, export in exports.items():
+            assert str(export.id) == export_ids[code]
 
     def mep_documents():
         parity = build_document_parity(exports)

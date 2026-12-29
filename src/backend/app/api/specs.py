@@ -21,7 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import defer, load_only
 
 from app.api.design_runs import execute_run_or_http_error
 from app.core.database import get_db
@@ -255,7 +255,7 @@ async def preview_bounded_layout(
     persisted spec rather than client-supplied privileges or policy overrides.
     """
     _ = current_user
-    spec, preview, _source = await _solve_layout(spec_id, payload, project, db)
+    spec, preview = await _solve_layout(spec_id, payload, project, db)
     return JSONResponse(
         content={**preview, "project_id": str(project.id), "spec_id": str(spec.id)},
         headers={"Cache-Control": "private, no-store"},
@@ -275,9 +275,36 @@ def _reject_unsolved_layout(edits: dict[str, Any]) -> None:
             raise HTTPException(status_code=409, detail={"code": code, "message": msg})
 
 
+def _layout_source(run_id: uuid.UUID, project_id: uuid.UUID, spec_id: uuid.UUID):
+    # Preview and commit only need the pilot ledger, not the full calculation.
+    return select(
+        DesignRun.id, DesignRun.status,
+        DesignRun.input_snapshot["brief_configuration"]["pilot_area_ledger"].label("ledger"),
+    ).where(DesignRun.id == run_id, DesignRun.project_id == project_id, DesignRun.spec_id == spec_id)
+
+
+def _layout_inheritance(run_id: uuid.UUID, project_id: uuid.UUID, spec_id: uuid.UUID):
+    # create_design_run distinguishes absent keys from explicit JSON nulls.
+    # Aggregate only the original keys, without transmitting geometry or reports.
+    snapshot = DesignRun.input_snapshot
+    entries = func.jsonb_each(case(
+        (func.jsonb_typeof(snapshot) == "object", snapshot),
+        else_=func.jsonb_build_object(),
+    )).table_valued("key", "value")
+    inherited = (
+        select(func.jsonb_object_agg(entries.c.key, entries.c.value))
+        .where(entries.c.key.in_(("auto_panel", "preliminary_basis", "preliminary_price_origin", "preliminary_price_rows")))
+        .correlate(DesignRun)
+        .scalar_subquery()
+    )
+    return select(
+        DesignRun.price_book_id, DesignRun.standard_profile_id, inherited.label("basis"),
+    ).where(DesignRun.id == run_id, DesignRun.project_id == project_id, DesignRun.spec_id == spec_id)
+
+
 async def _solve_layout(
     spec_id: uuid.UUID, payload: SpecLayoutPreviewRequest, project: Project, db: AsyncSession,
-) -> tuple[ProjectSpec, dict[str, Any], DesignRun | None]:
+) -> tuple[ProjectSpec, dict[str, Any]]:
     """Solve from the persisted policy. Preview and commit share every check."""
     stmt = select(ProjectSpec).where(
         ProjectSpec.id == spec_id,
@@ -291,20 +318,17 @@ async def _solve_layout(
         )
     if not spec.is_latest:
         raise HTTPException(status_code=409, detail="Layout preview requires the current spec revision.")
-    source: DesignRun | None = None
+    source = None
     source_ledger = None
     if payload.source_run_id is not None:
         try:
             run_id = uuid.UUID(payload.source_run_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="Invalid source run ID.") from exc
-        source = (await db.execute(select(DesignRun).where(
-            DesignRun.id == run_id, DesignRun.project_id == project.id, DesignRun.spec_id == spec.id,
-        ))).scalars().first()
+        source = (await db.execute(_layout_source(run_id, project.id, spec.id))).first()
         if source is None:
             raise HTTPException(status_code=404, detail="Source run not found for this project and spec.")
-        brief = source.input_snapshot.get("brief_configuration")
-        source_ledger = brief.get("pilot_area_ledger") if isinstance(brief, dict) else None
+        source_ledger = source.ledger
         if (source.status != "completed" or not isinstance(source_ledger, dict)
                 or source_ledger.get("source_spec_id") != str(spec.id)):
             raise HTTPException(status_code=409, detail="Source run has no matching completed pilot layout.")
@@ -366,7 +390,7 @@ async def _solve_layout(
         preview = solve_bounded_relayout(policy, change_req, source_ledger=source_ledger)
     except SourceLayoutMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return spec, preview, source
+    return spec, preview
 
 
 @router.post("/{spec_id}/layout-commit", response_model=SpecLayoutCommitResponse, status_code=201)
@@ -447,7 +471,7 @@ async def _open_draft(
     spec_id: uuid.UUID, payload: SpecLayoutCommitRequest, project: Project, db: AsyncSession, current_user: User,
 ) -> LayoutDraft:
     """Validate the request again on the server and save the draft beside the active revision."""
-    spec, preview, _source = await _solve_layout(spec_id, payload, project, db)
+    spec, preview = await _solve_layout(spec_id, payload, project, db)
     if (preview["draft_id"] != str(payload.draft_id)
             or preview["source_fingerprint"] != payload.source_fingerprint):
         raise HTTPException(status_code=409, detail={
@@ -512,10 +536,12 @@ async def _calculate_draft(
     run_id: uuid.UUID | None = None
     try:
         draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True)
-        source_run = None if draft is None else await db.get(DesignRun, draft.source_run_id)
+        source_run = None if draft is None else (await db.execute(
+            _layout_inheritance(draft.source_run_id, project_id, draft.source_spec_id)
+        )).first()
         if draft is None or source_run is None:
             raise HTTPException(status_code=409, detail="The source run is no longer available.")
-        snapshot = source_run.input_snapshot
+        snapshot = source_run.basis
         run_id = (
             await create_design_run(
                 db=db,
@@ -542,7 +568,10 @@ async def _calculate_draft(
 async def _commit_response(
     db: AsyncSession, draft_row_id: uuid.UUID, *, run_id: uuid.UUID | None = None, run_error: Any = None,
 ) -> SpecLayoutCommitResponse:
-    draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True)
+    draft = await db.get(
+        LayoutDraft, draft_row_id, populate_existing=True,
+        options=[defer(LayoutDraft.geometry, raiseload=True)],
+    )
     if draft is None:
         raise HTTPException(status_code=404, detail="Layout draft not found")
     run_id = run_id or draft.design_run_id

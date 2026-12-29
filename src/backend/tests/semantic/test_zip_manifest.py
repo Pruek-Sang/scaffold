@@ -162,19 +162,16 @@ class TestOwnerPackage:
     ) -> dict[str, str]:
         return await self._setup_auth(test_engine, test_user)
 
-    async def test_owner_package_contains_expected_docs(
+    @pytest_asyncio.fixture
+    async def _issue_owner_zip(
         self,
         test_engine: AsyncEngine,
         test_user: dict[str, Any],
         design_run: dict[str, Any],
         async_client: AsyncClient,
         auth_headers_with_role: dict[str, str],
-    ) -> None:
-        """Owner package must contain all owner-facing documents.
-
-        Expected: FLR-PLAN-PDF, BOQ-ARCH, BOQ-ELEC, BOQ-SAN, BOQ-CONC,
-        OWNER-SUMMARY.
-        """
+    ) -> bytes:
+        """Use a function-scoped owner, project and authenticated API client."""
         # First ensure all exports are generated
         await _generate_all_exports(
             async_client=async_client,
@@ -202,8 +199,33 @@ class TestOwnerPackage:
             f"Owner package download failed: {resp.status_code}: {resp.text[:300]}"
         )
 
+        return resp.content
+
+    @pytest.fixture(scope="class")
+    def _owner_download(self) -> list[bytes]:
+        # Cache only the immutable response body. No client, token, engine
+        # connection or ORM row survives the issuing test's normal teardown.
+        return []
+
+    @pytest.fixture
+    def owner_zip(self, request: pytest.FixtureRequest, _owner_download: list[bytes]) -> bytes:
+        """The first selected owner check issues the archive, in any order."""
+        if not _owner_download:
+            _owner_download.append(request.getfixturevalue("_issue_owner_zip"))
+        return _owner_download[0]
+
+    async def test_owner_package_contains_expected_docs(
+        self,
+        owner_zip: bytes,
+    ) -> None:
+        """Owner package must contain all owner-facing documents.
+
+        Expected: FLR-PLAN-PDF, BOQ-ARCH, BOQ-ELEC, BOQ-SAN, BOQ-CONC,
+        OWNER-SUMMARY.
+        """
+        owner_codes = set(PACKAGE_DOCUMENT_CODES["owner"])
         # Inspect ZIP manifest
-        zip_content = resp.content
+        zip_content = owner_zip
         with ZipFile(BytesIO(zip_content)) as zf:
             names = zf.namelist()
 
@@ -229,11 +251,7 @@ class TestOwnerPackage:
 
     async def test_owner_package_no_engineer_only_docs(
         self,
-        test_engine: AsyncEngine,
-        test_user: dict[str, Any],
-        design_run: dict[str, Any],
-        async_client: AsyncClient,
-        auth_headers_with_role: dict[str, str],
+        owner_zip: bytes,
     ) -> None:
         """Owner package must exclude engineer-only documents, matched by code.
 
@@ -242,27 +260,8 @@ class TestOwnerPackage:
         The codes come from the real member filenames and the manifest, so a
         hyphen/underscore spelling or an NN_ prefix cannot hide a leak.
         """
-        await _generate_all_exports(
-            async_client=async_client,
-            design_run_id=str(design_run["design_run_id"]),
-            headers=auth_headers_with_role,
-        )
-
         owner_codes = set(PACKAGE_DOCUMENT_CODES["owner"])
-        await _ensure_exports_in_db(
-            test_engine=test_engine,
-            design_run_id=str(design_run["design_run_id"]),
-            required_codes=owner_codes,
-        )
-
-        resp = await async_client.get(
-            f"/api/v1/projects/{design_run['project_id']}/packages/owner.zip",
-            headers=auth_headers_with_role,
-        )
-        if resp.status_code != 200:
-            pytest.fail(f"Owner package not available: {resp.status_code}: {resp.text[:200]}")
-
-        with ZipFile(BytesIO(resp.content)) as zf:
+        with ZipFile(BytesIO(owner_zip)) as zf:
             names = zf.namelist()
             manifest = json.loads(zf.read("manifest.json"))
 
@@ -289,34 +288,10 @@ class TestOwnerPackage:
 
     async def test_owner_package_file_naming(
         self,
-        test_engine: AsyncEngine,
-        test_user: dict[str, Any],
-        design_run: dict[str, Any],
-        async_client: AsyncClient,
-        auth_headers_with_role: dict[str, str],
+        owner_zip: bytes,
     ) -> None:
         """Owner package entries must follow pattern: owner/NN_doc_code.ext."""
-        await _generate_all_exports(
-            async_client=async_client,
-            design_run_id=str(design_run["design_run_id"]),
-            headers=auth_headers_with_role,
-        )
-
-        owner_codes = set(PACKAGE_DOCUMENT_CODES["owner"])
-        await _ensure_exports_in_db(
-            test_engine=test_engine,
-            design_run_id=str(design_run["design_run_id"]),
-            required_codes=owner_codes,
-        )
-
-        resp = await async_client.get(
-            f"/api/v1/projects/{design_run['project_id']}/packages/owner.zip",
-            headers=auth_headers_with_role,
-        )
-        if resp.status_code != 200:
-            pytest.fail(f"Owner package not available: {resp.status_code}: {resp.text[:200]}")
-
-        with ZipFile(BytesIO(resp.content)) as zf:
+        with ZipFile(BytesIO(owner_zip)) as zf:
             for name in zf.namelist():
                 if name in ("manifest.json", "cover.pdf"):
                     continue

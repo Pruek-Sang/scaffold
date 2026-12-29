@@ -35,6 +35,42 @@ def _grid_axes(model, framing):
     return axes
 
 
+def check_c4_plan_columns(page, model):
+    """Recover the PDF transform from the printed scale and actual grid strokes."""
+    scale = re.search(r"\b1:(\d+)\b", page.get_text())
+    assert scale, "C4 missing plan scale"
+    points_per_m = 1000 * 72 / (25.4 * int(scale[1]))
+    paths = page.get_drawings()
+    grid = [p["rect"] for p in paths if p["items"][0][0] == "l"
+            and p["color"] == pytest.approx((0.25, 0.48, 0.35), abs=0.001)]
+    axes = model["structural_grids_v2"]
+    origins = []
+    for direction, sign, strokes in (
+        ("X", 1, [r.x0 for r in grid if r.width < 0.01]),
+        ("Y", -1, [r.y0 for r in grid if r.height < 0.01]),
+    ):
+        values = sorted(sign * g["position_m"] * points_per_m for g in axes if g["axis_direction"] == direction)
+        assert values and len(strokes) == len(values), (direction, strokes, values)
+        offset = min(strokes) - values[0]
+        assert sorted(strokes) == pytest.approx([offset + v for v in values], abs=0.01)
+        origins.append(offset)
+
+    columns = [c for c in model["columns_v2"] if c["floor_number"] == 1]
+    marks = [p["rect"] for p in paths if p["items"][0][0] == "re" and p["width"] == 0.5
+             and p["fill"] == pytest.approx((30 / 255, 41 / 255, 59 / 255), abs=0.001)]
+    assert columns and len(marks) == len(columns), (len(marks), len(columns))
+    for column in columns:
+        x = origins[0] + column["x_m"] * points_per_m
+        y = origins[1] - column["y_m"] * points_per_m
+        matches = [r for r in marks if math.hypot((r.x0 + r.x1) / 2 - x, (r.y0 + r.y1) / 2 - y) < 0.01]
+        assert len(matches) == 1, (column["column_label"], x, y, matches)
+        mark = matches[0]
+        expected = [column[k] * points_per_m for k in ("section_width_m", "section_depth_m")]
+        assert [mark.width, mark.height] == pytest.approx(expected, abs=0.01), column["column_label"]
+        marks.remove(mark)
+    return len(columns)
+
+
 def _ifc_supports(content, lineage):
     text = content.decode("utf8")
     for field, key in (("DesignRunId", "design_run_id"), ("SpecId", "spec_id"),

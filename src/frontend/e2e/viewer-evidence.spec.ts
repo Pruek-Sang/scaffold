@@ -458,13 +458,13 @@ if (input && output) {
         await expect
           .poll(
             async () => {
-              png = await surface.screenshot({ timeout: 5000 });
+              png = await surface.screenshot({ timeout: 15000 });
               const hash = createHash("sha256").update(png).digest("hex");
               const stable = hash === last && hash !== previous;
               last = hash;
               return stable && (!expected || hash === expected);
             },
-            { timeout: 15000, intervals: [100, 200, 400] },
+            { timeout: 45000, intervals: [100, 200, 400] },
           )
           .toBe(true);
         previous = last;

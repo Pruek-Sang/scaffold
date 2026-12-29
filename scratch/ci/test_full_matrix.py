@@ -6,8 +6,71 @@ import xml.etree.ElementTree as ET
 import pytest
 import yaml
 
+import db_transfer
+import document_jobs
 import full_matrix as matrix
 import ticket_gate
+import viewer_inputs
+
+
+def test_postgres_transfer_does_not_double_count_parallel_requests():
+    windows = db_transfer.RequestWindows(100)
+    windows.sample(107)
+    windows.active["layout-commit"] = 1
+    windows.sample(110)
+    windows.active["layout-commit"] += 1
+    windows.sample(140)
+    windows.active["boq"] = 1
+    windows.sample(144)
+    del windows.active["layout-commit"]
+    windows.sample(160)
+    assert windows.sizes == {"outside_http": 7, "layout-commit": 33, "concurrent_routes": 4, "boq": 16}
+    assert sum(windows.sizes.values()) == 60
+
+
+@pytest.mark.parametrize(("path", "group"), [
+    ("/projects/p/design-runs/r/bim/scene.json", "scene_3d"),
+    ("/projects/p/canvas-data", "canvas-data"),
+    ("/design-runs/r", "run_detail"),
+    ("/design-runs/r/boq", "boq"),
+    ("/design-runs/r/exports", "export_list"),
+    ("/design-runs/r/exports/batches/b", "export_status"),
+    ("/exports/e/download", "download"),
+])
+def test_postgres_transfer_splits_project_reads(path, group):
+    assert db_transfer.category("GET", "/api/v1" + path) == group
+
+
+def test_documents_have_disjoint_jobs_and_a_single_ledger(tmp_path):
+    # A repeated module within the main job also duplicates JUnit IDs at fan-in.
+    runner = (matrix.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    extra = runner.split("\nextra=(\n", 1)[1].split("\n)", 1)[0]
+    paths = [line.strip() for line in extra.splitlines() if line.strip().startswith("tests/")]
+    assert len(paths) == len(set(paths))
+    assert {
+        "tests/unit/civil/test_rc_detailing_and_supports.py",
+        "tests/unit/test_roof_site_wind.py",
+        "tests/unit/test_structural_basis_register.py",
+    } <= set(paths)
+    cfg = yaml.safe_load((matrix.ROOT / ".github/workflows/scaffold.yml").read_text(encoding="utf8"))
+    job = cfg["jobs"]["backend-lint-and-fast-tests"]
+    groups = job["strategy"]["matrix"]["part"]
+    assert json.dumps(["backend", *document_jobs.PARTS], separators=(",", ":")) in groups
+    assert "document_jobs.py run" in str(job["steps"])
+    assert "document_jobs.py" in str(cfg["jobs"]["master-red-ledger"]["steps"])
+    assert job["strategy"]["fail-fast"] is False
+    modules = {n.split("::")[0] for parts in document_jobs.PARTS.values() for n in parts if n.startswith("tests/")}
+    assert len(modules) == 16
+    assert {"src/backend/" + m for m in modules} <= set(json.loads(matrix.SUITES.read_text())["full"])
+    expected = ["01-backend-fast", *document_jobs.PARTS]
+    for name in expected:
+        (tmp_path / f"{name}.xml").write_text(
+            f'<testsuites><testsuite><testcase classname="docs" name="{name}"/></testsuite></testsuites>'
+        )
+    document_jobs.merge(tmp_path)
+    assert matrix.junit(tmp_path / "01-backend-fast.xml") == [f"docs::{n}" for n in expected]
+    with pytest.raises(ValueError, match="Overlapping"):
+        document_jobs.merge(tmp_path)
 
 
 def test_parallel_contract():
@@ -19,6 +82,9 @@ def test_parallel_contract():
     }
     for name in independent:
         assert jobs[name]["needs"] == "verify-source"
+    # The shared, house-independent checks must have exactly one required owner.
+    assert jobs["web-limits"]["strategy"]["matrix"]["house"].count("muji right") == 1
+    assert not jobs["web-limits"].get("continue-on-error", False)
     assert set(jobs["master-red-ledger"]["needs"]) == independent | {"verify-source", "viewer-evidence"}
     assert jobs["production"]["needs"] == "master-red-ledger"
     commands = "\n".join(step.get("run", "") for step in jobs["production"]["steps"])
@@ -30,6 +96,41 @@ def test_parallel_contract():
         assert job["strategy"]["fail-fast"] is False
         assert job["services"]["postgres"]["env"]["POSTGRES_DB"] == "scaffold_ci"
         assert "scratch/ci/requirements.txt" in str(job["steps"])
+
+
+@pytest.mark.parametrize("fault", ["none", "partial", "old_attempt", "other_run", "duplicate", "wrong_source"])
+def test_viewer_preflight_matches_each_tested_version(tmp_path, fault):
+    stamp = dict(sha="a" * 40, workflow="52351822580", attempt="2", source_sha256="b" * 64)
+    binding = dict(source=stamp["sha"], workflow=stamp["workflow"], attempt=stamp["attempt"])
+    cases = [(f, h) for f in viewer_inputs.FAMILIES for h in viewer_inputs.HANDS]
+    for index, (family, hand) in enumerate(cases):
+        if fault == "partial" and index != 2:
+            continue
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        identity = dict(stamp, index=index, mode="fast")
+        if fault == "wrong_source" and index == 2:
+            identity["source_sha256"] = "c" * 64
+        (folder / "identity.json").write_text(json.dumps(identity))
+        for version, pattern in viewer_inputs.VERSIONS.items():
+            case = pattern.format(family, hand)
+            owner = dict(binding, run=case, project=str(index), spec=version)
+            view = dict(binding, canvas=dict(project_id=str(index), run_id=case), scene=dict(
+                project_id=str(index), lineage=dict(design_run_id=case, spec_id=version)))
+            if index == 2 and version == "V2":
+                if fault == "old_attempt":
+                    view["attempt"] = "1"
+                elif fault == "other_run":
+                    view["scene"]["lineage"]["design_run_id"] = "not-the-verified-run"
+                elif fault == "duplicate":
+                    (tmp_path / "0" / f"viewer-{case}.json").write_text(json.dumps(view))
+            (folder / f"consistency-{case}.json").write_text(json.dumps(owner))
+            (folder / f"viewer-{case}.json").write_text(json.dumps(view))
+    report = viewer_inputs.inspect(tmp_path, stamp)
+    assert len(report["cases"]) == 12
+    assert bool(report["problems"]) == (fault != "none")
+    if fault == "partial":
+        assert report["missing"] == ["ci-2-fast-0", "ci-2-fast-1", "ci-2-fast-3"]
 
 
 def test_full_mode_commands_use_the_same_strict_main_selector():

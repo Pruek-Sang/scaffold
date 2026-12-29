@@ -47,10 +47,8 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
-from app.services.generators.cad_archive_integrity import (
-    MANIFEST_SCHEMA,
-    build_archive_inventory,
-)
+from app.services.generators.cad_archive_integrity import MANIFEST_SCHEMA
+from app.services.generators.native_cad import finalize_cad_inventory
 from app.services.generators.cad_export_metadata import (
     cad_snapshot_time,
     serialize_cad_document,
@@ -84,6 +82,7 @@ from app.services.generators.cad_truth_gate import (
     CadGateResult,
     aggregate_cad_acceptance,
     build_discipline_cad_truth_report,
+    paper_project_label,
 )
 from app.services.generators.cross_artifact_verifier import (
     build_cross_artifact_verdict,
@@ -3613,8 +3612,7 @@ class DXFGenerator(BaseGenerator):
             bundle[acceptance_path] = acceptance_bytes
             verdict_data = build_cross_artifact_verdict(manifest, bundle)
             bundle["proofs/cross_artifact_verdict.json"] = json.dumps(verdict_data, indent=2).encode("utf-8")
-            manifest["archive_integrity"] = build_archive_inventory(bundle)
-            bundle["manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
+            finalize_cad_inventory(bundle, manifest)
             # Re-open ZIP, re-write everything plus the verdict
             final_buf = io.BytesIO()
             with zipfile.ZipFile(
@@ -4668,8 +4666,8 @@ class DXFGenerator(BaseGenerator):
         snapshot_time = cad_snapshot_time(input_data)
         block_ref.add_auto_attribs(
             {
-                "PROJECT_CODE": input_data.project_code or "N/A",
-                "PROJECT_NAME": input_data.project_name or "SCAFFOLD PROJECT",
+                "PROJECT_CODE": paper_project_label(input_data.project_code or "N/A"),
+                "PROJECT_NAME": paper_project_label(input_data.project_name or "SCAFFOLD PROJECT"),
                 "SHEET_NUMBER": sheet_number
                 or floor_plan_sheet_number(floor_number if floor_number > 0 else 1),
                 "DRAWING_TITLE": drawing_title

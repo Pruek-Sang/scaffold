@@ -51,7 +51,6 @@ from app.services.generators.base import (
 from app.services.generators.cad_quality import verify_dxf_zip_quality
 from app.services.generators.cad_rendered_drafting_gate import (
     _model_metrics,
-    _visible_viewport_entities,
 )
 from app.services.generators.cad_truth_gate import (
     _verify_plan_coordinate_parity,
@@ -1663,6 +1662,27 @@ async def test_rcp_room_crop_is_a_declared_native_viewport_contract(mutation) ->
     assert _xdata(viewport)["viewport_crop_source_kind"] == "room_boundary"
     assert _xdata(viewport)["viewport_crop_source_id"] == "room-1"
     assert viewport.dxf.view_height / viewport.dxf.height == pytest.approx(50.)
+
+
+async def test_cad_title_abbreviates_machine_keys_without_changing_source() -> None:
+    from dataclasses import replace
+
+    code = "TEST-164-3bfdf35c7f37462886c638f9d72bf4ee"
+    name = "บ้าน A-01 2bf2090a-4832-5174-96c0-2c6d4daf512d"
+    source = replace(await _input_from_spec(_one_phase_spec()), project_code=code, project_name=name)
+    document = CompositeAssembler().doc
+    DXFGenerator()._draw_paper_space(
+        document, source, "TITLE-CONTROL", 1, source.design_run_id, source.export_id,
+        (0., 0., 15933., 15288.), 100, 1, layout_name="A-201",
+    )
+    stream = io.StringIO()
+    document.write(stream)
+    stream.seek(0)
+    paper = ezdxf.read(stream).layout("A-201")
+    block = next(row for row in paper.query("INSERT") if row.dxf.name == "SCAFFOLD-TITLEBLOCK")
+    assert block.get_attrib_text("PROJECT_CODE") == "TEST-164-3BFDF35C"
+    assert block.get_attrib_text("PROJECT_NAME") == "บ้าน A-01 2BF2090A"
+    assert (source.project_code, source.project_name) == (code, name)
 
 
 async def test_sanitary_overview_reserves_real_title_and_warning_ink_before_scale() -> None:

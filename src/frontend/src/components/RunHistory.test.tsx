@@ -12,6 +12,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as history from "../services/runHistory";
 import RunHistory from "./RunHistory";
+import { readableReference } from "./revisionLabels";
 
 const proto = HTMLDialogElement.prototype;
 const original = { showModal: proto.showModal, close: proto.close };
@@ -69,6 +70,22 @@ function snapshot(x: number, prices: object[], pending: object[]) {
     review: { status: "PRELIMINARY", prices, pending, scope: [] },
   } as unknown as history.RevisionSnapshot;
 }
+
+it("keeps marks and human names while shortening generated references", () => {
+  expect(
+    readableReference(
+      "ฝ้า FL1 · boq.ceiling.2bf2090a-4832-5174-96c0-2c6d4daf512d",
+    ),
+  ).toBe("ฝ้า FL1 · boq.ceiling.2bf2090a");
+  expect(
+    readableReference("บ้าน A-01 TEST-529c23e841f64f66a24b2ba73277454b"),
+  ).toBe("บ้าน A-01 TEST-529c23e8");
+  expect(readableReference(undefined)).toBe("—");
+  expect(readableReference(null)).toBe("—");
+  expect(readableReference("SW-C-02-4 · 20 kN · 1234567890")).toBe(
+    "SW-C-02-4 · 20 kN · 1234567890",
+  );
+});
 
 it("prints a dash where no price difference can be worked out", async () => {
   const run = (version: number): history.Revision => ({

@@ -5,6 +5,10 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/api/test_brief_configuration.py::test_layout_source_queries_preserve_keys_and_scope",
+        "tests/api/test_brief_configuration.py::test_batch_metadata_rejects_superseded_documents",
+        "tests/unit/test_layout_reviews.py::test_layout_gate_reads_are_scoped_to_one_evaluation",
+        "tests/unit/test_layout_reviews.py::test_failed_scene_read_does_not_hide_a_failed_gate",
         "tests/api/test_brief_configuration.py::test_every_province_reaches_the_spec_with_its_region",
         "tests/api/test_brief_configuration.py::test_region_follows_the_province_until_the_owner_picks_one",
         "tests/api/test_brief_configuration.py::test_open_land_in_the_brief_raises_the_wind_of_the_frame",
@@ -409,6 +413,7 @@
       "count": 2021,
       "inventory": "0a72af78cda5601bca544760540965c0ac3346272d7130fd83ce0a9240f4c808",
       "additions": [
+        "tests/services/test_phase28_mep_dxf_mapper.py::test_cad_title_abbreviates_machine_keys_without_changing_source",
         "tests/unit/test_roof_site_wind.py::test_every_province_has_each_value_and_the_reference_location_keeps_the_earlier_ones",
         "tests/unit/test_roof_site_wind.py::test_seismic_values_of_a_province_reach_the_frame",
         "tests/unit/test_roof_site_wind.py::test_regional_rain_is_frozen_with_the_gutters_and_earlier_runs_still_replay",
