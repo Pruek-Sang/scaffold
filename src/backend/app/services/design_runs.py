@@ -1884,6 +1884,21 @@ async def execute_design_run(
                     )
                     if runtime_snapshot.get("equipment_edition"):
                         runtime_snapshot["luminaire_budget_version"] = 1
+                    from app.services.communication_layout import communication_layout
+
+                    frame = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+                    points = communication_layout(
+                        runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], coordination_devices, run_id=str(run.id),
+                        columns=[(float(c["x_m"]), float(c["y_m"])) for c in frame
+                                 if isinstance(c, dict) and "x_m" in c and "y_m" in c],
+                    )
+                    if points:
+                        calc_dict["electrical"]["communication_layout"] = points
+                        waiting = [points["missing"]] if points.get("missing") else [
+                            row["reason"] for row in points["gaps"]]
+                        calc_dict["electrical"].setdefault("warnings", []).append(
+                            "จุดอินเทอร์เน็ต ทีวี WiFi และกล้องเป็นแบบร่างใน E4 งบไม่รวมตัวกล้อง เครื่องบันทึก และเครื่อง WiFi"
+                            + (" · ยังวางไม่ได้ " + ", ".join(waiting) if waiting else ""))
 
         if prepared:
             from app.services.calculators.branch_route import verify_branch_routes

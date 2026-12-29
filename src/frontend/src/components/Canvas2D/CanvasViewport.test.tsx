@@ -615,6 +615,9 @@ describe("CanvasViewport architectural contract", () => {
       [
         "axes:a",
         "columns:c1",
+        "communication:DT-01",
+        "communication:DT-01:CD",
+        "communication:RK-01",
         "conduits:C-01:1",
         "cooling:CU-01",
         "cooling:CU-01:RF",

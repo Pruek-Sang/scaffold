@@ -80,6 +80,7 @@ const colors: Record<string, string> = {
   conduits: "#c33273",
   site: "#00866b",
   cooling: "#7257d6",
+  communication: "#0b6e99",
 };
 const inWall = new Set(["lintel", "sill_beam", "lintel_post"]);
 const mep = new Set([
@@ -90,6 +91,7 @@ const mep = new Set([
   "site",
   "conduits",
   "cooling",
+  "communication",
 ]);
 /**
  * The hit a click means. Pipes, ducts and site work win over the surface in
@@ -102,7 +104,9 @@ export function clickedHit<
   const layer = (hit: T) => hit.object.userData.layer as string;
   return (
     hits.find((h) =>
-      ["site", "conduits", "cooling", "sanitary"].includes(layer(h)),
+      ["site", "conduits", "cooling", "communication", "sanitary"].includes(
+        layer(h),
+      ),
     ) ??
     hits.find(
       (h) => inWall.has(layer(h)) && h.distance - hits[0]!.distance < 0.001,
@@ -320,11 +324,16 @@ export function buildModel(s: Scene, study = true) {
     supply: "#1179cd",
     condensate: "#3f9dc4",
     refrigerant: colors.cooling!,
+    data_tv: colors.communication!,
+    wifi: "#2e7d32",
+    cctv: "#b3261e",
+    rack: "#37474f",
   };
   for (const [layer, routes] of [
     ["conduits", s.layers.conduits],
     ["site", s.layers.site_routes],
     ["cooling", s.layers.cooling_routes],
+    ["communication", s.layers.communication_routes],
   ] as const) {
     for (const r of routes ?? []) {
       const tint =
@@ -353,6 +362,21 @@ export function buildModel(s: Scene, study = true) {
         m.material.emissive.set(tint!);
       }
     }
+  }
+  // A place to coordinate. The box is a symbol, not the size of a product.
+  for (const spot of s.layers.communication_points ?? []) {
+    const size: XYZ =
+      spot.kind === "rack" ? [0.3, 0.3, 0.35] : [0.14, 0.14, 0.14];
+    const m = add(
+      metricBox([spot.x_m, spot.y_m, spot.z_m], size),
+      "communication",
+      spot.id,
+    );
+    Object.assign(m.userData, {
+      floor_id: spot.floor_id,
+      anchor: true,
+      tint: tints[spot.kind],
+    });
   }
   for (const node of s.layers.site_nodes ?? []) {
     const m = add(
@@ -400,6 +424,7 @@ export type Options = {
   site?: boolean;
   conduits?: boolean;
   cooling?: boolean;
+  communication?: boolean;
   focusRoute?: string;
 };
 const clayColors: Record<string, string> = {
@@ -459,6 +484,7 @@ export function applyView(root: THREE.Group, options: Options) {
                   | "site"
                   | "conduits"
                   | "cooling"
+                  | "communication"
               ]
           : isRoof
             ? options.roof
@@ -472,7 +498,13 @@ export function applyView(root: THREE.Group, options: Options) {
     const tone = neutral
       ? (clayColors[style] ?? "#e5e3dc")
       : (colors[style] ?? "#b1bcc6");
-    const route = ["conduits", "site", "sanitary", "cooling"].includes(key);
+    const route = [
+      "conduits",
+      "site",
+      "sanitary",
+      "cooling",
+      "communication",
+    ].includes(key);
     const focused = route && m.name === options.focusRoute;
     mat.color.set(focused ? "#ff7151" : (m.userData.tint ?? tone));
     if (route) {

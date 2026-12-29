@@ -2272,6 +2272,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         fans = sum(d["type"] == "ventilation_fan" and d["floor_id"] == floor["id"]
                                    for d in calculations["electrical"]["coordination_devices"])
                         assert sum(n for word, n in printed.items() if word.startswith("VF-")) == 2 * fans, (case, title)
+                    if title.startswith("COMMUNICATION"):
+                        data = calculations["electrical"]["communication_layout"]
+                        printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK)-\d+", w[4]))
+                        level = {f"COMMUNICATION PLAN L{f['floor_number']}": f["id"] for f in geometry["floors"]}.get(title)
+                        # A plan and its table both name a point. The riser names it once.
+                        assert printed == {row["mark"]: 2 if level else 1 for row in [data["rack"], *data["points"]]
+                                           if level in (None, row["floor_id"])}, (case, title, printed)
                     continue
                 assert "RECEPTACLE PLAN" in text, (case, sheet.number)
                 if not counts:
@@ -2590,6 +2597,35 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert billed == {f"cooling.base.{u['id']}": 1 for u in placed.values()} | {
                 f"cooling.pipe.{u['id']}": pytest.approx(u["refrigerant"]["length_m"] - 4)
                 for u in placed.values() if u["refrigerant"]["length_m"] > 4}, case
+            # Internet, television, WiFi and camera points: one layout in the drawing, the model and the budget.
+            data = electrical["communication_layout"]
+            points, totals = data["points"], data["quantities"]
+            assert data["run_id"] == run_id and "missing" not in data and data["gaps"] == [], (case, data["gaps"])
+            assert {p["floor_id"] for p in points if p["kind"] == "wifi"} == {f["id"] for f in geometry["floors"]}, case
+            assert {p["room_id"] for p in points if p["kind"] == "data_tv"} == {
+                r["id"] for r in geometry["rooms"] if r["room_type"] in {"living_room", "bedroom", "master_bedroom"}}, case
+            assert totals["points"]["cctv"] >= 1, case
+            assert Counter(p["kind"] for p in points) == Counter(totals["points"]), case
+            assert {p["id"]: (p["x_m"], p["y_m"]) for p in layers["communication_points"]} == {
+                p["mark"]: (p["x_m"], p["y_m"]) for p in [data["rack"], *points]}, case
+            assert {r["to"]: r["length_m"] for r in layers["communication_routes"]} == {
+                p["mark"]: p["length_m"] for p in points}, case
+            wired = [d for d in devices if d["type"] not in {"light"}]
+            for p in points:
+                if p["kind"] == "data_tv":
+                    assert Polygon(corners[p["room_id"]]).covers(Point(p["x_m"], p["y_m"])), (case, p["mark"])
+                    assert all(math.dist((p["x_m"], p["y_m"]), (d["x_m"], d["y_m"])) >= .249
+                               for d in wired if d["room_id"] == p["room_id"]), (case, p["mark"])
+                elif p["kind"] == "cctv" and p["watches"] == "door":
+                    assert not any(shape.buffer(-.02).covers(Point(p["x_m"], p["y_m"])) for shape in [
+                        Polygon(corners[p["room_id"]])]), (case, p["mark"])
+            billed = {r["ref"]: r["quantity"] for r in run["input_snapshot"]["boq_budget"]["items"]
+                      if r["ref"].startswith("communication.")}
+            over = sum(max(0, p["length_m"] - 20) for p in points)
+            assert billed == {"communication.rack": 1, "communication.outlet": totals["points"]["data_tv"],
+                              "communication.cable": totals["cable_with_spare_m"],
+                              "communication.conduit": totals["conduit_m"], "communication.work": len(points),
+                              **({"communication.work_extra": pytest.approx(over)} if over > 1e-9 else {})}, case
             assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
             for room in hvac["ac_rooms"]:
                 unit = room["reference_equipment"]

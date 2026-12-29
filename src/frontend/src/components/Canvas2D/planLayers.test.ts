@@ -32,6 +32,18 @@ describe("plan layers", () => {
       risers: [[4, 1]],
     });
     expect(routes.get("CU-01")!.path).toHaveLength(5);
+    expect(routes.get("DT-01:CD")).toMatchObject({
+      layer: "communication",
+      path: [
+        [0, 2],
+        [3, 2],
+      ],
+    });
+    expect(routes.get("DT-01")).toMatchObject({
+      mark: "DT-01",
+      path: [],
+      risers: [[3, 2]],
+    });
     // The vertical part of the cold pipe is a mark, not a second line.
     expect(routes.get("cold")!.path).toEqual([
       [1, 1],
@@ -108,6 +120,10 @@ describe("plan layers", () => {
     [
       "a cooling pipe without its unit",
       (p: PlanModel) => (p.layers.cooling_units = []),
+    ],
+    [
+      "a data conduit without its rack",
+      (p: PlanModel) => p.layers.communication_points!.shift(),
     ],
   ])("refuses %s", (_, spoil) => {
     const plan = samplePlan();

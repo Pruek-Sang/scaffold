@@ -223,7 +223,7 @@ def _equipment_lines(
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
-    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3)]:
+    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3, 4)]:
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []
@@ -276,6 +276,34 @@ def _equipment_lines(
                                quantity=float(extra), unit="m"),
                           price("AC-PIPE", cooling, Decimal(rate), Decimal(0)),
                           f"แนวท่อ {length:.2f} ม. หัก {cooling['included_pipe_m']:g} ม. ที่รวมในชุดติดตั้ง"))
+    layout = (calc.get("electrical") or {}).get("communication_layout")
+    if layout and "communication" in book:
+        rates, points = book["communication"], layout["points"]
+        if not layout["rack"] or any(point["length_m"] is None for point in points):
+            return lines, [*gaps, "communication"]
+        totals = layout["quantities"]
+        extra = sum((max(Decimal(0), Decimal(str(point["length_m"])) - rates["work"]["included_m"]) for point in points),
+                    Decimal(0))
+        cable, conduit, work = rates["cable"], rates["conduit"], rates["work"]
+        plan = "จำนวนจากผังสื่อสารใน E4"
+        for key, name, quantity, unit, amount, basis in (
+            ("rack", "ตู้พักสายสื่อสาร 6U", 1, "each", Decimal(rates["rack"]["amount"]), plan),
+            ("outlet", "เต้ารับอินเทอร์เน็ต/ทีวี Cat6 2 ช่อง", totals["points"]["data_tv"], "each",
+             Decimal(rates["outlet"]["amount"]), plan),
+            ("cable", "สาย Cat6 UTP", totals["cable_with_spare_m"], "m",
+             (Decimal(cable["box_amount"]) / cable["box_m"]).quantize(Decimal("0.01")), "ความยาวแนวร่างรวมเผื่อ 10%"),
+            ("conduit", "ท่อร้อยสายสื่อสาร uPVC 1/2 นิ้ว", totals["conduit_m"], "m",
+             (Decimal(conduit["length_amount"]) / Decimal(str(conduit["length_m"]))).quantize(Decimal("0.01")),
+             "ความยาวแนวร่าง หนึ่งท่อต่อจุด"),
+            ("work", "ค่าเดินสายสื่อสารร้อยท่อ", len(points), "each", Decimal(work["amount"]),
+             f"ต่อจุด ระยะไม่เกิน {work['included_m']} ม."),
+            ("work_extra", "ค่าเดินสายสื่อสารส่วนเกินระยะ", float(extra), "m", Decimal(work["extra_per_m"]),
+             f"เฉพาะส่วนที่เกิน {work['included_m']} ม. ต่อจุด"),
+        ):
+            if quantity:
+                rate = rates["work" if key == "work_extra" else key]
+                lines.append((dict(ref=f"communication.{key}", name=name, quantity=quantity, unit=unit),
+                              price("COMM-" + key.upper().replace("_", "-"), rate, amount, Decimal(0)), basis))
     return lines, gaps
 
 

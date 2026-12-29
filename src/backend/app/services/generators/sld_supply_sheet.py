@@ -141,6 +141,9 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
          + (f" ข้อมูลไม่ครบ {' '.join(unknown)}" if unknown else ""),
          drop_state, "วัดถึงปลายทางที่ไกลสุดของวงจร ยังไม่รวมสายป้อนจากมิเตอร์"],
     ]
+    if "communication_layout" in electrical:
+        rows.append(["อุปกรณ์กันไฟกระชาก (SPD)", "ไม่มีในตู้ของ Run", WAIT,
+                     "วิศวกรเลือกชนิด พิกัด ตัวป้องกัน และช่องตู้ ให้เข้ากับสายดินและตู้ที่ซื้อ"])
     lost = sorted((electrical.get("unresolved_terminals") or {}).keys())
     if lost:
         rows.append(["วงจรที่ยังไม่มีแนว", " ".join(lost), WAIT, "ไม่มีระดับหรือตำแหน่งอุปกรณ์"])

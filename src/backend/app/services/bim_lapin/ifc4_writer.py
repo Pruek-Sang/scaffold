@@ -463,6 +463,8 @@ def _write_coordination_routes(
         lengths: dict[str, float] = {}
         if kind == "cooling":
             fields.update(System=row["system"], OutdoorUnit=row["unit_id"])
+        elif kind == "communication":
+            fields.update(System=row["system"], PointId=row["point_id"], Cables=f"{row['cables']} x Cat6")
         elif kind != "conduit":
             fields.update(SourceModelHash=scene["sanitary"]["model_hash"], System=row["system"],
                           SiteStatus=scene["site_status"])
@@ -489,7 +491,8 @@ def _write_coordination_routes(
             fields.update(FromId=row["from"], ToId=row["to"], GeometryEvidence=row["basis"])
             # CentrelineLength is the indoor sanitary register used by the existing takeoff.
             lengths["NominalDiameter"] = row["dn_mm"] / 1000
-            lengths[{"conduit": "ConduitLength", "cooling": "CoolingPipeLength"}.get(kind, "SitePipeLength")] = row["length_m"]
+            lengths[{"conduit": "ConduitLength", "cooling": "CoolingPipeLength",
+                     "communication": "ConduitLength"}.get(kind, "SitePipeLength")] = row["length_m"]
             if "liquid_mm" in row:
                 lengths["LiquidLineDiameter"] = row["liquid_mm"] / 1000
             if kind == "conduit":
@@ -497,6 +500,8 @@ def _write_coordination_routes(
                               ConductorBasis="PEAK_ON_LEG")
                 if "shared" in row:
                     fields["SharedLeg"] = "YES" if row["shared"] else "NO"
+                cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."
+            elif kind == "communication":
                 cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."
             else:
                 cls, tail = "IFCPIPESEGMENT", f",{tag},.NOTDEFINED."
@@ -514,7 +519,7 @@ def _write_coordination_routes(
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
 
     for name, kind in (("electrical_routes", "conduit"), ("site_routes", "site"), ("site_nodes", "anchor"),
-                       ("cooling_routes", "cooling")):
+                       ("cooling_routes", "cooling"), ("communication_routes", "communication")):
         for row in scene.get(name, []):
             emit(row, kind)
     for unit in scene.get("cooling_units", []):
@@ -531,6 +536,28 @@ def _write_coordination_routes(
         props = [b.add(f"IFCPROPERTYSINGLEVALUE('{k}',$,IFCTEXT({_step_str(v)}),$)") for k, v in details.items()]
         refs = ",".join(f"#{p}" for p in props)
         pset = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'ScaffoldCooling',$,({refs}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
+    # A place to coordinate, without a body, because no product is selected.
+    products = {"data_tv": ("IFCOUTLET", "DATAOUTLET"), "wifi": ("IFCCOMMUNICATIONSAPPLIANCE", "NETWORKAPPLIANCE"),
+                "cctv": ("IFCAUDIOVISUALAPPLIANCE", "CAMERA"), "rack": ("IFCCOMMUNICATIONSAPPLIANCE", "NOTDEFINED")}
+    for spot in scene.get("communication_points", []):
+        sid, key = spot["floor_id"], f"communication:{spot['id']}"
+        cls, kind = products[spot["kind"]]
+        placement = b.placement((spot["x_m"], spot["y_m"], spot["z_m"] - levels[sid]), rel_to=placements[sid])
+        point = b.pt3(0., 0., 0.)
+        geometry = b.add(f"IFCGEOMETRICSET((#{point}))")
+        rep = b.add(f"IFCSHAPEREPRESENTATION(#{context},'Reference','GeometricSet',(#{geometry}))")
+        shape = b.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")
+        tag = _step_str(spot["id"])
+        entity = b.add(
+            f"{cls}('{b.guid(key)}',#{owner},{tag},{_step_str('Preliminary place. No product is selected.')},"
+            f"$,#{placement},#{shape},{tag},.{kind}.)")
+        elements[sid].append(entity)
+        details = {"SourceId": spot["id"], "RoomId": spot["room_id"], "PointKind": spot["kind"],
+                   "DesignRunId": spot["design_run_id"], "SourceStatus": spot["status"]}
+        props = [b.add(f"IFCPROPERTYSINGLEVALUE('{k}',$,IFCTEXT({_step_str(v)}),$)") for k, v in details.items()]
+        refs = ",".join(f"#{p}" for p in props)
+        pset = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'ScaffoldCommunication',$,({refs}))")
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
 
 

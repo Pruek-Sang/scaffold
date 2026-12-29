@@ -79,11 +79,12 @@ def fan_price_snapshot() -> dict[str, Any]:
     }
 
 
-def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
+def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
     """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner.
 
     Editions 1 and 2 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
-    also names the heater that the catalogue price belongs to, because it is another model of the same power.
+    also names the heater that the catalogue price belongs to, because it is another model of the same power. Edition 4
+    adds the internet, television and camera cabling of the communication layout.
     """
     heater = {1: ("DH-3WL1TW", "2,277")}.get(edition, ("DH-3WL2TW", "2,390"))
     heater_note = (
@@ -120,6 +121,30 @@ def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
         "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
                     "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",
                     "note": "ใช้ค่าบนของช่วงราคาที่ร้านแจ้ง รวมติดตั้ง"},
+        **({"communication": _communication_rates(shop)} if edition >= 4 else {}),
+    }
+
+
+def _communication_rates(shop: str) -> dict[str, Any]:
+    """Shop prices read on 29 December 2026. Camera, recorder and WiFi units are left to the owner."""
+    work = "https://fastwork.co/user/pentalaksolution/lan-cable-installation-77853693"
+    read = "ราคาหน้าเว็บ 29 ธ.ค. 2569"
+    return {
+        "rack": {"amount": 2500, "url": "https://www.jib.co.th/web/product/readProduct/43614",
+                 "source": "JIB · ตู้แร็ค 6U MAP M1-64506GL",
+                 "note": "ราคาล่าสุดของร้าน 3 ธ.ค. 2568 ของหมดชั่วคราว ไม่รวมสวิตช์และแผงพักสาย"},
+        # Two jacks at 395 baht and one cover at 24 baht.
+        "outlet": {"amount": 814, "url": shop + "1123277",
+                   "source": "HomePro · เต้ารับ CAT6 WEG24886 2 ตัว + หน้ากาก WEG6802WK (p/53301)",
+                   "note": f"{read} ไม่รวมกล่องฝัง"},
+        "cable": {"box_amount": 5500, "box_m": 305, "url": "https://www.jib.co.th/web/product/readProduct/47846",
+                  "source": "JIB · สาย Cat6 LINK US-9106A กล่อง 305 ม.", "note": f"{read} เฉลี่ยต่อเมตร"},
+        "conduit": {"length_amount": 62, "length_m": 2.92, "url": shop + "1067057",
+                    "source": "HomePro · ท่อ PVC ขาว SCG 20 มม. ยาว 2.92 ม.",
+                    "note": "ราคาตั้งจากหน้าหมวดสินค้า 29 ธ.ค. 2569 ไม่รวมข้อต่อ"},
+        "work": {"amount": 1500, "included_m": 20, "extra_per_m": 20, "url": work,
+                 "source": "Fastwork · เดินสาย Cat6 ร้อยท่อ PVC 1/2 นิ้ว ต่อจุด",
+                 "note": f"{read} กรุงเทพและปริมณฑล ต้นทางไม่ระบุว่ารวมวัสดุ จึงคิดเป็นค่าแรงล้วน อาจสูงกว่าจริง"},
     }
 
 

@@ -65,10 +65,12 @@ def check_step(text, viewer):
             assert key not in axis_entities
             axis_entities[key] = (entity, line)
     cooling = layers.get("cooling_routes", [])
-    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"]) + len(cooling)
-    lengths = {"site_routes": "SitePipeLength", "conduits": "ConduitLength", "cooling_routes": "CoolingPipeLength"}
+    data = layers.get("communication_routes", [])
+    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"]) + len(cooling) + len(data)
+    lengths = {"site_routes": "SitePipeLength", "conduits": "ConduitLength", "cooling_routes": "CoolingPipeLength",
+               "communication_routes": "ConduitLength"}
     for layer, length_key in lengths.items():
-        kind = "IFCCABLECARRIERSEGMENT" if layer == "conduits" else "IFCPIPESEGMENT"
+        kind = "IFCCABLECARRIERSEGMENT" if layer in {"conduits", "communication_routes"} else "IFCPIPESEGMENT"
         for r in layers.get(layer, []):
             entity, line = axis_entities[r["id"]]
             props = properties[entity]
@@ -94,6 +96,12 @@ def check_step(text, viewer):
         assert base == pytest.approx(unit["z_m"], abs=.0002)
         solid = items[refs(items[refs(items[shape])[-1]])[-1]]
         assert solid.startswith("IFCEXTRUDEDAREASOLID(") and solid.endswith(f",{unit['height_m']:.4f});"), unit["id"]
+    spots = {line.split("'")[3]: line for line in items.values() if line.startswith(
+        ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE("))}
+    assert spots.keys() == {point["id"] for point in layers.get("communication_points", [])}
+    for point in layers.get("communication_points", []):
+        xyz, _ = placement(spots[point["id"]])
+        assert xyz == pytest.approx((point["x_m"], point["y_m"], point["z_m"]), abs=.0002)
     for node in layers["site_nodes"]:
         xyz, _ = placement(anchors[node["id"]])
         assert xyz == pytest.approx((node["x_m"], node["y_m"], node["level_m"]), abs=.0002)

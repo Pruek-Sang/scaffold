@@ -208,6 +208,52 @@ describe("3D coordination", () => {
     s.layers.cooling_routes[0]!.unit_id = "CU-02";
     expect(() => validateScene(s, "p", "r")).toThrow();
   });
+  it("shows the rack, each data point and its conduit on one switch", () => {
+    const s = sample();
+    const spot = { room_id: "bed", floor_id: "f", y_m: 1, z_m: 1.8 };
+    s.layers.communication_points = [
+      { ...spot, id: "RK-01", kind: "rack", x_m: 1 },
+      { ...spot, id: "CAM-01", kind: "cctv", x_m: 4 },
+    ];
+    s.layers.communication_routes = [
+      {
+        id: "CAM-01:CD",
+        point_id: "CAM-01",
+        system: "cctv",
+        cables: 1,
+        floor_id: "f",
+        from: "RK-01",
+        to: "CAM-01",
+        dn_mm: 20,
+        length_m: 3,
+        points: [
+          [1, 1, 1.8],
+          [4, 1, 1.8],
+        ],
+      },
+    ];
+    const root = buildModel(validateScene(s, "p", "r"));
+    const parts = ["RK-01", "CAM-01", "CAM-01:CD"].map(
+      (id) => root.getObjectByName(id)!,
+    );
+    const view = {
+      wall: "up" as const,
+      section: false,
+      level: 0,
+      cut: 0,
+      lighting: false,
+      power: false,
+      sanitary: false,
+      roof: true,
+    };
+    applyView(root, view);
+    expect(parts.map((part) => part.visible)).toEqual([false, false, false]);
+    applyView(root, { ...view, communication: true });
+    expect(parts.map((part) => part.visible)).toEqual([true, true, true]);
+    disposeModel(root);
+    s.layers.communication_routes[0]!.system = "wifi";
+    expect(() => validateScene(s, "p", "r")).toThrow();
+  });
   it("follows a house pipe from the model to the code in BOQ-SAN", () => {
     const s = sample();
     const pipe = s.layers.xyz[0]!;

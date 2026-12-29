@@ -1,19 +1,22 @@
 import { useMemo, useState } from "react";
 import type { PickedElement } from "./model";
-import type { CoolingRoute, Scene } from "./scene";
+import type { CommunicationRoute, CoolingRoute, Scene } from "./scene";
 
 export type ViewerRoute =
   | NonNullable<Scene["layers"]["conduits"]>[number]
   | NonNullable<Scene["layers"]["site_routes"]>[number]
-  | CoolingRoute;
+  | CoolingRoute
+  | CommunicationRoute;
 
 export function routeCategory(route: ViewerRoute) {
   if ("unit_id" in route) return "cooling";
+  if ("point_id" in route) return "communication";
   return "circuit_id" in route ? "conduits" : "site";
 }
 
 function groupKey(route: ViewerRoute) {
   if ("unit_id" in route) return "cooling:" + route.unit_id;
+  if ("point_id" in route) return "communication";
   return "circuit_id" in route ? "circuit:" + route.circuit_id : "site";
 }
 
@@ -28,8 +31,9 @@ function groupRoutes(routes: ViewerRoute[]) {
   // Preserve the model's order within each circuit, including shared legs.
   return Array.from(groups, ([key, legs]) => {
     const first = legs[0]!;
-    const other =
-      "unit_id" in first ? "ท่อแอร์ " + first.unit_id : "ท่อนอกบ้าน";
+    let other = "ท่อนอกบ้าน";
+    if ("unit_id" in first) other = "ท่อแอร์ " + first.unit_id;
+    else if ("point_id" in first) other = "ท่อสายสื่อสาร";
     const name = "circuit_id" in first ? first.circuit_id : other;
     const length = legs.reduce((sum, leg) => sum + leg.length_m, 0);
     return {
@@ -66,6 +70,7 @@ export function RoutePicker({
     circuits > 0 && `${circuits} วงจร`,
     groups.some((g) => g.key === "site") && "ท่อนอกบ้าน",
     groups.some((g) => g.key.startsWith("cooling:")) && "ท่อแอร์",
+    groups.some((g) => g.key === "communication") && "ท่อสายสื่อสาร",
   ].filter(Boolean);
   return (
     <>

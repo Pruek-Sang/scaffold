@@ -1209,6 +1209,9 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
         layers.update(site_routes=scene["site_routes"], site_nodes=scene["site_nodes"], site_status=scene["site_status"])
     if scene.get("cooling_units"):
         layers.update(cooling_units=scene["cooling_units"], cooling_routes=scene["cooling_routes"])
+    if scene.get("communication_points"):
+        layers.update(communication_points=scene["communication_points"],
+                      communication_routes=scene["communication_routes"])
     if "pipe_axis_review" in scene:
         layers["pipe_axis_review"] = scene["pipe_axis_review"]
     if "elevation_evidence" in san:
@@ -1256,6 +1259,7 @@ def compile_bim_3d_scene(
     sanitary_routes: list[dict[str, Any]] | None = None,
     service_panel: dict[str, Any] | None = None,
     cooling: dict[str, Any] | None = None,
+    communication: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic 3D architectural + structural scene dict in SI meters."""
     arch = input_snapshot.get("architecture_geometry") or input_snapshot.get("_architecture_geometry_snapshot")
@@ -2812,11 +2816,13 @@ def compile_bim_3d_scene(
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }
+    from .communication_routes import bind_communication
     from .cooling_routes import bind_cooling
     from .coordination_routes import bind_routes
 
     bind_routes(scene, sanitary_calc, electrical_routes)
     bind_cooling(scene, cooling)
+    bind_communication(scene, communication)
     if arch.get("roof_draft_design_basis") or arch.get("hip_drainage_rule"):
         from .roof_details import roof_details
 

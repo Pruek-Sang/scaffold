@@ -61,6 +61,21 @@ export type CoolingRoute = CoordinationRoute & {
   system: "refrigerant" | "condensate";
   liquid_mm?: number;
 };
+export type CommunicationKind = "data_tv" | "wifi" | "cctv";
+/** A draft conduit from the rack to one internet, television, WiFi or camera point. */
+export type CommunicationRoute = CoordinationRoute & {
+  point_id: string;
+  system: CommunicationKind;
+  cables: number;
+};
+export interface CommunicationPoint extends Position {
+  id: string;
+  design_run_id?: string;
+  floor_id: string;
+  room_id: string;
+  kind: CommunicationKind | "rack";
+  z_m: number;
+}
 export interface CoolingUnit extends Position {
   id: string;
   design_run_id?: string;
@@ -156,12 +171,14 @@ export interface Scene {
     site_nodes?: SiteNode[];
     cooling_units?: CoolingUnit[];
     cooling_routes?: CoolingRoute[];
+    communication_points?: CommunicationPoint[];
+    communication_routes?: CommunicationRoute[];
     site_status?: string;
     xyz: HousePipe[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
 }
-/** True when a conduit, site or cooling route is malformed, repeated or from another run. */
+/** True when a conduit, site, cooling or communication route is malformed, repeated or from another run. */
 export function invalidRoutes(
   s: Pick<Scene, "layers" | "lineage" | "storeys">,
 ) {
@@ -224,6 +241,23 @@ export function invalidRoutes(
     )
   )
     return true;
+  const spots = s.layers.communication_points ?? [];
+  if (
+    spots.some(
+      (p) =>
+        !validId(p) ||
+        !["rack", "data_tv", "wifi", "cctv"].includes(p.kind) ||
+        ![p.x_m, p.y_m, p.z_m].every(Number.isFinite),
+    ) ||
+    (s.layers.communication_routes ?? []).some(
+      (r) =>
+        !Number.isInteger(r.cables) ||
+        r.cables <= 0 ||
+        !spots.some((p) => p.id === r.point_id && p.kind === r.system) ||
+        !spots.some((p) => p.id === r.from && p.kind === "rack"),
+    )
+  )
+    return true;
   for (const leg of s.layers.conduits ?? []) {
     if (
       typeof leg.id !== "string" ||
@@ -241,6 +275,7 @@ export function invalidRoutes(
     ...(s.layers.conduits ?? []),
     ...(s.layers.site_routes ?? []),
     ...(s.layers.cooling_routes ?? []),
+    ...(s.layers.communication_routes ?? []),
   ].some((r) => {
     if (
       !validId(r) ||
