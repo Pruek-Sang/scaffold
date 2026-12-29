@@ -2402,3 +2402,250 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
     review["pending"].append(dict(review["pending"][0]))
     with pytest.raises(ValueError, match="duplicate"):
         build_budget(data, review)
+
+
+def test_qty257_piles_priced_once_even_when_safe_load_differs_and_old_runs_stay_immutable():
+    """QTY-257: 47 piles with non-152.2 kN safe load are priced automatically in v3 without double-counting or altering v1/v2."""
+    from copy import deepcopy
+    from app.services.calculators.boq_budget import build_budget
+    from app.services.calculators.estimate_reference import preliminary_price_data
+    from app.services.calculators.public_price_reference import bundled_snapshot, unbilled_price_snapshot
+    from app.services.generators.unbilled_work import unbilled_work
+    from app.services.price_review import verify_budget
+
+    foundations = [
+        {"footing_code": f"PC{i}", "pile_count": count, "pile_safe_load_kn": 196.1}
+        for i, count in enumerate((6, 6, 5, 5, 5, 5, 5, 5, 5), 1)
+    ]  # Total = 47 piles (reproducing Run 49bc3c2e IFC IfcPile count)
+    assert sum(f["pile_count"] for f in foundations) == 47
+
+    base = sample()
+    base.dxf_composition = None
+    base.spec_json.update(
+        architecture_geometry={"floors": [], "walls": [], "openings": [], "ancillary_geometry": {}},
+        public_price_reference=bundled_snapshot(),
+        preliminary_price_book=preliminary_price_data(),
+        preliminary_price_origin="bundled",
+        unbilled_price_reference=unbilled_price_snapshot(2),
+    )
+    base.calc_results["civil"] = {"civil_v2": {"foundations": foundations}}
+    base.calc_results["boq"]["items"] = base.calc_results["boq"]["items"][:1]
+
+    # Legacy edition 2 keeps its exact prior behavior (excluded when safe_load_kn != 152.2).
+    legacy_rows = unbilled_work(base)
+    legacy_pile, = [r for r in legacy_rows if r["ref"] == "unbilled.pile"]
+    assert legacy_pile["quantity"] == 47 and legacy_pile["status"] == "EXCLUDED"
+    legacy_review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=107, prices=[{"ref": "a"}],
+                         pending=[], scope=legacy_rows)
+    legacy_budget = build_budget(base, legacy_review)
+    assert not any(r["ref"] == "unbilled.pile" for r in legacy_budget["items"])
+    verify_budget(base, legacy_review, legacy_budget)
+
+    # New edition 3 + comparable_pricing_version=1 prices all 47 piles once with capped driving charge.
+    current = deepcopy(base)
+    current.spec_json["unbilled_price_reference"] = unbilled_price_snapshot(3)
+    current.spec_json["comparable_pricing_version"] = 1
+    current_rows = unbilled_work(current)
+    current_pile, = [r for r in current_rows if r["ref"] == "unbilled.pile"]
+    assert current_pile["quantity"] == 47 and current_pile["status"] == "UNPRICED"
+    assert "196.1" in current_pile["reason"]
+    current_review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=107, prices=[{"ref": "a"}],
+                          pending=[], scope=current_rows)
+    current_budget = build_budget(current, current_review)
+    pile_line, = [r for r in current_budget["items"] if r["ref"] == "unbilled.pile"]
+    assert pile_line["code"] == "PILE-I22-21" and pile_line["quantity"] == 47 and pile_line["unit"] == "pile"
+    # 47 * 4410 material + 80500 capped driving = 287,770.00 THB (single driving mobilization, never repeated per footing).
+    assert pile_line["total_price_thb"] == pytest.approx(47 * 4410 + 80500, abs=0.01)
+    assert current_budget["pricing_summary"]["pile_reconciliation"]["foundations_pile_count"] == 47
+    assert current_budget["pricing_summary"]["pile_reconciliation"]["unbilled_priced_count"] == 47
+    verify_budget(current, current_review, current_budget)
+
+    # Anti-double-count: if the project bill already carries piles, unbilled.pile is marked INCLUDED and never charged twice.
+    billed = deepcopy(current)
+    billed.boq_items.append({
+        **billed.boq_items[0], "quantity_evidence_id": "boq.civil.pile.1", "discipline": "civil",
+        "kind": "pile", "section": "pile", "unit": "pile", "quantity": 47,
+    })
+    billed_rows = unbilled_work(billed)
+    included_pile, = [r for r in billed_rows if r["ref"] == "unbilled.pile"]
+    assert included_pile["status"] == "INCLUDED" and "ไม่นับซ้ำ" in included_pile["reason"]
+    billed_review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=107, prices=[{"ref": "a"}],
+                         pending=[], scope=billed_rows)
+    billed_budget = build_budget(billed, billed_review)
+    assert not any(r["ref"] == "unbilled.pile" for r in billed_budget["items"])
+
+
+def test_ref29_ceiling_splits_cf1_dry_and_cf1m_humid_rates_without_mutating_legacy_runs():
+    """REF29: dry rooms (CF1) use B2011 (364 THB/m2) and humid rooms (CF1-M) use B2013 (407 THB/m2)."""
+    from app.services.calculators.boq_budget import _ceiling_rates, build_budget
+    from app.services.calculators.estimate_reference import preliminary_price_data
+    from app.services.calculators.public_price_reference import bundled_snapshot, ceiling_price_snapshot
+    from app.services.price_review import verify_budget
+
+    dry_row = dict(quantity_evidence_id="boq.ceiling.dry-1", kind="ceiling_finish", section="ceiling_finish",
+                   catalog_code="ARCH-CEIL-GYP9", unit="m2", quantity=12.0, quantity_source_ids=["dry-1"],
+                   room_ids=["r-bed"])
+    wet_row = dict(quantity_evidence_id="boq.ceiling.wet-1", kind="ceiling_finish", section="ceiling_finish",
+                   catalog_code="ARCH-CEIL-GYP9", unit="m2", quantity=5.0, quantity_source_ids=["wet-1"],
+                   room_ids=["r-bath"])
+    ext_row = dict(quantity_evidence_id="boq.ceiling.ext-1", kind="ceiling_finish", section="ceiling_finish",
+                   catalog_code="ARCH-SOFFIT-V3", unit="m2", quantity=10.0, quantity_source_ids=["ext-1"],
+                   room_ids=["r-park"])
+    measured = [dry_row, wet_row, ext_row]
+
+    # Legacy Runs without ceiling_price_reference return {} from _ceiling_rates.
+    assert _ceiling_rates({}, measured) == {}
+
+    spec = {
+        "ceiling_price_reference": ceiling_price_snapshot(),
+        "preliminary_ceiling_parameter_register": [
+            {"finish_id": "dry-1", "room_id": "r-bed", "catalog_source": {"environment": "interior_dry"}},
+            {"finish_id": "wet-1", "room_id": "r-bath", "catalog_source": {"environment": "interior_humid", "board": "MoistBloc"}},
+            {"finish_id": "ext-1", "room_id": "r-park", "catalog_source": {"environment": "exterior_sheltered"}},
+        ],
+        "architecture_geometry": {"rooms": [
+            {"id": "r-bed", "room_type": "bedroom"},
+            {"id": "r-bath", "room_type": "bathroom"},
+            {"id": "r-park", "room_type": "parking"},
+        ], "floors": [], "walls": [], "openings": [], "ancillary_geometry": {}},
+        "public_price_reference": bundled_snapshot(),
+        "preliminary_price_book": preliminary_price_data(),
+        "preliminary_price_origin": "bundled",
+        "comparable_pricing_version": 1,
+    }
+    rates = _ceiling_rates(spec, measured)
+    assert rates["boq.ceiling.dry-1"]["code"] == "CEIL-GYP9-STD"
+    assert rates["boq.ceiling.dry-1"]["material"] + rates["boq.ceiling.dry-1"]["labor"] == 364
+    assert rates["boq.ceiling.wet-1"]["code"] == "CEIL-GYP9-MOIST"
+    assert rates["boq.ceiling.wet-1"]["material"] + rates["boq.ceiling.wet-1"]["labor"] == 407
+    assert rates["boq.ceiling.ext-1"]["code"] == "CEIL-FC4-VENTED"
+    assert rates["boq.ceiling.ext-1"]["material"] + rates["boq.ceiling.ext-1"]["labor"] == 354
+
+    data = sample()
+    data.spec_json.update(spec)
+    data.calc_results["boq"]["items"] = [data.calc_results["boq"]["items"][0], *measured]
+    review = dict(
+        conflicts=[], unmatched_ids=[], priced_total_thb=107, prices=[{"ref": "a"}], scope=[],
+        pending=[
+            dict(ref="boq.ceiling.dry-1", name="ฝ้าเพดาน ห้องนอน", quantity=12.0, unit="m2", status="UNPRICED"),
+            dict(ref="boq.ceiling.wet-1", name="ฝ้าเพดาน ห้องน้ำ", quantity=5.0, unit="m2", status="UNPRICED"),
+            dict(ref="boq.ceiling.ext-1", name="ฝ้าโรงรถ", quantity=10.0, unit="m2", status="UNPRICED"),
+        ],
+    )
+    budget = build_budget(data, review)
+    assert not budget["unmatched"]
+    by_ref = {r["ref"]: r for r in budget["items"]}
+    assert by_ref["boq.ceiling.dry-1"]["total_price_thb"] == pytest.approx(12.0 * 364)
+    assert by_ref["boq.ceiling.wet-1"]["total_price_thb"] == pytest.approx(5.0 * 407)
+    assert by_ref["boq.ceiling.ext-1"]["total_price_thb"] == pytest.approx(10.0 * 354)
+    split = budget["pricing_summary"]["ceiling_split"]
+    assert split["dry_cf1"]["area_m2"] == 12.0 and split["humid_cf1m"]["area_m2"] == 5.0
+    verify_budget(data, review, budget)
+
+
+def test_auto_comparable_pricing_covers_missing_rates_and_rb_s01_eb_01_without_double_count():
+    """Every payable item resolves automatically with provenance and zero gaps when comparable_pricing_version=1."""
+    from app.services.calculators.boq_budget import _equipment_lines, build_budget
+    from app.services.calculators.estimate_reference import preliminary_price_data
+    from app.services.calculators.public_price_reference import (
+        breaker_price_snapshot, bundled_snapshot, equipment_price_snapshot, floor_price_snapshot,
+        unbilled_price_snapshot,
+    )
+    from app.services.generators.unbilled_work import unbilled_work
+    from app.services.price_review import verify_budget
+
+    data = sample()
+    data.dxf_composition = None
+    data.spec_json.update(
+        comparable_pricing_version=1,
+        public_price_reference=bundled_snapshot(),
+        preliminary_price_book=preliminary_price_data(),
+        preliminary_price_origin="bundled",
+        breaker_price_reference=breaker_price_snapshot(),
+        floor_price_reference=floor_price_snapshot(),
+        equipment_price_reference=equipment_price_snapshot(),
+        unbilled_price_reference=unbilled_price_snapshot(3),
+        architecture_geometry={
+            "floors": [], "walls": [], "openings": [],
+            "rooms": [{"id": "r1", "room_type": "bedroom"}],
+            "ancillary_geometry": {
+                "roof_planes": [{
+                    "id": "roof-1", "plane_label": "R1",
+                    "properties": {
+                        "solved_geometry": {
+                            "roof_family": "gable",
+                            "ridges": [[[0.0, 0.0, 4000.0], [8000.0, 0.0, 4000.0]]],
+                            "hips": [], "valleys": [],
+                        },
+                        "draft_design": {
+                            "steel_kg": 450.0,
+                            "members": [
+                                {"id": "RB-S01", "role": "ridge_side_beam", "section": "C200x75x20x2.3", "plies": 2, "length_mm": 7200.0},
+                                {"id": "EB-01", "role": "canopy_edge_beam", "section": "C200x75x20x2.3", "plies": 2, "length_mm": 5596.0},
+                            ],
+                        },
+                    },
+                }],
+            },
+        },
+    )
+    measured_items = [
+        data.calc_results["boq"]["items"][0],
+        dict(quantity_evidence_id="b20", kind="branch_breaker", section="branch_protection", unit="each", quantity=1,
+             required_protection={"type": "RCBO 30mA", "poles": 1, "ic_ka": 6, "requires_rcd": True, "rating_a": 20}),
+        dict(quantity_evidence_id="fl-unset", kind="floor_finish", section="floor_finish", unit="m2", quantity=15.0,
+             catalog_code="REQUIREMENT-FLOOR-FL1", quantity_trace={"r1": 15.0}),
+        dict(quantity_evidence_id="ac-24k", kind="air_conditioner", section="connected_equipment", unit="each", quantity=1,
+             catalog_code="ELEC-AC-UNIT", required_rating={"btu": 24000}),
+        dict(quantity_evidence_id="door-wet", kind="door", section="doors", unit="each", quantity=1,
+             catalog_code="REQUIREMENT-WET-DOOR-D05"),
+    ]
+    data.calc_results["boq"]["items"] = measured_items
+    data.calc_results["electrical"] = {
+        "circuits": [{"circuit_id": "C-10", "load_type": "water_heater", "unit_power_w": 6500, "quantity": 1}],
+        "coordination_devices": [{"id": "L-01", "type": "light", "label": "L1"}],
+    }
+    data.calc_results["hvac"] = {
+        "ac_rooms": [{"room_id": "r1", "ac_size": {"recommended_btu": 24000}}],
+        "split_layout": {"units": [{"id": "CDU-1", "mark": "CU-01", "room_id": "r1",
+                                    "status": "derived_preliminary", "refrigerant": {"length_m": 6.0}}]},
+    }
+    unbilled_rows = unbilled_work(data)
+    assert {r["ref"] for r in unbilled_rows} == {"unbilled.roof_ridge_cap", "unbilled.junction_box"}
+
+    review = dict(
+        conflicts=[], unmatched_ids=[], priced_total_thb=107, prices=[{"ref": "a"}],
+        pending=[
+            dict(ref="b20", name="RCBO 20A", quantity=1, unit="each", status="UNPRICED",
+                 regional_reference={"code": "ELEC-RCBO-DIN"}),
+            dict(ref="fl-unset", name="พื้นห้องนอน", quantity=15.0, unit="m2", status="UNPRICED"),
+            dict(ref="ac-24k", name="แอร์ 24000 BTU", quantity=1, unit="each", status="UNPRICED"),
+            dict(ref="door-wet", name="ประตูห้องน้ำ D05", quantity=1, unit="each", status="UNPRICED"),
+        ],
+        scope=[
+            dict(ref="frame.roof-1", name="โครงหลังคา R1", quantity=450.0, unit="kg", status="REVIEW"),
+            *unbilled_rows,
+        ],
+    )
+    budget = build_budget(data, review)
+    assert budget["unmatched"] == [] and budget["status"] == "PROVISIONAL"
+    assert not budget.get("equipment_gaps")
+    by_ref = {r["ref"]: r for r in budget["items"]}
+    for key in ("b20", "fl-unset", "ac-24k", "door-wet", "frame.roof-1", "unbilled.roof_ridge_cap", "unbilled.junction_box"):
+        assert key in by_ref and by_ref[key]["total_price_thb"] > 0
+        assert by_ref[key]["source"] and by_ref[key]["version"] and by_ref[key]["editable"] is True
+    # RB-S01 and EB-01 are explicitly reconciled inside frame.roof-1 without double-counting.
+    assert "RB-S01" in by_ref["frame.roof-1"]["basis"] and "EB-01" in by_ref["frame.roof-1"]["basis"]
+    assert "ไม่นับซ้ำ" in by_ref["frame.roof-1"]["basis"]
+    recon = budget["pricing_summary"]["roof_steel_reconciliation"]
+    assert {m["id"] for m in recon["special_members"]} == {"RB-S01", "EB-01"}
+    assert recon["double_count_prevented"] is True
+    assert budget["pricing_summary"]["priority_order"] == ["PROJECT_PRICE", "OWNER_DEFAULT", "AUTO_COMPARABLE"]
+    assert budget["pricing_summary"]["assumptions"]
+    # Equipment lines also resolve non-standard valve/heater/BTU automatically in comparable mode.
+    eq_lines, eq_gaps = _equipment_lines(
+        data.spec_json, data.calc_results,
+        [{"mark": "V-09", "kind": "วาล์ว", "dn_mm": 40, "pipe": "SW-04", "tank_allowance": False}], [],
+    )
+    assert not eq_gaps and {row["ref"] for row, *_ in eq_lines} >= {"site_valve.V-09", "heater_install.C-10", "cooling.pipe.CDU-1"}
+    verify_budget(data, review, budget)

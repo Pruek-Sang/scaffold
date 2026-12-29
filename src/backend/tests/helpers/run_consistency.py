@@ -1585,12 +1585,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
                                        "unbilled.site_supply", "unbilled.site_incoming",
-                                       "unbilled.porch", "unbilled.cladding"} | (
+                                       "unbilled.porch", "unbilled.cladding",
+                                       "unbilled.roof_ridge_cap", "unbilled.junction_box"} | (
                 # Pits stand at the tank, so that lot has no chamber on the way to the road.
                 set() if case.endswith("-right") else {"unbilled.site_chamber"}) | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {
-                    "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal"})
+                    "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal", "unbilled.roof_valley_gutter"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
+            ceiling_items = [r for r in budget["items"] if r["ref"].startswith("boq.ceiling.")]
+            assert any(r["code"] == "CEIL-GYP9-STD" and r["unit_price_thb"] == 364 for r in ceiling_items)
+            assert any(r["code"] == "CEIL-GYP9-MOIST" and r["unit_price_thb"] == 407 for r in ceiling_items)
+            assert budget.get("pricing_summary") and budget["pricing_summary"]["unmatched_count"] == 0
             allowed = {r["ref"]: r for r in budget["items"] if r["group"] == "unbilled"}
             assert allowed.keys() == unbilled.keys()
             assert all(r["source"] and r["total_price_thb"] > 0 and r["quantity"] == unbilled[key]["quantity"]
