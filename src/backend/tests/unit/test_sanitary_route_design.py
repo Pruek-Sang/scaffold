@@ -1,6 +1,7 @@
 """Designed pipe routes, checked by a sampling measurement that shares no code with the design."""
 from copy import deepcopy
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 
@@ -544,7 +545,7 @@ def _axes(model):
 def _drop(model, key):
     """Plan point and middle height of the longest vertical of one pipe."""
     points = next(row["points"] for row in _axes(model) if row["id"] == key)
-    a, b = max(((a, b) for a, b in zip(points, points[1:], strict=False) if a[:2] == b[:2]), key=lambda leg: abs(leg[0][2] - leg[1][2]))
+    a, b = max(((a, b) for a, b in pairwise(points) if a[:2] == b[:2]), key=lambda leg: abs(leg[0][2] - leg[1][2]))
     return a[:2], (a[2] + b[2]) / 2 - 0.5
 
 
@@ -564,13 +565,15 @@ def test_a_pipe_down_a_wall_moves_beside_a_switch(designed, key):
 def test_a_pipe_without_another_path_stays_and_is_named(designed):
     from app.services.device_fronts import pipes_in_front
 
-    row = {**_switch((2.0, 2.0), (0.0, 1.0), 1.2)[0], "polygon_m": [[0, 0], [8, 0], [8, 7], [0, 7]], "z_bottom_m": -2.0, "z_top_m": 9.0}
+    row = {**_switch((2.0, 2.0), (0.0, 1.0), 1.2)[0], "polygon_m": [[0, 0], [8, 0], [8, 7], [0, 7]],
+           "z_bottom_m": -2.0, "z_top_m": 9.0}
     same = design_routes(_draft(), {**_house(), "device_fronts": [row]})
     assert _axes(same) == _axes(designed)
     assert {found["label"] for found in pipes_in_front(_axes(same), [row])} == {"SW-1"}
 
 
-@pytest.mark.parametrize("normal", [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)])
+@pytest.mark.parametrize("normal", [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)],
+                         ids=["north", "south", "east", "west"])
 def test_the_kept_space_of_a_switch_starts_at_the_wall_axis(normal):
     from app.services.device_fronts import pipes_in_front
 
