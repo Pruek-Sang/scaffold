@@ -22,7 +22,7 @@ from app.services.generators.site_parts_sheet import draw_site_parts_sheet, part
 from app.services.generators.site_works_sheet import (
     draw_site_profiles, draw_site_system_views, draw_site_works_sheet, site_works_sheet,
 )
-from app.services.sanitary_site_parts import _bypass, checked_parts, frozen_choice, part_lines
+from app.services.sanitary_site_parts import _bypass, _under_house, checked_parts, frozen_choice, part_lines
 from app.services.sanitary_site_works import _Site, design_site_works, drafted_site_works, feed_head
 from app.services.soakaway import design_rate
 from tests.unit.test_sanitary_site_works import _samples, _source
@@ -174,6 +174,18 @@ def test_each_part_is_billed_once_with_a_source(built):
     assert part_lines(None, book) == ([], [])
 
 
+def test_a_buried_pipe_below_the_house_is_named_with_its_length(built):
+    (rows, house, panel, model, *_), works = built
+    assert works["parts"]["under_house"] == [] and "ผ่านใต้บ้าน" not in " ".join(part_notes(works))
+    site = _Site(rows, house, panel, model)
+    # The house is 6 m wide. The path enters below it, crosses it and rises on the other side.
+    line = {**_pipe(works, "SW-02"), "points": [[0.0, 3.0, -0.35], [8.0, 3.0, -0.35], [8.0, 3.0, 1.0], [0.0, 3.0, 1.0]]}
+    row, = _under_house(site, {"pipes": [line]})
+    assert row["id"] == "SW-02" and 6.0 <= row["length_m"] <= 6.3
+    text = " ".join(part_notes({**works, "parts": {**works["parts"], "under_house": [row]}}))
+    assert f"ผ่านใต้บ้าน SW-02 {row['length_m']:.2f} ม." in text
+
+
 def test_a_changed_register_is_rejected(built):
     _, works = built
     register = {"model_hash": "m", "site_works": {**works, "model_hash": "m"}}
@@ -264,7 +276,7 @@ def test_a_lot_without_room_states_the_shortage():
     assert row["soakaway"]["status"] == "NOT_FEASIBLE" and "ต้องการพื้นที่ซึม 100.0" in row["soakaway"]["reason"]
     assert any(n["id"] == "OUT-01" for n in row["nodes"])
     shallow = _works(**{**SOIL, "groundwater_depth_m": 1.2})[1]
-    assert shallow["soakaway"]["status"] == "NOT_FEASIBLE"
+    assert shallow["soakaway"]["status"] == "NOT_FEASIBLE" and "น้ำใต้ดินลึก 1.2 ม. ตื้นเกินไป" in shallow["soakaway"]["reason"]
     # Without an answer the gap to the house is the 6 m of the code, and no yard of this lot is that deep.
     standard = _works(**{key: value for key, value in SOIL.items() if key != "house_gap_m"})[1]["soakaway"]
     assert standard["status"] == "NOT_FEASIBLE" and standard["house_gap_m"] == 6.0 and "ห่างบ้าน 6 ม." in standard["reason"]

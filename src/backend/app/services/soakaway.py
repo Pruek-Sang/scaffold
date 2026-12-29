@@ -137,6 +137,12 @@ def _place(site: _Site, works: dict[str, Any], values: dict[str, Any], flow: flo
     z0, fall = last["points"][0][2], _slope(DRAIN_SLOPE)
     bottom = -min(values["groundwater_depth_m"] - ABOVE_GROUNDWATER_M, DEEPEST_M)
     area = flow / values["infiltration_l_m2_day"]
+    # The pit needs its least depth between the outlet of the tank and the height kept above the groundwater.
+    least = LEAST_DEPTH_M + ABOVE_GROUNDWATER_M - z0
+    if values["groundwater_depth_m"] < least <= DEEPEST_M + ABOVE_GROUNDWATER_M:
+        raise SiteInputMissing(
+            f"น้ำใต้ดินลึก {values['groundwater_depth_m']:g} ม. ตื้นเกินไป แนวท่อนี้ต้องการอย่างน้อย {math.ceil(least * 20) / 20:g} ม. "
+            f"เพื่อให้บ่อลึก {LEAST_DEPTH_M:g} ม. และก้นบ่ออยู่เหนือน้ำใต้ดิน {ABOVE_GROUNDWATER_M:g} ม.")
     from app.services.sanitary_site_parts import _bodies
 
     shapes = {key: shape for key, shape, _, _ in _bodies(site, kept)}

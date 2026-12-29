@@ -83,9 +83,27 @@ def add_site_parts(site: _Site, works: dict[str, Any], sanitary: dict[str, Any],
     result["nodes"] += [row.pop("node") for row in cleanouts]
     result["parts"] = {
         "version": VERSION, "cleanouts": cleanouts, "traps": _traps(site, choice), "flexible_joints": _joints(site, result),
-        "missing": missing, "assumptions": ASSUMPTIONS, "holds": HOLDS,
+        "missing": missing, "assumptions": ASSUMPTIONS, "holds": HOLDS, "under_house": _under_house(site, result),
     }
     return result
+
+
+def _ground(site: _Site) -> Any:
+    """The plan of the house, with its rooms filled."""
+    return unary_union([Polygon(part.exterior) for part in getattr(site.walls, "geoms", [site.walls])])
+
+
+def _under_house(site: _Site, works: dict[str, Any]) -> list[dict[str, Any]]:
+    """Length of each buried site pipe below the house, where a repair has to open the floor."""
+    ground = _ground(site)
+    rows: list[dict[str, Any]] = []
+    for pipe in works["pipes"]:
+        length = math.fsum(
+            LineString([site.lot.local(*a[:2]), site.lot.local(*b[:2])]).intersection(ground).length
+            for a, b in pairwise(pipe["points"]) if max(a[2], b[2]) < 0 and a[:2] != b[:2])
+        if length > 0.1:
+            rows.append({"id": pipe["id"], "length_m": round(length, 2)})
+    return rows
 
 
 def _radius(site: _Site, material: str | None, dn: int) -> float:
@@ -194,7 +212,7 @@ def _bypass(site: _Site, works: dict[str, Any]) -> dict[str, Any]:
     tank = next(n for n in works["nodes"] if n["id"] == "WT-01")
     (hub_s, hub_v), half = lot.local(tank["x_m"], tank["y_m"]), tank["diameter_m"] / 2 + BODY_CLEAR_M + radius + 0.05
     # A buried joint outside the house can be dug up. One below the floor is the last choice.
-    ground = unary_union([Polygon(part.exterior) for part in getattr(site.walls, "geoms", [site.walls])])
+    ground = _ground(site)
     starts: list[XY] = []
     for a, b in pairwise(incoming["points"]):
         length = math.dist(a, b)

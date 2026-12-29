@@ -62,6 +62,8 @@ def part_notes(works: dict[str, Any]) -> list[str]:
         lines.append(f"ทวนที่ตั้งฝา {', '.join(loose)} ใกล้ผนังหรือสุขภัณฑ์")
     if any(row.get("under_house") for row in works["nodes"]):
         lines.append("ข้อต่อฝัง BP-01 อยู่ใต้พื้นบ้าน ต้องทำช่องเปิดหรือย้ายแนวก่อนก่อสร้าง")
+    if below := [f"{row['id']} {row['length_m']:.2f} ม." for row in parts.get("under_house") or []]:
+        lines.append(f"ท่อฝังผ่านใต้บ้าน {', '.join(below)} ร้อยปลอกท่อที่ดึงเปลี่ยนได้ หรือย้ายแนวก่อนทำพื้น")
     if works.get("treatment"):
         legal = works["treatment"].get("legal_minimum_l")
         lines.append(f"ถังบำบัดขั้นต่ำตามประกาศกระทรวงมหาดไทย 2567 {legal:g} ลิตร สำหรับ {works['treatment']['occupants']:g} คน"
