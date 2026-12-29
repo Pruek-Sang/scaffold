@@ -1,12 +1,14 @@
 """
-Validation Event Handlers — Fire-and-Forget Auto-Validation
-=============================================================
+Validation Event Handlers — Auto-Validation
+===========================================
 Subscribes to ``SPEC_UPDATED``, ``OBJECT_CREATED``, ``OBJECT_UPDATED``,
 and ``OBJECT_DELETED`` events to automatically trigger diff validation
 when spec data changes.
 
 Each handler creates its own database session and engine instance to
-avoid lifecycle coupling with the FastAPI request pipeline.
+avoid lifecycle coupling with the FastAPI request pipeline. The request that
+changed the spec waits for it, because work left behind after a response is
+lost when the server stops or its CPU is cut. A failure is logged only.
 """
 
 from __future__ import annotations
@@ -106,7 +108,7 @@ async def _run_diff_validation(
     spec_id: str,
     changed_fields: set[str],
 ) -> None:
-    """Fire-and-forget diff validation.
+    """Run diff validation.
 
     Creates its own session and engine, performs the validation,
     and logs outcome. Errors are caught and logged — never propagated.
@@ -145,7 +147,7 @@ async def _run_full_validation(
     project_id: str,
     spec_id: str,
 ) -> None:
-    """Fire-and-forget full validation.
+    """Run full validation.
 
     Creates its own session and engine, performs full validation
     against all active rules, and logs outcome.
@@ -202,16 +204,10 @@ async def handle_spec_updated(payload: dict[str, Any]) -> None:
 
     changed_fields = set(payload.get("changed_fields", []))
 
-    import asyncio
-
     if changed_fields:
-        asyncio.ensure_future(
-            _run_diff_validation(project_id, spec_id, changed_fields),
-        )
+        await _run_diff_validation(project_id, spec_id, changed_fields)
     else:
-        asyncio.ensure_future(
-            _run_full_validation(project_id, spec_id),
-        )
+        await _run_full_validation(project_id, spec_id)
 
 
 async def handle_object_changed(payload: dict[str, Any]) -> None:
@@ -243,13 +239,7 @@ async def handle_object_changed(payload: dict[str, Any]) -> None:
         project_id, spec_id, changed_fields,
     )
 
-    import asyncio
-
     if changed_fields:
-        asyncio.ensure_future(
-            _run_diff_validation(project_id, spec_id, changed_fields),
-        )
+        await _run_diff_validation(project_id, spec_id, changed_fields)
     else:
-        asyncio.ensure_future(
-            _run_full_validation(project_id, spec_id),
-        )
+        await _run_full_validation(project_id, spec_id)

@@ -152,6 +152,7 @@ class ValidationEngine:
             )
             results.append(result)
 
+        await self._commit_results(results)
         logger.info(
             "Full validation complete: project=%s spec=%s rules=%d",
             project_id, spec_id, len(rules),
@@ -219,6 +220,7 @@ class ValidationEngine:
             )
             results.append(result)
 
+        await self._commit_results(results)
         logger.info(
             "Diff validation complete: project=%s spec=%s changed_fields=%s rules=%d",
             project_id, spec_id, changed_fields, len(affected_rules),
@@ -381,7 +383,7 @@ class ValidationEngine:
         result: str,
         details: dict[str, Any],
     ) -> ValidationResult:
-        """Persist a single validation result row.
+        """Add a single validation result row. The caller commits all rows together.
 
         Uses ``source_table='project_spec'`` and ``source_id=project_id``
         as the polymorphic source reference (the entire spec is the source
@@ -397,9 +399,14 @@ class ValidationEngine:
             details=details,
         )
         self.db.add(vr)
-        await self.db.commit()
-        await self.db.refresh(vr)
         return vr
+
+    async def _commit_results(self, results: list[ValidationResult]) -> None:
+        """Save one validation as a whole, so a stopped server leaves none of it behind."""
+        await self.db.flush()
+        for result in results:
+            await self.db.refresh(result)
+        await self.db.commit()
 
     async def _delete_results_for_rules(
         self,
@@ -414,7 +421,6 @@ class ValidationEngine:
             ValidationResult.validation_rule_id.in_(rule_ids),
         )
         await self.db.execute(stmt)
-        await self.db.commit()
 
     # ── Result builders ───────────────────────────────────────────────────
 

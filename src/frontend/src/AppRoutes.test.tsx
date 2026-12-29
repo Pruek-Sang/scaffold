@@ -13,16 +13,21 @@ import * as api from "./services/scaffoldApi";
 import { useAuthStore } from "./stores/authStore";
 import { getActivePage, getInitialTheme } from "./workspaceNavigation";
 
+const tokensOnScreen = vi.hoisted((): (string | null)[] => []);
+
 vi.mock("./WorkspaceShell", () => ({
   FullPageStatus: () => null,
   WorkspaceShell: () => {
     const { pathname, search, hash } = useLocation();
+    // The real page asks for its projects as soon as it is on screen.
+    tokensOnScreen.push(useAuthStore.getState().accessToken);
     return <output>{pathname + search + hash}</output>;
   },
 }));
 
 afterEach(() => {
   cleanup();
+  tokensOnScreen.length = 0;
   useAuthStore.getState().clearAuth();
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
@@ -149,3 +154,29 @@ it.each([
     );
   },
 );
+
+it("shows no page before the renewed token is stored", async () => {
+  vi.spyOn(api, "refreshSession").mockResolvedValue({
+    access_token: "renewed",
+    token_type: "bearer",
+  } as Awaited<ReturnType<typeof api.refreshSession>>);
+  vi.spyOn(api, "fetchCurrentUser").mockResolvedValue({
+    id: "owner",
+    display_name: "Owner",
+    email: "user@example.test",
+    is_active: true,
+    is_superuser: false,
+    roles: [],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/canvas"]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("/canvas"),
+  );
+  expect(tokensOnScreen).not.toContain(null);
+});

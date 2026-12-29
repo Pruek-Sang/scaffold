@@ -499,6 +499,43 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  web-documents:
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - run: bash scratch/ci/github/journey.sh web_documents
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: web-documents-${{ github.run_attempt }}
+          path: _cb_live_report/journey
+          if-no-files-found: error
+          retention-days: 5
+
   web-limits:
     name: web-limits (${{ matrix.house }})
     needs: verify-source
@@ -571,14 +608,15 @@ jobs:
   master-red-ledger:
     outputs:
       evidence_attempt: ${{ steps.evidence.outputs.attempt }}
-    needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence, room-swap-journey, web-limits]
+    needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence, room-swap-journey, web-documents, web-limits]
     if: >-
       !cancelled() && needs.verify-source.result == 'success' &&
       needs.backend-lint-and-fast-tests.result == 'success' &&
       needs.frontend-verify-and-build.result == 'success' &&
       needs.gateway-docker-and-ephemeral-audit.result == 'success' &&
       needs.fast-regression.result == 'success' && needs.viewer-evidence.result == 'success' &&
-      needs.room-swap-journey.result == 'success' && needs.web-limits.result == 'success' &&
+      needs.room-swap-journey.result == 'success' && needs.web-documents.result == 'success' &&
+      needs.web-limits.result == 'success' &&
       ((needs.verify-source.outputs.full == 'true' && needs.full-regression.result == 'success') ||
        (needs.verify-source.outputs.full == 'false' && needs.full-regression.result == 'skipped'))
     runs-on: ubuntu-24.04
@@ -779,7 +817,7 @@ jobs:
         id: l1
         timeout-minutes: 15
         run: bash scratch/ci/github/l1.sh > "$RUNNER_TEMP/l1.log" 2>&1
-      - name: L3 browser, downloads and visual checks on three viewports
+      - name: L3 one browser journey with document downloads
         if: always() && !cancelled() && steps.l1.outcome == 'success'
         timeout-minutes: 35
         env:
@@ -788,7 +826,7 @@ jobs:
           SCAFFOLD_VISUAL_LIVE_GATE: '1'
           PLAYWRIGHT_BASE_URL: ${{ env.LIVE_FRONTEND_URL }}
         run: bash scratch/ci/github/l3.sh > "$RUNNER_TEMP/l3.log" 2>&1
-      - name: L2 documents, BOQ, PDF validation and account isolation
+      - name: L2 one file of each format and account isolation
         id: l2
         if: always() && !cancelled() && steps.l1.outcome != 'skipped'
         timeout-minutes: 25

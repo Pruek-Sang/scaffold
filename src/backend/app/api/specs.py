@@ -44,7 +44,7 @@ from app.schemas.spec import (
 )
 from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import require_role
-from app.services import layout_drafts
+from app.services import document_jobs, layout_drafts
 from app.services.bounded_relayout import (
     LayoutChangeRequest,
     LayoutPolicy,
@@ -126,8 +126,8 @@ async def list_layout_drafts(
     db: AsyncSession = Depends(get_db),
 ) -> list[LayoutDraftRead]:
     """List the newest swapped layouts that are not the active design, so each can be opened by its run."""
-    # A draft whose server stopped is held once its promotion is read. Say so here without a write.
-    stopped = LayoutDraft.status.in_(("calculating", "checking")) & (LayoutDraft.lease_expires_at <= func.now())
+    # A stopped calculation is held once its promotion is read. Say so here without a write.
+    stopped = layout_drafts.interrupted()
     rows = await db.execute(
         select(
             LayoutDraft.spec_id, ProjectSpec.version, LayoutDraft.source_spec_id, LayoutDraft.design_run_id,
@@ -434,7 +434,7 @@ async def commit_bounded_layout(
         run_id, run_error = await _calculate_draft(db, draft_row_id, project_id, user_id)
     if run_error is None and run_id is not None:
         owned = await layout_drafts.start_checking(db, draft_row_id, run_id, lease=lease)
-        if owned:
+        if owned and not await document_jobs.hand_off("draft", draft_row_id):
             background_tasks.add_task(layout_drafts.finish_draft, draft_row_id, run_id)
     else:
         owned = await layout_drafts.hold(db, draft_row_id, [gate("CALCULATION", [str(run_error)])], lease=lease)
@@ -589,6 +589,7 @@ async def _commit_response(
 @router.get("/{spec_id}/layout-promotion", response_model=LayoutPromotionRead | None)
 async def read_layout_promotion(
     spec_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
 ) -> LayoutDraft | None:
@@ -604,7 +605,12 @@ async def read_layout_promotion(
         ))
     )
     draft = (await db.execute(stmt)).scalars().first()
-    if (draft is not None and draft.status in ("calculating", "checking")
-            and await layout_drafts.release_interrupted(db, project.id, spec_id)):
-        draft = (await db.execute(stmt.execution_options(populate_existing=True))).scalars().first()
+    if draft is None or draft.status not in ("calculating", "checking"):
+        return draft
+    if await layout_drafts.release_interrupted(db, project.id, spec_id):
+        return (await db.execute(stmt.execution_options(populate_existing=True))).scalars().first()
+    # A reader who waits for a stopped worker also brings the next one.
+    if (draft.status == "checking" and await layout_drafts.waits_for_worker(db, draft.id)
+            and not await document_jobs.hand_off("draft", draft.id)):
+        background_tasks.add_task(document_jobs.run, "draft", draft.id)
     return draft

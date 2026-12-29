@@ -13,38 +13,91 @@ SEVEN = [f"Sheet VIEW-{number} waits for source data" for number in range(1, 8)]
 
 
 @pytest.mark.asyncio
-async def test_a_stopped_draft_says_so_and_can_be_finished(house, monkeypatch, test_session):  # noqa: F811
-    from app.services import layout_drafts
+@pytest.mark.parametrize("reader", [False, True], ids=["no-reader", "reader"])
+async def test_a_stopped_check_continues_by_itself(reader, house, monkeypatch, test_session):  # noqa: F811
+    from app.services import document_jobs, layout_drafts
 
     body, before = await house.draft(), await house.active()
 
-    async def killed(*_args):
+    async def killed(*_args, **_kwargs):
         """The server died before it wrote anything."""
+
+    async def lease(seconds):
+        await test_session.execute(text(
+            "UPDATE bim.layout_drafts SET lease_expires_at = now() + make_interval(secs => :seconds) "
+            "WHERE spec_id = CAST(:spec AS uuid)"), {"spec": started.json()["spec_id"], "seconds": seconds})
+        await test_session.commit()
 
     with monkeypatch.context() as patch:
         patch.setattr(layout_drafts, "finish_draft", killed)
         started = await house.commit(body)
     assert started.status_code == 201 and started.json()["promotion"]["status"] == "checking", started.text
     path = f"{house.base}/specs/{started.json()['spec_id']}/layout-promotion"
-    # A live claim is never taken away.
-    assert (await house.call("GET", path)).json()["status"] == "checking"
     drafts = f"{house.base}/specs/layout-drafts"
+    # A live claim is never taken away.
+    await lease(300)
+    assert (await house.call("GET", path)).json()["status"] == "checking"
+    assert await document_jobs.recover()
+    await lease(-1)
+    # The calculation is stored, so nobody has to start again.
     assert [row["status"] for row in (await house.call("GET", drafts)).json()] == ["checking"]
-    await test_session.execute(text(
-        "UPDATE bim.layout_drafts SET lease_expires_at = now() - interval '1 second' "
-        "WHERE spec_id = CAST(:spec AS uuid)"), {"spec": started.json()["spec_id"]})
-    await test_session.commit()
-    # The list says so before anyone reads the promotion.
-    assert [(row["status"], row["gate_status"]) for row in (await house.call("GET", drafts)).json()] == [
-        ("held", "GATE_FAILED")]
-    state = (await house.call("GET", path)).json()
-    assert (state["status"], state["gate_status"]) == ("held", "GATE_FAILED"), state
-    assert [row["code"] for row in state["gates"]] == ["INTERRUPTED"]
     assert await house.active() == before
-    finished = await house.commit(body)
-    assert finished.status_code == 201 and finished.json()["spec_id"] == started.json()["spec_id"], finished.text
-    assert finished.json()["promotion"]["status"] in {"checking", "promoted"}
-    assert (await house.call("GET", path)).json()["status"] == "promoted"
+    if reader:
+        # The answer is the present state. The work goes on behind it.
+        assert (await house.call("GET", path)).json()["status"] == "checking"
+    else:
+        await document_jobs.recover()
+        async with asyncio.timeout(600):
+            while document_jobs._tasks:
+                await asyncio.sleep(0.2)
+    state = (await house.call("GET", path)).json()
+    assert (state["status"], state["design_run_id"]) == ("promoted", started.json()["design_run_id"]), state
+    assert await house.revisions() == {1: (house.spec_id, False), 2: (started.json()["spec_id"], True)}
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_always_stops_the_server_is_held(house, monkeypatch):  # noqa: F811
+    """The documents are stand-ins. Each worker dies in the check, after its batch has ended."""
+    from app.services import document_jobs, layout_drafts
+    from app.services.exports import MAX_BATCH_ATTEMPTS
+
+    body, before, checks = await house.draft(), await house.active(), []
+
+    async def issued(*_args, **_kwargs):
+        return True
+
+    async def dies(*_args, **_kwargs):
+        checks.append(1)
+        raise asyncio.CancelledError
+
+    async def count(*_args):
+        return len(checks) + 1
+
+    monkeypatch.setattr(layout_drafts, "_issue_documents", issued)
+    monkeypatch.setattr(layout_drafts, "_count_check", count)
+    monkeypatch.setattr(layout_drafts, "promote", dies)
+    monkeypatch.setattr(layout_drafts, "LEASE", timedelta(seconds=-1))
+    finish = layout_drafts.finish_draft
+
+    async def one_server(*args, **kwargs):
+        try:
+            return await finish(*args, **kwargs)
+        except asyncio.CancelledError:
+            return False
+
+    monkeypatch.setattr(layout_drafts, "finish_draft", one_server)
+    started = await house.commit(body)
+    assert started.status_code == 201, started.text
+    for _ in range(MAX_BATCH_ATTEMPTS + 1):
+        await document_jobs.recover()
+        async with asyncio.timeout(60):
+            while document_jobs._tasks:
+                await asyncio.sleep(0.05)
+    path = f"{house.base}/specs/{started.json()['spec_id']}/layout-promotion"
+    state = (await house.call("GET", path)).json()
+    assert (state["status"], [row["code"] for row in state["gates"]]) == ("held", ["INTERRUPTED"]), state
+    assert len(checks) == MAX_BATCH_ATTEMPTS
+    assert await house.active() == before
 
 
 @pytest.mark.asyncio
@@ -79,6 +132,12 @@ async def test_a_new_attempt_never_describes_the_run_before_it(house, monkeypatc
     async def killed(*args):
         """The server died before it wrote anything."""
         reviewed.append(args)
+
+    async def no_worker(*_args):
+        """Keep a stopped check as it is, so each attempt can be read."""
+        return False
+
+    monkeypatch.setattr(layout_drafts, "waits_for_worker", no_worker)
 
     async def stored():
         """What the promotion says, and what the list of drafts offers to open."""

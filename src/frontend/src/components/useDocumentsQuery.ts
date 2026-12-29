@@ -46,8 +46,8 @@ class TerminalBatchError extends Error {}
 
 /** The batch ended, and the server named no single document as the cause. */
 export class BatchStoppedError extends TerminalBatchError {
-  constructor() {
-    super("สร้างเอกสารชุดใหม่ไม่สำเร็จ");
+  constructor(reason?: string | null) {
+    super(["สร้างเอกสารชุดใหม่ไม่สำเร็จ", reason].filter(Boolean).join(" "));
     this.name = "BatchStoppedError";
   }
 }
@@ -234,8 +234,11 @@ export async function waitForCanonicalExports(
       checkActive(signal);
       if (["failed", "expired", "cancelled"].includes(state.status)) {
         const details = state.failed_codes.join(", ");
-        if (!details) throw new BatchStoppedError();
-        throw new TerminalBatchError(`Document generation failed: ${details}.`);
+        if (!details) throw new BatchStoppedError(state.reason);
+        throw new TerminalBatchError(
+          `Document generation failed: ${details}.` +
+            (state.reason ? ` ${state.reason}` : ""),
+        );
       }
     }
 

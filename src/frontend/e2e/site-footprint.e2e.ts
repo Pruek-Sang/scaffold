@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { issuedExport } from "./issued-export";
 import { resolve } from "node:path";
 
 interface RunResponse {
@@ -89,8 +90,7 @@ test("X3 actual user generation, preview, download and source-region topology", 
       === `/api/v1/design-runs/${run.id}/exports/X3` && response.request().method() === "POST");
     await card.getByRole("button", { name: "Generate", exact: true }).click();
     const exportHttp = await exportWait;
-    expect(exportHttp.status()).toBe(200);
-    const exported = await exportHttp.json() as ExportResponse;
+    const exported = await issuedExport(page, exportHttp, "X3") as ExportResponse;
     const manifest = exported.metadata.house_manifest;
     expect([manifest.project_id, manifest.spec_id, manifest.design_run_id]).toEqual([projectId, brief.spec_id, run.id]);
     const entry = manifest.documents.filter(document => document.doc_code === "X3");

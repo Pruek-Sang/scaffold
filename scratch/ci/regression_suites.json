@@ -43,6 +43,8 @@
     "src/backend/tests/api/test_brief_rag.py",
     "src/backend/tests/unit/test_rag_client.py",
     "src/backend/tests/unit/test_service_auth.py",
+    "src/backend/tests/unit/test_document_jobs.py",
+    "src/backend/tests/test_document_batches.py",
     "src/backend/tests/api/test_auth.py",
     "src/backend/tests/api/test_session_isolation.py",
     "src/backend/tests/api/test_projects.py",

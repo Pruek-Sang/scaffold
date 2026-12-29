@@ -129,6 +129,20 @@ class Settings(BaseSettings):
         default="",
         description="File with the service keys. It is read again for each request, so keys can change live.",
     )
+    JOB_RUNNER_URL: str = Field(
+        default="",
+        description="Address of this gateway. When set, long work runs inside a signed request to it, "
+                    "so a host that stops the CPU between requests still finishes the work.",
+    )
+    JOB_RUNNER_KEYS: SecretStr = Field(
+        default=SecretStr(""),
+        description="Keys of those requests as id:secret, comma separated. The first signs, all are accepted.",
+    )
+    JOB_RUNNER_SECONDS: int = Field(
+        default=480,
+        description="Work of one request before the rest moves to a new one. Keep it well below the "
+                    "request limit of the host, because the document in progress is finished first.",
+    )
     RAG_TIMEOUT: int = Field(
         default=30,
         description="HTTP client timeout in seconds for Gateway-to-RAG calls.",

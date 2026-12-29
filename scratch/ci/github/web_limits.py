@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -85,6 +87,25 @@ class Watch(threading.Thread):
         return {"restarts": self.samples[-1]["restarts"] if self.samples else None,
                 "peak_mib": max((r["mib"] or 0 for r in self.samples), default=0),
                 "peaks": sorted(peaks.values(), key=lambda r: -r["mib"])[:12], "before_restart": before}
+
+
+# One HIP drawing package took 101 s here and up to 367 s on Cloud Run with the same two processors
+# (29 Dec 2026). The gateway cuts a request at 900 s. Stop below that, for a site in use.
+CLOUD_RUN_FACTOR = 3.6
+GATEWAY_TIMEOUT = 900
+DOCUMENT_LIMIT = 0.72 * GATEWAY_TIMEOUT / CLOUD_RUN_FACTOR
+
+
+def document_seconds(issued):
+    """The time of each document, from the save times of one batch. The first has no start."""
+    rows = sorted((datetime.fromisoformat(row["exported_at"]), code) for code, row in issued.items())
+    return {code: round((done - before).total_seconds(), 1) for (before, _), (done, code) in zip(rows, rows[1:])}
+
+
+def slow_findings(seconds):
+    found = [f"{code} took {value:.0f} s, limit {DOCUMENT_LIMIT:.0f} s"
+             for code, value in seconds.items() if value > DOCUMENT_LIMIT]
+    return found if "FLR-PLAN-DXF" in seconds else [*found, "FLR-PLAN-DXF was not timed"]
 
 
 def foundation_findings(folder):
@@ -222,6 +243,26 @@ def dwg_findings(folder):
                   + [f"{name} has no DWG copy" for name in drawings - copies])
 
 
+def optional_findings(house, run):
+    """The page adds optional work to a finished run. Read its workbook as a customer receives it."""
+    from openpyxl import load_workbook
+
+    house.stage = "optional_work"
+    context = house.get(f"/design-runs/{run}/boq?include_review=true")["review"]["optional_scope"]
+    draft = {key: context[key] for key in ("project_id", "spec_id", "run_id", "edition")}
+    draft["rows"] = [{"code": "FENCE", "decision": "SKIP"}, {"code": "GATE"}]
+    review = house._post(f"/design-runs/{run}/boq/optional", draft)
+    data = house._request("POST", f"/design-runs/{run}/boq/optional?workbook=true", body=draft, timeout=180).content
+    states = {row["code"]: row["status"] for row in review["rows"]}
+    found = [] if states.get("FENCE") == "SKIP" and states.get("GATE") == "PENDING" else ["wrong decisions"]
+    if review["combined_total_thb"] != review["base_total_thb"]:
+        found.append("skipped work changed the total")
+    book = load_workbook(io.BytesIO(data))
+    if run not in str(book.worksheets[0]["A1"].value) or "งานเพิ่ม" not in book.sheetnames:
+        found.append("workbook does not name its run and work")
+    return found
+
+
 def main(family, hand, out):
     watch = Watch(os.getenv("PY_SPY"))
     watch.start()
@@ -233,8 +274,10 @@ def main(family, hand, out):
             for row in house.versions():
                 started, promotion = time.monotonic(), row["promotion"] or {}
                 issued = house.prepare_documents(row["run"], codes)
+                times = document_seconds(issued)
                 result["versions"].append({
                     "case": row["case"], "documents": len(issued), "seconds": round(time.monotonic() - started),
+                    "cad_seconds": times.get("FLR-PLAN-DXF"), "slow": slow_findings(times),
                     "promotion": promotion.get("status"), "gate_status": promotion.get("gate_status"),
                     "open": {g["code"]: g["problems"] for g in promotion.get("gates", []) if g["status"] != "PASS"}})
                 # These use the web's soil, panel and price tables, which the other CI houses do not.
@@ -245,7 +288,8 @@ def main(family, hand, out):
                     (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
                 result["versions"][-1].update(foundations=foundation_findings(folder),
                                                panel=panel_findings(folder), dwg=dwg_findings(folder),
-                                               reading=reader_findings(folder))
+                                               reading=reader_findings(folder),
+                                               optional=optional_findings(house, row["run"]))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
@@ -257,7 +301,8 @@ def main(family, hand, out):
     (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
     print(json.dumps(result, indent=1))
     promoted = [v["promotion"] for v in result["versions"]] == [None, "promoted", "promoted"]
-    sound = all(v.get("foundations") == [] == v.get("panel") == v.get("dwg") and v["reading"]["pages"] > 0
+    checks = ("foundations", "panel", "dwg", "optional", "slow")
+    sound = all(all(v.get(name) == [] for name in checks) and v["reading"]["pages"] > 0
                 and v["reading"]["text_cells"] > 0 and not v["reading"]["issues"] for v in result["versions"])
     return 0 if promoted and sound and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
 

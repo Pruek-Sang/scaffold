@@ -37,9 +37,10 @@ from app.middleware.rate_limit import limiter, rate_limit_exceeded_handler
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan: initialise resources on startup, tear down on shutdown."""
     from app.core.database import init_db, close_db
-    from app.core.service_auth import check_gateway
+    from app.core.service_auth import check_gateway, check_job_runner
 
     check_gateway()
+    check_job_runner()
 
     # ── Structured logging setup ────────────────────────────────────────
     import structlog
@@ -81,8 +82,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     EventBus.subscribe(OBJECT_DELETED, handle_object_changed)
 
     # ── Startup ─────────────────────────────────────────────────────────
+    from app.services.document_jobs import recover_at_startup, stop_recovery
+
     async with init_db():
+        recover_at_startup()
         yield
+        await stop_recovery()
 
     # ── Shutdown ────────────────────────────────────────────────────────
     await close_db()
@@ -118,6 +123,10 @@ def create_application() -> FastAPI:
         TrustedHostMiddleware,
         allowed_hosts=settings.ALLOWED_HOSTS,
     )
+
+    from app.services.document_jobs import RecoverOnTraffic
+
+    app.add_middleware(RecoverOnTraffic)
 
     # === Prometheus Metrics ===
     if settings.PROMETHEUS_ENABLED:

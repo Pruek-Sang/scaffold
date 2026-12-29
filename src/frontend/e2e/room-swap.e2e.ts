@@ -46,7 +46,8 @@ async function checkDocumentPreview(page: Page, projectId: string, runId: string
       const generated = page.waitForResponse(r => r.request().method() === "POST"
         && new URL(r.url()).pathname === `/api/v1/design-runs/${runId}/exports/${code}`, { timeout: 280_000 });
       await card.getByRole("button", { name: "Generate", exact: true }).click();
-      expect((await generated).status()).toBe(200);
+      // The answer names a stored job. The Preview button below waits for its file.
+      expect((await generated).status()).toBe(202);
     }
     await previewButton.click();
     const dialog = page.getByRole("dialog");

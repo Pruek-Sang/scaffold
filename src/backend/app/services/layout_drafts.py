@@ -7,6 +7,7 @@ commits, so no reader ever sees an unfinished design.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -14,12 +15,13 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, or_, select, text, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import database
 from app.models.base import SQLAlchemyBase
 from app.models.bim_core import ProjectSpec
+from app.models.drawing_export import ExportBatch
 from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
 from app.services.house_traits import has_fixed_frame
@@ -35,6 +37,13 @@ GEOMETRY_TABLES = (
     "section_lines", "grade_beams", "stair_shafts", "riser_zones",
 )
 LEASE = timedelta(minutes=15)
+# A check that stopped longer ago does not continue by itself. The design may have moved on, and
+# nobody expects the switch any more.
+RESUME_LIMIT = timedelta(hours=1)
+_BATCH_POLL_SECONDS = 5.0
+_INTERRUPTED = gate("INTERRUPTED", [
+    "The server stopped before this draft was finished. The active design did not change. Start it again.",
+])
 
 
 def _columns(table: str) -> list[str]:
@@ -177,22 +186,40 @@ async def hold(db: AsyncSession, draft_row_id: uuid.UUID, gates: list[dict[str, 
 
 async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid.UUID, *, lease: datetime) -> bool:
     # A reader may have marked a slow calculation as interrupted. That finding is not about this run.
+    # The stored run is all that the check needs, so it has no owner until a worker takes it.
     return await _end_calculation(
         db, draft_row_id, lease, status="checking", design_run_id=run_id, gates=[], gate_status=None,
-        lease_expires_at=func.now() + LEASE)
+        lease_expires_at=func.now())
+
+
+def resumable() -> Any:
+    """Match a calculated draft that nobody checks, because its worker stopped a short time ago."""
+    return ((LayoutDraft.status == "checking") & LayoutDraft.design_run_id.is_not(None)
+            & (LayoutDraft.lease_expires_at <= func.now())
+            & (LayoutDraft.lease_expires_at > func.now() - RESUME_LIMIT))
+
+
+async def waits_for_worker(db: AsyncSession, draft_row_id: uuid.UUID) -> bool:
+    """Tell whether a calculated draft has nobody who checks it, because its worker stopped."""
+    return await db.scalar(select(LayoutDraft.id).where(
+        LayoutDraft.id == draft_row_id, resumable())) is not None
+
+
+def interrupted() -> Any:
+    """Match a draft that only a new request can finish. A calculated one continues for ``RESUME_LIMIT``."""
+    return (LayoutDraft.lease_expires_at <= func.now()) & or_(
+        LayoutDraft.status == "calculating",
+        (LayoutDraft.status == "checking") & or_(
+            LayoutDraft.design_run_id.is_(None), LayoutDraft.lease_expires_at <= func.now() - RESUME_LIMIT))
 
 
 async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID) -> bool:
-    """Hold a draft whose worker is gone, so its reader sees why it stopped and can start it again."""
+    """Hold a draft whose calculation stopped, so its reader sees why and can start it again."""
     released = await db.scalar(update(LayoutDraft).where(
-        LayoutDraft.project_id == project_id, LayoutDraft.spec_id == spec_id,
-        LayoutDraft.status.in_(("calculating", "checking")), LayoutDraft.lease_expires_at <= func.now(),
+        LayoutDraft.project_id == project_id, LayoutDraft.spec_id == spec_id, interrupted(),
     ).values(
-        status="held", gate_status="GATE_FAILED", gates=[gate("INTERRUPTED", [
-            "The server stopped before this draft was finished. The active design did not change. Start it again.",
-        ])],
         # An older server kept the last run on a draft that was being calculated again.
-        design_run_id=case((LayoutDraft.status == "checking", LayoutDraft.design_run_id), else_=None),
+        status="held", gate_status="GATE_FAILED", gates=[_INTERRUPTED], design_run_id=None,
     ).returning(LayoutDraft.id).execution_options(synchronize_session=False))
     if released is not None:
         await db.commit()
@@ -269,42 +296,82 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID, *, expected_run: uu
     return "promoted"
 
 
-async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
-    """Background step. Documents are rendered without holding a transaction."""
+async def _issue_documents(db: AsyncSession, run_id: uuid.UUID, deadline: float | None) -> bool:
+    """Make every document of the run once. Return False when time ran out before the end."""
     from app.api.exports import export_service
+    from app.services.exports import BatchSupersededError
+
+    clock = asyncio.get_running_loop().time
+    while not await export_service.batch_covers_run(db, run_id):
+        batch_id, _ = await export_service.claim_batch(db, run_id)
+        opened = await export_service.open_batch(db, batch_id)
+        if opened is not None:
+            _, worker_id = opened
+            try:
+                await export_service.generate_all(
+                    db, run_id, batch_id=batch_id, release_read_transaction=True,
+                    worker_id=worker_id, deadline=deadline)
+            except BatchSupersededError:
+                await db.rollback()
+                continue
+            except Exception as exc:
+                await db.rollback()
+                await export_service.fail_batch(
+                    db, run_id, batch_id, worker_id=worker_id, reason=str(exc) or type(exc).__name__)
+                raise
+            # The worker leaves documents behind only when its time is over.
+            return deadline is None or clock() < deadline or not await export_service.hand_over(
+                db, batch_id, worker_id)
+        # A reader asked for the same documents first. That worker makes them for this draft too.
+        if deadline is not None and clock() >= deadline:
+            return False
+        await asyncio.sleep(_BATCH_POLL_SECONDS)
+    return True
+
+
+async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID, *, deadline: float | None = None) -> bool:
+    """Issue the documents of a calculated draft, then promote it. Return whether work is left.
+
+    Documents are rendered without holding a transaction. One worker owns the draft at a time.
+    """
+    from app.services.exports import MAX_BATCH_ATTEMPTS
 
     async with database._get_session_factory()() as db:
         owned: tuple[Any, ...] = (
             LayoutDraft.id == draft_row_id, LayoutDraft.design_run_id == run_id, LayoutDraft.status == "checking")
 
-        async def extend(duration: timedelta) -> datetime | None:
-            until = await db.scalar(update(LayoutDraft).where(*owned).values(
-                lease_expires_at=func.now() + duration,
+        worker_id = uuid.uuid4()
+
+        async def extend(duration: timedelta, *condition: Any) -> datetime | None:
+            until = await db.scalar(update(LayoutDraft).where(*owned, *condition).values(
+                lease_expires_at=func.now() + duration, worker_id=worker_id,
             ).returning(LayoutDraft.lease_expires_at).execution_options(synchronize_session=False))
             await db.commit()
             return until
 
-        lease = await extend(WORKER_LEASE)
+        lease = await extend(WORKER_LEASE, resumable())
         if lease is None:
-            return
+            return False
+        owned += (LayoutDraft.worker_id == worker_id,)
         try:
             async with renewed(update(LayoutDraft).where(*owned).values(
                 lease_expires_at=func.now() + WORKER_LEASE,
             )):
-                batch_id, claimed = await export_service.claim_batch(db, run_id)
-                if claimed:
-                    try:
-                        await export_service.generate_all(
-                            db, run_id, batch_id=batch_id, release_read_transaction=True)
-                    except Exception:
-                        await db.rollback()
-                        await export_service.fail_batch(db, run_id, batch_id)
-                        raise
+                issued = await _issue_documents(db, run_id, deadline)
+            if not issued:
+                await extend(timedelta())
+                return True
             # The exact lease proves ownership during the switch, so it stays fixed from here.
             lease = await extend(LEASE)
             if lease is None:
-                return
+                return False
             owned += (LayoutDraft.lease_expires_at == lease,)
+            if await _count_check(db, run_id) > MAX_BATCH_ATTEMPTS:
+                # The check itself stopped the server each time, so it must not start again by itself.
+                await db.execute(update(LayoutDraft).where(*owned).values(
+                    status="held", gates=[_INTERRUPTED], gate_status="GATE_FAILED"))
+                await db.commit()
+                return False
             status = await promote(db, draft_row_id, expected_run=run_id, expected_lease=lease)
             logger.info("Layout draft %s: %s", draft_row_id, status)
         except Exception as exc:
@@ -313,3 +380,14 @@ async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
             await db.execute(update(LayoutDraft).where(*owned).values(
                 status="held", gates=[gate("PROMOTION", [type(exc).__name__])], gate_status="GATE_FAILED"))
             await db.commit()
+        return False
+
+
+async def _count_check(db: AsyncSession, run_id: uuid.UUID) -> int:
+    """Count one more check of this run. Its finished batch keeps the number across servers."""
+    attempts = await db.scalar(update(ExportBatch).where(
+        ExportBatch.design_run_id == run_id, ExportBatch.status != "processing",
+    ).values(attempts=ExportBatch.attempts + 1).returning(ExportBatch.attempts).execution_options(
+        synchronize_session=False))
+    await db.commit()
+    return attempts or 0

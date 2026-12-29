@@ -42,8 +42,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
+from app.core import database
 from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.spec_version import verified_spec_version
 from app.services.worker_lease import WORKER_LEASE, renewed
@@ -1979,6 +1981,62 @@ def _phase27_quality_metadata(
 # prevents a burst of individual requests from running alongside a full batch.
 _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="export-render")
 _EXPORT_LEASE = WORKER_LEASE
+# A document that stops the server this many times in a row is given up, so the others can finish.
+MAX_BATCH_ATTEMPTS = 3
+_STOPPED = f"เซิร์ฟเวอร์หยุดทำงาน {MAX_BATCH_ATTEMPTS} ครั้งขณะสร้างเอกสารนี้ ลองสร้างใหม่ภายหลัง"
+
+
+def unfinished_batch() -> Any:
+    """Match a batch whose list of waiting documents is its own and not empty."""
+    return ((ExportBatch.status == "processing") & (ExportBatch.pending_codes != [])
+            & (ExportBatch.pending_batch_id == ExportBatch.batch_id))
+
+
+class BatchSupersededError(RuntimeError):
+    """Another worker owns this batch now, so this one must not write to it."""
+
+
+def _document_order() -> list[str]:
+    """Fast owner and engineer documents first, heavy CAD late, and the index of all of them last."""
+    priority_order = (
+        "OWNER-SUMMARY",
+        "BOQ-ARCH",
+        "BOQ-CONC",
+        "BOQ-DW",
+        "BOQ-ELEC",
+        "BOQ-SAN",
+        "C3",
+        "C4",
+        "STR-CALC",
+        "REBAR-SCHEDULE",
+        "A3",
+        "A4",
+        "LOAD-SCHEDULE",
+        "FIXTURE-SCHEDULE",
+        "PUMP-CALC",
+        "X2",
+        "X3",
+        "SLD",
+        "FLR-PLAN-PDF",
+        "PIPE-LAYOUT",
+        "A6",
+        "A7",
+        "A2",
+        "E3",
+        "E4",
+        "A-11",
+        "A-12",
+        "A-24",
+        "BIM-MODEL",
+        "FLR-PLAN-DXF",
+    )
+    codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
+        code for code in DOCUMENT_GENERATORS if code not in priority_order
+    ]
+    if "A-00" in codes:
+        codes.remove("A-00")
+        codes.append("A-00")
+    return codes
 
 
 def _return_memory() -> None:
@@ -2046,27 +2104,210 @@ def _render_document(
 class ExportService:
     """Service for generating and managing document exports."""
 
-    async def claim_batch(self, db: AsyncSession, run_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
-        new_batch = uuid.uuid4()
-        claim = insert(ExportBatch).values(
-            design_run_id=run_id, batch_id=new_batch, expires_at=func.now() + _EXPORT_LEASE,
-            status="processing", failed_codes=[],
-        )
-        claimed = await db.scalar(claim.on_conflict_do_update(
-            index_elements=[ExportBatch.design_run_id],
-            set_={
-                "batch_id": new_batch, "expires_at": func.now() + _EXPORT_LEASE,
-                "status": "processing", "failed_codes": [],
-            },
-            where=or_(ExportBatch.status != "processing", ExportBatch.expires_at <= func.now()),
-        ).returning(ExportBatch.batch_id))
-        current = claimed if claimed is not None else await db.scalar(
-            select(ExportBatch.batch_id).where(ExportBatch.design_run_id == run_id)
-        )
-        if current is None:
+    async def claim_batch(
+        self, db: AsyncSession, run_id: uuid.UUID, codes: Sequence[str] | None = None,
+    ) -> tuple[uuid.UUID, bool]:
+        """Ask for documents of a run. Return their batch and whether it still needs a worker.
+
+        A run has one batch at a time. A request that meets a live batch joins it, so the same
+        document is never made twice. A batch whose worker stopped keeps its finished files.
+        """
+        unknown = sorted(set(codes or ()) - DOCUMENT_GENERATORS.keys())
+        if unknown:
+            raise ValueError(f"Unknown document code: {', '.join(unknown)}")
+        wanted = _document_order() if codes is None else list(dict.fromkeys(codes))
+        new_id = uuid.uuid4()
+        fresh: dict[str, Any] = {
+            "batch_id": new_id, "pending_batch_id": new_id, "status": "processing",
+            "expires_at": func.now() + _EXPORT_LEASE,
+            "failed_codes": [], "pending_codes": wanted, "attempts": 0, "worker_id": None, "failure": None,
+        }
+        created = await db.scalar(insert(ExportBatch).values(design_run_id=run_id, **fresh).on_conflict_do_nothing(
+            index_elements=[ExportBatch.design_run_id]).returning(ExportBatch.batch_id))
+        if created is not None:
+            await db.commit()
+            return created, True
+        found = (await db.execute(select(
+            ExportBatch, (ExportBatch.expires_at > func.now()).label("live"),
+        ).where(ExportBatch.design_run_id == run_id).with_for_update().execution_options(
+            populate_existing=True))).one_or_none()
+        if found is None:
             raise RuntimeError("Export batch claim returned no attempt")
+        row, live = found
+        if row.status in {"completed", "failed"} and await self._is_under_review(db, run_id):
+            # The check of a draft reads this batch. A new one would hide its files, or its failures.
+            batch_id = row.batch_id
+            await db.rollback()
+            return batch_id, False
+        # An older server leaves no list of its own, so its stopped batch starts again.
+        tracked = row.pending_batch_id == row.batch_id
+        if row.status != "processing" or not (live or (tracked and row.pending_codes)):
+            for name, value in fresh.items():
+                setattr(row, name, value)
+            await db.commit()
+            return new_id, True
+        batch_id = row.batch_id
+        if not tracked:
+            # The older server that works on it makes every document.
+            await db.rollback()
+            return batch_id, False
+        issued = set(await db.scalars(select(Export.export_metadata["document_code"].astext).where(
+            Export.design_run_id == run_id, Export.export_metadata["batch_id"].astext == str(batch_id))))
+        added = [code for code in wanted if code not in row.pending_codes and code not in issued]
+        if added:
+            row.pending_codes = [*row.pending_codes, *added]
+            row.failed_codes = [code for code in row.failed_codes if code not in added]
+        if not live:
+            row.attempts, row.worker_id, row.expires_at = 0, None, func.now() + _EXPORT_LEASE
         await db.commit()
-        return current, claimed is not None
+        return batch_id, not live
+
+    async def _is_under_review(self, db: AsyncSession, run_id: uuid.UUID) -> bool:
+        """Tell whether a draft is being checked against the finished batch of its run."""
+        checked = await db.scalar(select(LayoutDraft.id).where(
+            LayoutDraft.design_run_id == run_id, LayoutDraft.status == "checking").limit(1))
+        return checked is not None and await self.batch_covers_run(db, run_id)
+
+    async def open_batch(self, db: AsyncSession, batch_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID] | None:
+        """Become the only worker of a waiting batch. Return its run and the new worker, or None.
+
+        The attempt counts until the source is loaded, and again while a document is made. A server
+        that stops while this batch only waits for the renderer says nothing about its documents.
+        """
+        worker_id = uuid.uuid4()
+        opened = (await db.execute(update(ExportBatch).where(
+            ExportBatch.batch_id == batch_id, unfinished_batch(),
+            or_(ExportBatch.worker_id.is_(None), ExportBatch.expires_at <= func.now()),
+        ).values(
+            worker_id=worker_id, attempts=ExportBatch.attempts + 1, expires_at=func.now() + _EXPORT_LEASE,
+        ).returning(ExportBatch.design_run_id, ExportBatch.attempts).execution_options(
+            synchronize_session=False))).one_or_none()
+        await db.commit()
+        if opened is None:
+            return None
+        run_id, attempts = opened
+        if attempts <= MAX_BATCH_ATTEMPTS:
+            return run_id, worker_id
+        row = await self._owned_batch(db, run_id, batch_id, worker_id)
+        if row is None:
+            await db.rollback()
+            return None
+        # The first waiting document was being made each time. One more try without it shows
+        # whether the others can finish.
+        waiting = [code for code in _document_order() if code in row.pending_codes]
+        given_up = waiting[:1] if attempts == MAX_BATCH_ATTEMPTS + 1 else waiting
+        logger.error("Export batch %s gave up %s after %d attempts", batch_id, given_up, attempts - 1)
+        row.failed_codes, row.failure = [*row.failed_codes, *given_up], _STOPPED
+        row.pending_codes = [code for code in waiting if code not in given_up]
+        if not row.pending_codes:
+            # The check of a draft counts its own attempts here, from zero.
+            row.status, row.worker_id, row.attempts = "failed", None, 0
+        ended = row.status == "failed"
+        await db.commit()
+        return None if ended else (run_id, worker_id)
+
+    async def batch_covers_run(self, db: AsyncSession, run_id: uuid.UUID) -> bool:
+        """Tell whether the last batch of a run ended after it tried every document."""
+        row = (await db.execute(select(
+            ExportBatch.batch_id, ExportBatch.status, ExportBatch.failed_codes,
+        ).where(ExportBatch.design_run_id == run_id))).one_or_none()
+        if row is None or row.status not in {"completed", "failed"}:
+            return False
+        issued = await db.scalars(select(Export.export_metadata["document_code"].astext).where(
+            Export.design_run_id == run_id, Export.export_metadata["batch_id"].astext == str(row.batch_id)))
+        return set(DOCUMENT_GENERATORS) <= {*issued, *row.failed_codes}
+
+    async def _owned_batch(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID, worker_id: uuid.UUID,
+    ) -> ExportBatch | None:
+        """Lock the batch while this worker still owns it."""
+        return await db.scalar(select(ExportBatch).where(
+            ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
+            ExportBatch.worker_id == worker_id, ExportBatch.status == "processing",
+        ).with_for_update().execution_options(populate_existing=True))
+
+    async def _count_attempt(
+        self, run_id: uuid.UUID, batch_id: uuid.UUID, worker_id: uuid.UUID, change: int,
+    ) -> None:
+        """Count one attempt, or take it back. A worker that lost its batch stops here.
+
+        A database that does not answer says nothing about the document, so the work goes on.
+        """
+        try:
+            async with asyncio.timeout(30), database._get_session_factory()() as db:
+                counted = await db.scalar(update(ExportBatch).where(
+                    ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
+                    ExportBatch.worker_id == worker_id, ExportBatch.status == "processing",
+                ).values(attempts=func.greatest(ExportBatch.attempts + change, 0)).returning(
+                    ExportBatch.batch_id).execution_options(synchronize_session=False))
+                await db.commit()
+        except Exception as exc:
+            logger.warning("An attempt of batch %s was not counted: %s", batch_id, type(exc).__name__)
+            return
+        if counted is None:
+            raise BatchSupersededError("Export batch was superseded during rendering")
+
+    async def _next_code(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID, worker_id: uuid.UUID,
+    ) -> str | None:
+        """Return the next waiting document. End the batch in the same step when none is left."""
+        row = await self._owned_batch(db, run_id, batch_id, worker_id)
+        if row is None:
+            await db.rollback()
+            raise BatchSupersededError("Export batch was superseded during rendering")
+        for code in _document_order():
+            if code in row.pending_codes:
+                await db.rollback()
+                return code
+        row.status, row.pending_codes, row.worker_id = "failed" if row.failed_codes else "completed", [], None
+        row.attempts = 0
+        await db.commit()
+        return None
+
+    async def _settle_code(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID, worker_id: uuid.UUID, doc_code: str,
+        *, export: Export | None = None, error: str | None = None,
+    ) -> None:
+        """Save a file, or its failure, together with the progress. Only the owner can do it, and once."""
+        row = await self._owned_batch(db, run_id, batch_id, worker_id)
+        if row is None or doc_code not in row.pending_codes:
+            await db.rollback()
+            raise BatchSupersededError("Export batch was superseded during rendering")
+        row.pending_codes = [code for code in row.pending_codes if code != doc_code]
+        row.attempts = 0
+        if export is not None:
+            db.add(export)
+        else:
+            row.failed_codes = [*row.failed_codes, doc_code]
+            row.failure = f"{doc_code}: {error}"[:500]
+        await db.commit()
+
+    async def hand_over(self, db: AsyncSession, batch_id: uuid.UUID, worker_id: uuid.UUID) -> bool:
+        """Let another worker continue at once. Return False when the batch already ended."""
+        released = await db.scalar(update(ExportBatch).where(
+            ExportBatch.batch_id == batch_id, ExportBatch.worker_id == worker_id,
+            ExportBatch.status == "processing",
+        ).values(worker_id=None, expires_at=func.now() + _EXPORT_LEASE).returning(
+            ExportBatch.batch_id).execution_options(synchronize_session=False))
+        await db.commit()
+        return released is not None
+
+    async def _batch_index(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
+    ) -> tuple[tuple[tuple[str, str], ...], dict[str, Any]]:
+        """List the files that the drawing index names, also when an earlier worker made them."""
+        from app.services.package_bundles import _load_export_index
+
+        issued = await _load_export_index(db, run_id, batch_id=batch_id)
+        failed = await db.scalar(select(ExportBatch.failed_codes).where(ExportBatch.batch_id == batch_id))
+        if not set(DOCUMENT_GENERATORS) - {"A-00"} <= {*issued, *(failed or [])}:
+            # Only some documents were asked for. The index still covers everything this run issued.
+            issued = await _load_export_index(db, run_id)
+        await db.rollback()
+        files = tuple(
+            (code, issued[code].file_path.rsplit("/", 1)[-1])
+            for code in _document_order() if code in issued and code != "A-00")
+        return files + (("A-00", "A-00.pdf"),), {code: row.sheets for code, row in issued.items()}
 
     async def _finish_batch(
         self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
@@ -2075,26 +2316,45 @@ class ExportService:
         finished = await db.scalar(update(ExportBatch).where(
             ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
             ExportBatch.status == "processing",
-        ).values(status=status, failed_codes=failed_codes).returning(ExportBatch.batch_id))
+        ).values(
+            status=status, failed_codes=failed_codes, pending_codes=[], worker_id=None, attempts=0,
+        ).returning(ExportBatch.batch_id))
         return finished is not None
 
-    async def fail_batch(self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID) -> None:
-        await self._finish_batch(db, run_id, batch_id, status="failed", failed_codes=[])
+    async def fail_batch(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID, *,
+        worker_id: uuid.UUID | None = None, reason: str | None = None,
+    ) -> None:
+        """End a batch that cannot continue. A worker that lost the batch changes nothing."""
+        owner = () if worker_id is None else (ExportBatch.worker_id == worker_id,)
+        await db.execute(update(ExportBatch).where(
+            ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
+            ExportBatch.status == "processing", *owner,
+        ).values(
+            status="failed", pending_codes=[], worker_id=None, attempts=0,
+            failure=reason[:500] if reason else None,
+        ).execution_options(synchronize_session=False))
         await db.commit()
 
     async def batch_status(
         self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
     ) -> dict[str, Any] | None:
         row = (await db.execute(select(
-            ExportBatch.status, ExportBatch.failed_codes,
+            ExportBatch.status, ExportBatch.failed_codes, ExportBatch.failure,
             (ExportBatch.expires_at <= func.now()).label("expired"),
+            (ExportBatch.pending_batch_id == ExportBatch.batch_id).label("tracked"),
+            func.coalesce(unfinished_batch(), False).label("resumable"),
         ).where(ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id))).one_or_none()
         if row is None:
             return None
+        stopped = row.status == "processing" and row.expired
         return {
             "batch_id": str(batch_id),
-            "status": "expired" if row.status == "processing" and row.expired else row.status,
+            # A stopped batch that knows what is left continues with the next worker.
+            "status": "expired" if stopped and not row.resumable else row.status,
             "failed_codes": row.failed_codes,
+            "reason": row.failure if row.tracked else None,
+            "needs_worker": stopped and row.resumable,
         }
 
     async def _load_generation_data(
@@ -2314,16 +2574,24 @@ class ExportService:
         *,
         batch_id: uuid.UUID | None = None,
         release_read_transaction: bool = False,
+        worker_id: uuid.UUID | None = None,
+        deadline: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Render a run off the API event loop and persist one coherent batch."""
+        """Render a run off the API event loop and persist one coherent batch.
+
+        With a worker from ``open_batch`` only the waiting documents are made. At the event loop
+        time ``deadline`` the worker stops between two documents and leaves the rest waiting.
+        """
         batch_id = batch_id or uuid.uuid4()
         # A server that dies here stops renewing, and the batch can be started again soon after.
         async with renewed(update(ExportBatch).where(
             ExportBatch.design_run_id == design_run_id, ExportBatch.batch_id == batch_id,
             ExportBatch.status == "processing",
+            *(() if worker_id is None else (ExportBatch.worker_id == worker_id,)),
         ).values(expires_at=func.now() + _EXPORT_LEASE)):
             return await self._render_batch(
-                db, design_run_id, batch_id=batch_id, release_read_transaction=release_read_transaction)
+                db, design_run_id, batch_id=batch_id, release_read_transaction=release_read_transaction,
+                worker_id=worker_id, deadline=deadline)
 
     async def _render_batch(
         self,
@@ -2332,6 +2600,8 @@ class ExportService:
         *,
         batch_id: uuid.UUID,
         release_read_transaction: bool,
+        worker_id: uuid.UUID | None = None,
+        deadline: float | None = None,
     ) -> list[dict[str, Any]]:
         mark = asyncio.get_running_loop().time()
         loaded = await self._load_generation_data(db, design_run_id)
@@ -2344,52 +2614,33 @@ class ExportService:
             await db.rollback()
 
         loop = asyncio.get_running_loop()
+        if worker_id is not None:
+            await self._count_attempt(design_run_id, batch_id, worker_id, -1)
+
+        def render(doc_code: str, export_id: uuid.UUID) -> Any:
+            """Run in the render thread, so the attempt counts only once this document has its turn."""
+            if worker_id is not None:
+                asyncio.run_coroutine_threadsafe(
+                    self._count_attempt(design_run_id, batch_id, worker_id, 1), loop).result(60)
+            return _render_export(source, doc_code, export_id)
+
         errors: list[dict[str, Any]] = []
         exports: list[Export] = []
         issued_index_files: list[tuple[str, str]] = []
         export_summaries: list[dict[str, Any]] = []
-        # Render fast, owner/engineer-first documents before heavy CAD/DXF so
-        # streaming per-file commits make exports usable within seconds.
-        priority_order = (
-            "OWNER-SUMMARY",
-            "BOQ-ARCH",
-            "BOQ-CONC",
-            "BOQ-DW",
-            "BOQ-ELEC",
-            "BOQ-SAN",
-            "C3",
-            "C4",
-            "STR-CALC",
-            "REBAR-SCHEDULE",
-            "A3",
-            "A4",
-            "LOAD-SCHEDULE",
-            "FIXTURE-SCHEDULE",
-            "PUMP-CALC",
-            "X2",
-            "X3",
-            "SLD",
-            "FLR-PLAN-PDF",
-            "PIPE-LAYOUT",
-            "A6",
-            "A7",
-            "A2",
-            "E3",
-            "E4",
-            "A-11",
-            "A-12",
-            "A-24",
-            "BIM-MODEL",
-            "FLR-PLAN-DXF",
-        )
-        ordered_codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
-            code for code in DOCUMENT_GENERATORS if code not in priority_order
-        ]
-        if "A-00" in ordered_codes:
-            ordered_codes.remove("A-00")
-            ordered_codes.append("A-00")
+        # Streaming per-file commits make the first exports usable within seconds.
+        ordered_codes = _document_order()
         cancelled = False
-        for doc_code in ordered_codes:
+        unclaimed = iter(ordered_codes)
+        while True:
+            if worker_id is None:
+                doc_code = next(unclaimed, None)
+            elif deadline is not None and loop.time() >= deadline and (exports or errors):
+                break
+            else:
+                doc_code = await self._next_code(db, design_run_id, batch_id, worker_id)
+            if doc_code is None:
+                break
             if release_read_transaction:
                 project_status = await db.scalar(
                     select(Project.status).where(Project.id == project_id)
@@ -2417,15 +2668,23 @@ class ExportService:
                 source.drawing_index_sheets = {
                     row["document_code"]: row["metadata"].get("issued_sheets") for row in export_summaries
                 }
+                if worker_id is not None:
+                    source.drawing_index_files, source.drawing_index_sheets = await self._batch_index(
+                        db, design_run_id, batch_id)
             export_id = uuid.uuid4()
             started = loop.time()
             try:
                 result, content, metadata = await loop.run_in_executor(
-                    _RENDER_EXECUTOR, _render_export, source, doc_code, export_id,
+                    _RENDER_EXECUTOR, render, doc_code, export_id,
                 )
+            except BatchSupersededError:
+                raise
             except Exception as exc:
                 logger.error("Failed to generate %s for batch %s: %s", doc_code, batch_id, exc)
                 errors.append({"document_code": doc_code, "status": "error", "error": str(exc)})
+                if worker_id is not None:
+                    await self._settle_code(
+                        db, design_run_id, batch_id, worker_id, doc_code, error=str(exc) or type(exc).__name__)
                 continue
             logger.info("Render %s batch=%s elapsed=%.3fs", doc_code, batch_id, loop.time() - started)
             file_name = f"{doc_code}.{result.file_format}"
@@ -2467,6 +2726,10 @@ class ExportService:
                             "error": "Object storage write verification failed",
                         }
                     )
+                    if worker_id is not None:
+                        await self._settle_code(
+                            db, design_run_id, batch_id, worker_id, doc_code,
+                            error="Object storage write verification failed")
                     continue
             export_row = Export(
                 id=export_id,
@@ -2478,6 +2741,8 @@ class ExportService:
                 content=stored_content,
                 export_metadata=export_metadata,
             )
+            if worker_id is not None:
+                await self._settle_code(db, design_run_id, batch_id, worker_id, doc_code, export=export_row)
             exports.append(export_row)
             if doc_code != "A-00":
                 issued_index_files.append((str(export_metadata["document_code"]), file_name))
@@ -2492,13 +2757,13 @@ class ExportService:
                     "status": "ok",
                 }
             )
-            if release_read_transaction:
+            if release_read_transaction and worker_id is None:
                 db.add(export_row)
                 await db.commit()
 
         # Keep the database connection free while queued or rendering.
         started = loop.time()
-        if not cancelled:
+        if not cancelled and worker_id is None:
             if release_read_transaction:
                 if not await self._finish_batch(
                     db, design_run_id, batch_id, status="failed" if errors else "completed",

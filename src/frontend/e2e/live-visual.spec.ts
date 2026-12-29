@@ -994,7 +994,10 @@ function captureConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() === "error" || msg.type() === "warning") {
-      errors.push(`[${msg.type()}] ${msg.text()}`);
+      // Chromium leaves the address out of the text of a failed request.
+      const { url } = msg.location();
+      const source = msg.text().startsWith("Failed to load resource") && url;
+      errors.push(`[${msg.type()}] ${msg.text()}${source ? ` ${url}` : ""}`);
     }
   });
   page.on("pageerror", (error) => {
@@ -1017,6 +1020,8 @@ function observePage401s(page: Page): Page401Account {
   page.on("response", (response) => {
     if (response.status() === 401) {
       const pathname = new URL(response.url()).pathname;
+      // A run that passes shows them too. The path holds no query and no token.
+      console.log(`[visual-gate] 401 ${response.request().method()} ${pathname}`);
       if (AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
         account.authProbePaths.add(pathname);
         account.authProbeBudget++;
