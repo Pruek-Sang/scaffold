@@ -117,6 +117,15 @@ if (input && output) {
       expect(source).toBe(process.env.GITHUB_SHA);
       expect(workflow).toBe(process.env.GITHUB_RUN_ID);
       expect(attempt).toBe(process.env.GITHUB_RUN_ATTEMPT);
+      const cad = await readFile(
+        join(
+          input,
+          paths[0]!.replace(
+            `viewer-${hand}.json`,
+            `document-${hand}-FLR-PLAN-DXF.zip`,
+          ),
+        ),
+      );
       const project = scene.project_id;
       const run = scene.lineage.design_run_id;
       expect(canvas.project_id).toBe(project);
@@ -167,6 +176,8 @@ if (input && output) {
           url.searchParams.get("run_id") === run
         )
           return send(canvas);
+        if (path === "/api/v1/issued-cad.zip")
+          return route.fulfill({ body: cad, contentType: "application/zip" });
         if (path === prefix + "/design-runs/" + run + "/bim/scene.json")
           return send(url.searchParams.get("view") === "plan" ? model : scene);
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
@@ -830,6 +841,48 @@ if (input && output) {
       }
       expect(new Set(Object.values(shots)).size).toBe(
         Object.keys(shots).length,
+      );
+      // The documents page must accept the issued CAD package and list every plan in it.
+      const listed = await page.evaluate(
+        async ([project_id, design_run_id]) => {
+          const source = "/src/components/DocumentPreviewModal.tsx";
+          const { readDxfZipPreview } = await import(source);
+          const file = await fetch("/api/v1/issued-cad.zip");
+          const found = await readDxfZipPreview(await file.blob(), {
+            export: null,
+            sourceContext: { project_id, design_run_id },
+          });
+          return {
+            disciplines: found.disciplines.length as number,
+            integrity: found.archiveIntegrityStatus as string,
+            systems: (
+              found.systems as { fileName: string; items: string[] }[]
+            ).map(({ fileName, items }) => ({ fileName, items })),
+          };
+        },
+        [project, run],
+      );
+      expect(listed.disciplines).toBeGreaterThanOrEqual(4);
+      expect(listed.integrity).toBe("complete_payload_hashes");
+      expect(listed.systems.map((row) => row.fileName).sort()).toEqual(
+        [
+          "P-SITE.dxf",
+          "M-COOLING.dxf",
+          ...scene.storeys.map(
+            (floor: { floor_number: number }) =>
+              `E-NETWORK-F${floor.floor_number}.dxf`,
+          ),
+        ].sort(),
+      );
+      const drawn = listed.systems.flatMap((row) =>
+        row.fileName.startsWith("E-NETWORK") ? row.items : [],
+      );
+      expect(drawn).toEqual(
+        expect.arrayContaining(
+          scene.layers.communication_points.map(
+            (row: { id: string }) => row.id,
+          ),
+        ),
       );
       await expect(surface).toHaveCount(1);
       expect(errors).toEqual([]);

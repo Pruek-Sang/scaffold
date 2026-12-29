@@ -51,6 +51,20 @@ interface DxfDisciplinePreview {
   sheets: DxfCadSheetPreview[];
 }
 
+/** A site, network or air conditioning plan beside the discipline files. */
+interface DxfSystemPreview {
+  bytes: number;
+  drawingScale: string;
+  fileName: string;
+  items: string[];
+  lineCount: number;
+  paperFormat: string;
+  sha256: string;
+  sheetNumber: string;
+  sourceStatus: string;
+  title: string;
+}
+
 const LINEAGE_FIELDS = [
   "project_id",
   "spec_id",
@@ -62,6 +76,7 @@ type DxfLineage = Record<(typeof LINEAGE_FIELDS)[number], string>;
 interface DxfZipPreview {
   archiveIntegrityStatus: "complete_payload_hashes" | "legacy_partial_hashes";
   disciplines: DxfDisciplinePreview[];
+  systems: DxfSystemPreview[];
   floors: DxfFloorPreview[];
   gaps: {
     code: string;
@@ -526,6 +541,34 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
             ))}
           </div>
         ) : null}
+        {details.systems.length ? (
+          <div className="dxf-discipline-list" aria-label="CAD system plans">
+            {details.systems.map((system) => (
+              <article key={system.fileName}>
+                <header>
+                  <div>
+                    <span>{system.title}</span>
+                    <strong>{system.fileName}</strong>
+                  </div>
+                  <small>{formatStatus(system.sourceStatus)}</small>
+                </header>
+                <p>
+                  {system.sheetNumber} · {system.paperFormat} ·{" "}
+                  {system.drawingScale} · {system.bytes.toLocaleString()} bytes
+                </p>
+                <p className="dxf-integrity">Bytes and SHA-256 verified</p>
+                <p>
+                  {system.items.length} parts, {system.lineCount} lines:{" "}
+                  {system.items.join(", ")}
+                </p>
+                <details className="dxf-file-hash">
+                  <summary>SHA-256</summary>
+                  <code>{system.sha256}</code>
+                </details>
+              </article>
+            ))}
+          </div>
+        ) : null}
         <div className="dxf-floor-list">
           {details.floors.map((floor) => (
             <article key={floor.floorNumber}>
@@ -626,8 +669,12 @@ export async function readDxfZipPreview(
     JSON.parse(new TextDecoder().decode(manifestBytes)),
     "manifest",
   );
-  const archiveDisciplineFiles = Object.keys(files).filter((name) =>
-    /^[AEPS]-[^/]+\.dxf$/i.test(name),
+  const systemRows = asRows(manifest.system_drawings).map((row) =>
+    asRecord(row, "system_drawings entry"),
+  );
+  const systemFiles = new Set(systemRows.map((row) => row.file_name));
+  const archiveDisciplineFiles = Object.keys(files).filter(
+    (name) => /^[AEMPS]-[^/]+\.dxf$/i.test(name) && !systemFiles.has(name),
   );
   const isModern =
     manifest.schema === "scaffold.dxf.manifest/3" ||
@@ -756,6 +803,39 @@ export async function readDxfZipPreview(
       finalStatus: String(discipline.final_status ?? "needs_engineer_input"),
       name: formatDiscipline(String(discipline.discipline ?? "cad")),
       sheets,
+    });
+  }
+
+  const systems: DxfSystemPreview[] = [];
+  for (const system of systemRows) {
+    const fileName = String(system.file_name ?? "").trim();
+    const fileBytes = Object.hasOwn(files, fileName)
+      ? files[fileName]!
+      : undefined;
+    if (!fileBytes) {
+      throw new Error(`CAD file is missing: ${fileName || "file_name"}`);
+    }
+    if (
+      fileNames.has(fileName) ||
+      systems.some((row) => row.fileName === fileName)
+    ) {
+      throw new Error(`Duplicate CAD file: ${fileName}`);
+    }
+    if (!fileBytes.byteLength || system.bytes !== fileBytes.byteLength) {
+      throw new Error(`CAD file size mismatch: ${fileName}`);
+    }
+    systems.push({
+      bytes: fileBytes.byteLength,
+      drawingScale: String(system.drawing_scale ?? "not declared"),
+      fileName,
+      items: [...asRows(system.items), ...asRows(system.devices)].map(String),
+      lineCount: Object.keys(asRecord(system.lines, `${fileName}.lines`))
+        .length,
+      paperFormat: String(system.paper_format ?? "not declared"),
+      sha256: await verifySha256(fileBytes, system.sha256, fileName),
+      sheetNumber: String(system.sheet_number ?? "not declared"),
+      sourceStatus: String(system.source_status ?? "needs_engineer_input"),
+      title: String(system.title ?? "Untitled sheet"),
     });
   }
 
@@ -1014,6 +1094,7 @@ export async function readDxfZipPreview(
   return {
     archiveIntegrityStatus,
     disciplines,
+    systems,
     floors,
     gaps,
     notGenerated,
