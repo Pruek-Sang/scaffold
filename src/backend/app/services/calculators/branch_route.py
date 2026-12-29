@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.services.calculators.conduit_detour import (
+    SECOND_SCHEMA,
     ceiling_rows,
     clear_path,
     house_area,
@@ -276,10 +277,20 @@ def verify_branch_routes(
         raise ValueError("Stale structure in the conduit obstacles")
     if obstacles is not None and "open_air" in obstacles and obstacles["open_air"] != open_air_rows(geometry):
         raise ValueError("Stale open rooms in the conduit obstacles")
-    if obstacles is not None and "ceilings" in obstacles and snapshot is not None and obstacles["ceilings"] != ceiling_rows(
-            geometry, (snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
-            snapshot.get("preliminary_ceiling_parameter_register") or []):
-        raise ValueError("Stale ceilings in the conduit obstacles")
+    if obstacles is not None and "ceilings" in obstacles and snapshot is not None:
+        # On fixed HIP Runs the pipe profile gained a companion lane version in #192, before #196 snapped
+        # the ceiling outlines. Replay the older geometry only for those earlier frozen obstacle records.
+        pilot = geometry.get("pilot_layout") or {}
+        legacy_conduit = (
+            obstacles.get("schema") == SECOND_SCHEMA and "open_air" not in obstacles
+            and pilot.get("archetype_id") == "SC-2F-HIP" and pilot.get("frame_study") == "fixed-frame-1217-v1"
+            and snapshot.get("pipe_dimension_profile") == "scaffold.pipe_dimensions_th/1"
+            and "site_drain_lane_version" not in snapshot
+        )
+        if obstacles["ceilings"] != ceiling_rows(
+                geometry, (snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
+                snapshot.get("preliminary_ceiling_parameter_register") or [], legacy_conduit=legacy_conduit):
+            raise ValueError("Stale ceilings in the conduit obstacles")
     unresolved = electrical.get("unresolved_terminals", {})
     if electrical.get("branch_route_version") == 2 and unresolved != unresolved_terminals(
             electrical["coordination_devices"]):

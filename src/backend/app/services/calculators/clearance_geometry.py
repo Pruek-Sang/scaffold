@@ -690,13 +690,16 @@ def beam_drop_rows(
 
 
 def ceiling_parts(surface: Polygon, drops: Sequence[Mapping[str, Any]], ceiling_mm: float,
+                  *, legacy_conduit: bool = False,
                   ) -> tuple[BaseGeometry, list[tuple[str, LineString, float, float]]]:
     """Each shared edge has one vertical return, owned by the lower board."""
-    # Metres times 1000 can miss the stored millimetre by one binary step. That leaves a zero-width edge of the main
-    # board along the wall, which would count as a vertical face. Both sides use the 0.001 mm of the stored outlines.
-    surface = set_precision(surface, 0.001)
-    shapes = [(set_precision(_polygon(d["polygon_mm"], f"ceiling drop {d.get('drop_id')}"), 0.001),
-               float(d["height_above_floor_mm"])) for d in drops]
+    shapes = [(_polygon(d["polygon_mm"], f"ceiling drop {d.get('drop_id')}"), float(d["height_above_floor_mm"]))
+              for d in drops]
+    if not legacy_conduit:
+        # Metres times 1000 can miss the stored millimetre by one binary step. Snap both sides to the stored
+        # outlines to avoid counting a zero-width wall edge as a face. Earlier conduit rows predate this grid.
+        surface = set_precision(surface, 0.001)
+        shapes = [(set_precision(shape, 0.001), height) for shape, height in shapes]
     main = surface.difference(unary_union([shape for shape, _ in shapes])) if shapes else surface
     faces: list[tuple[str, LineString, float, float]] = []
     for index, (shape, height) in enumerate(shapes):
@@ -718,7 +721,8 @@ def split_ceiling(surface: Polygon, drops: Sequence[Mapping[str, Any]], ceiling_
     return main, sum(edge.length * (high - low) for _, edge, low, high in faces)
 
 
-def ceiling_room_geometry(geometry: Mapping[str, Any], finish: Mapping[str, Any]) -> dict[str, Any]:
+def ceiling_room_geometry(geometry: Mapping[str, Any], finish: Mapping[str, Any],
+                          *, legacy_conduit: bool = False) -> dict[str, Any]:
     """One beam-cut room for the later model views. The same row feeds the obstacle test."""
     from app.services.generators.ceiling_finish_model import finish_surface, read_ceiling_finish
 
@@ -731,7 +735,7 @@ def ceiling_room_geometry(geometry: Mapping[str, Any], finish: Mapping[str, Any]
     points = [(v["x_m"] * 1000, v["y_m"] * 1000) for v in sorted(
         (v for v in geometry["boundaries"] if v["room_id"] == room["id"]), key=lambda v: v["vertex_order"])]
     surface = finish_surface(source, points)
-    main, _ = split_ceiling(surface, finish.get("beam_drops") or (), source.height_mm)
+    main, _ = ceiling_parts(surface, finish.get("beam_drops") or (), source.height_mm, legacy_conduit=legacy_conduit)
     level = float(floor["level_z_m"]) * 1000
     regions = [{"id": source.finish_id if i == 0 else f"{source.finish_id}:{i}", "beam_id": None,
                 "polygon_mm": _ring(part), "holes_mm": [[[float(x), float(y)] for x, y in list(h.coords)[:-1]]

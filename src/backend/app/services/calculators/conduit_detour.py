@@ -312,7 +312,7 @@ def open_air_rows(geometry: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def ceiling_rows(geometry: Mapping[str, Any], finishes: Iterable[Mapping[str, Any]],
-                 parameters: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+                 parameters: Iterable[Mapping[str, Any]], *, legacy_conduit: bool = False) -> list[dict[str, Any]]:
     """The open room under every ceiling level, from the floor to the top of the board.
 
     A room comes in rectangles because the router works along X and Y. A ceiling without a board thickness or
@@ -328,7 +328,7 @@ def ceiling_rows(geometry: Mapping[str, Any], finishes: Iterable[Mapping[str, An
         board = boards.get(finish.get("finish_id"))
         if not isinstance(board, (int, float)) or isinstance(board, bool) or board <= 0:
             continue
-        room = ceiling_room_geometry(geometry, finish)
+        room = ceiling_room_geometry(geometry, finish, legacy_conduit=legacy_conduit)
         found = []
         for region in room["regions"]:
             shape = Polygon(region["polygon_mm"], region["holes_mm"])
