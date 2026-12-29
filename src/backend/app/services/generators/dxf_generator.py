@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import math
+import time
 import uuid
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -3402,10 +3403,12 @@ class DXFGenerator(BaseGenerator):
                         discipline_artifact.file_name,
                         discipline_artifact.content,
                     )
+                started = time.perf_counter()
                 system_drawings = build_system_drawings(
                     input_data, audit_tag=audit_tag, orientation=orientation, assembler_factory=CompositeAssembler,
                     draw_paper_space=self._draw_paper_space, draw_north=self._draw_north_arrow,
                 )
+                logger.info("Draw %d system plans elapsed=%.3fs", len(system_drawings), time.perf_counter() - started)
                 for system_drawing in system_drawings:
                     zf.writestr(system_drawing.file_name, system_drawing.content)
 
