@@ -671,6 +671,69 @@ def test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name():
         _fan_rates(spec, [row], [circuit])
 
 
+def test_issued_pilot_budget_keeps_its_measured_exclusions():
+    from app.services.generators.unbilled_work import _later_exclusions, unbilled_work
+
+    data = sample()
+    data.dxf_composition = None
+    spec = data.spec_json
+    saved = dict(version="pilot-budget/1", run=str(data.design_run_id))
+    spec.update(architecture_geometry={}, unbilled_work_version=1, pipe_dimension_profile="scaffold.pipe_dimensions_th/1",
+                boq_budget_review_version=1, boq_budget=saved)
+    cap = dict(footing_code="PC1", pile_count=4, standard_ref="ACI 318-19 / EIT (1- to 4-Pile Cap)")
+    data.calc_results["civil"] = {"civil_v2": {"foundations": [cap]}}
+
+    # Both pre-lintel and pre-pile releases used version 1. Never read the row list to decide.
+    assert _later_exclusions(data) == {"unbilled.lintel", "unbilled.pile"}
+    assert unbilled_work(data) == []
+    spec["site_drain_lane_version"] = 1
+    assert _later_exclusions(data) == {"unbilled.pile"}
+    saved["scope_resolution"] = [{"ref": "unbilled.pile"}]
+    assert unbilled_work(data) == []
+    for key, value in (("engineer_overrides", {"revised": True}), ("wet_door_price_reference", {}),
+                       ("unbilled_price_reference", {}), ("boq_budget", dict(saved, run=str(uuid4()))),
+                       ("boq_budget_review_version", 2), ("unbilled_work_version", 2)):
+        data.spec_json = {**spec, key: value}
+        assert _later_exclusions(data) == set()
+    data.spec_json = spec
+    cap["standard_ref"] = "ACI 318-19 / EIT (1- to 9-Pile Cap)"
+    row, = unbilled_work(data)
+    assert (row["ref"], row["quantity"], row["status"], row["amount"]) == ("unbilled.pile", 4, "EXCLUDED", None)
+
+
+def test_issued_tank_notes_replay_from_the_book_and_tampering_still_fails():
+    from copy import deepcopy
+
+    from app.services.calculators.boq_budget import build_budget
+    from app.services.calculators.public_price_reference import bundled_snapshot
+    from app.services.price_review import verify_budget
+
+    data = sample()
+    data.spec_json.update(public_price_reference=bundled_snapshot())
+    data.calc_results["boq"]["items"] = []
+    data.calc_results["sanitary"] = {"tank": {"tank_unit_sizes_l": [1000, 1500]}}
+    review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=0, prices=[], pending=[], scope=[])
+    current = build_budget(data, review)
+    archived = deepcopy(current)
+    tanks = {row["code"]: row for row in archived["items"] if row["ref"].startswith("tank.")}
+    assert set(tanks) == {"C2039", "C2040"}
+    for code, label in (("C2039", "MUJI"), ("C2040", "HIP")):
+        assert tanks[code]["note"] == "ตรวจรุ่นและฐานรอง"
+        tanks[code]["note"] = label + " ตรวจรุ่นและฐานรอง"
+    data.spec_json.update(boq_budget_review_version=1, boq_budget=archived)
+    verify_budget(data, review, archived)
+    for field, value in (("note", "other"), ("quantity", 2), ("total_price_thb", 0)):
+        row = tanks["C2039"]
+        prior, row[field] = row[field], value
+        with pytest.raises(ValueError, match="items/tank.1"):
+            verify_budget(data, review, archived)
+        row[field] = prior
+    data.spec_json["unbilled_work_version"] = 1
+    with pytest.raises(ValueError, match="items/tank.1"):
+        verify_budget(data, review, archived)
+    verify_budget(data, review, current)
+
+
 def test_measured_work_outside_the_bill_has_a_dated_rate_for_each_unit():
     from app.services.calculators.boq_budget import _unbilled_rate
     from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN

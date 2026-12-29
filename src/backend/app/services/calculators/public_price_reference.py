@@ -399,7 +399,7 @@ _WORDING = {
 }
 
 
-def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def public_rates(snapshot: dict[str, Any], *, original_tank_notes: bool = False) -> dict[str, dict[str, Any]]:
     """Reproduce a saved run without a new lookup or a change of source."""
     if (not isinstance(snapshot, dict) or snapshot.get("origin") not in ("database", "bundled")
             or snapshot != {**bundled_snapshot(), "origin": snapshot["origin"]}):
@@ -407,12 +407,15 @@ def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     rates = {}
     for code, item in _edition()["items"].items():
         rate = item["rate"]
+        wording = _WORDING.get(item["ref_key"], {})
+        if original_tank_notes and item["ref_key"] in {"C2039", "C2040"}:
+            wording = {}
         rates[item["ref_key"]] = {
             "name": item["name_th"], "unit": item["unit_th"], "price": snapshot["rates"][code],
             "material": rate["material_thb"], "labor": rate["labor_thb"], "basis": item["price_basis"],
             "vat": {"VAT_INCLUDED": "รวม VAT", "VAT_EXCLUDED": "แยก VAT", "UNCONFIRMED": "รอตรวจ VAT"}[item["vat_basis"]],
             "source": item["source_name_th"], "date": item["source_date"], "url": item["source_url"],
-            "note": item["note_th"], **_WORDING.get(item["ref_key"], {}),
+            "note": item["note_th"], **wording,
         }
     return rates
 

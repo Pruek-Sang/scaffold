@@ -13,7 +13,7 @@ from app.services.calculators.public_price_reference import (
     masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot,
     site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
 )
-from app.services.generators.estimate_scope import additional_vat
+from app.services.generators.estimate_scope import additional_vat, replays_early_budget
 
 # DIT published construction estimating rules, sanitary systems §3.1–3.3.
 _PIPE_RULE = "https://www.dit.go.th/media/hyfhlegx/20261021142541_2449.pdf#page=101"
@@ -369,7 +369,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     region = ((spec.get("preliminary_basis") or {}).get("region") or {}).get("region_code", "central_bkk")
     mf, lf = (Decimal(str(f)) for f in regional["factors"][region])
     public = spec["public_price_reference"]
-    local = public_rates(public)
+    # Before b4a53cd2 the issued budget used the two verbatim tank notes from the book.
+    original_notes = "unbilled_work_version" not in spec and replays_early_budget(data)
+    local = public_rates(public, original_tank_notes=original_notes)
     septic_sizes = {1000: "C2013", 1600: "C2015"}
     supplement = spec.get("septic_price_reference", {})
     if "septic_price_reference" in spec:

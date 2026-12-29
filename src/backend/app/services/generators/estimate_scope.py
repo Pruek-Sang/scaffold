@@ -8,6 +8,21 @@ from app.core.money import sum_thb, line_total_thb, THAI_BOQ_DEFAULT_VAT_RATE
 PRICE_PENDING_LABEL = "รอราคา"
 
 
+def replays_early_budget(data) -> bool:
+    """Only issued pilot budgets from before the wet-door and unbilled rate books."""
+    spec = data.spec_json
+    saved = spec.get("boq_budget")
+    return (
+        spec.get("boq_budget_review_version") == 1
+        and not spec.get("engineer_overrides")
+        and "wet_door_price_reference" not in spec
+        and "unbilled_price_reference" not in spec
+        and isinstance(saved, dict)
+        and saved.get("version") == "pilot-budget/1"
+        and saved.get("run") == str(data.design_run_id)
+    )
+
+
 def includes_vat(item):
     meta = (item.get("price_snapshot") or {}).get("source_meta") or {}
     return str(meta.get("vat_basis") or "").strip().upper() in {"VAT_INCLUDED", "INC_VAT_7"}
