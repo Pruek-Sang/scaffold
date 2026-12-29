@@ -11,7 +11,7 @@ try{
  $rd.Dispose()
  if(!$run){throw 'Run is missing'}
  foreach($e in $zip.Entries){
-  if($e.Name -match '^(A-ARCH|S-STRUCTURAL-PRELIM|P-SANITARY|E-ELECTRICAL|floor-[0-9]+)\.dxf$'){
+  if($e.Name -match '^(A-ARCH|S-STRUCTURAL-PRELIM|P-SANITARY|E-ELECTRICAL|P-SITE|M-COOLING|E-NETWORK-F[0-9]+|floor-[0-9]+)\.dxf$'){
    [IO.Compression.ZipFileExtensions]::ExtractToFile($e,(Join-Path $dir $e.Name))
   }
  }

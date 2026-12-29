@@ -26,6 +26,7 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.communication_sheet import communication_pages, draw_communication_page
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
@@ -365,7 +366,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
 
         drawing_scales: list[int] = []
         covered = self._covered_devices(input_data) if comp_floors else []
-        routes = [*route_pages(input_data, covered), *mechanical_pages(input_data)] if comp_floors else []
+        routes = [*route_pages(input_data, covered), *mechanical_pages(input_data),
+                  *communication_pages(input_data)] if comp_floors else []
         if not comp_floors and (composition is not None or not input_data.rooms):
             self._draw_empty_sheet(
                 c, page_size, input_data, audit_tag, is_prelim, source_status,
@@ -394,7 +396,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 drawing_scales.append(scale)
             for number, page in enumerate(routes, start=len(comp_floors) + 1):
                 c.showPage()
-                draw_page = draw_mechanical_page if page["kind"] == "mechanical" else draw_route_page
+                draw_page = {"mechanical": draw_mechanical_page, "communication": draw_communication_page}.get(
+                    page["kind"], draw_route_page)
                 route_scale = draw_page(
                     c, page_size, input_data, page, audit_tag=audit_tag, is_prelim=is_prelim,
                     sheet_no=f"E-04 ({number}/{sheet_count})",

@@ -61,6 +61,7 @@ from app.services.generators.site_works_sheet import (
     draw_site_system_views,
     draw_site_works_sheet,
 )
+from app.services.generators.site_parts_sheet import draw_site_parts_sheet
 from app.services.generators.fixture_connection_sheet import (
     draw_fixture_connections,
     fixture_connections,
@@ -177,6 +178,12 @@ class PipeLayoutGenerator(BaseGenerator):
                 valves if floor_number == line_sheets[0][0] and "supply" in view[1] else [], header, is_prelim,
                 sheet_number=drawn_sheets)])
         c.setPageSize(page_size)
+        if site_works and site_works.get("parts"):
+            drawn_sheets += 1
+            c.showPage()
+            drawing_scales.append([draw_site_parts_sheet(
+                self, c, w, h, input_data, site_works, route_model.segments, header, is_prelim,
+                sheet_number=drawn_sheets)])
         bathrooms = wet_room_views(input_data, route_model)
         for room_index, room_view in enumerate(bathrooms):
             first = drawn_sheets + 2 * room_index + 1
@@ -253,6 +260,7 @@ class PipeLayoutGenerator(BaseGenerator):
                     room_view["name"]: room_view["findings"] for room_view in bathrooms if room_view["findings"]
                 }} if bathrooms else {}),
                 **({"connection_sheet_count": len(connection_floors)} if connection_floors else {}),
+                **({"parts_sheet_count": 1} if (site_works or {}).get("parts") else {}),
                 "sanitary_artifact_trace": artifact_trace,
                 **({"site_works": {key: register["site_works"].get(key) for key in ("status", "missing")}}
                    if register.get("site_works") else {}),

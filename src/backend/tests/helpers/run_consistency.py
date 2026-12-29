@@ -3,6 +3,7 @@ from collections import Counter
 from decimal import Decimal
 import io
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -206,7 +207,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert response.status_code == 202
             return response.json()
 
-        records = await issued_exports(run_id, available, get=listed, start=issue)
+        # The web allows 300 seconds for one document, so keep the drawing time of each one as evidence.
+        times = [logging.getLogger(f"scaffold.{name}") for name in ("services.exports", "generators.dxf")]
+        levels = [log.level for log in times]
+        handler = logging.FileHandler(directory / f"render-times-{case}.log", encoding="utf8") if directory else logging.NullHandler()
+        for log in times:
+            log.disabled = False  # The migration setup switches off every logger that exists by then.
+            log.setLevel(logging.INFO)
+            log.addHandler(handler)
+        try:
+            records = await issued_exports(run_id, available, get=listed, start=issue)
+        finally:
+            for log, level in zip(times, levels, strict=True):
+                log.removeHandler(handler)
+                log.setLevel(level)
+            handler.close()
         # The authenticated downloads below still read and check every file.
         session.expire_all()
         metadata = await _batch_metadata(session, UUID(run_id), {code: records[code] for code in available})
@@ -860,10 +875,47 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert pipe["id"] not in rows
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 site_plan, site_views, profiles = (" ".join(plan[i].get_text().split()) for i in (-3, -2, -1))
+            parts = works["parts"]
+            # Every part has a place. A reason instead of a part means this pilot lost it.
+            assert not parts["missing"], parts["missing"]
+            assert {"SW-05", "SV-01"} <= {pipe["id"] for pipe in works["pipes"]}
+            cleanouts = {row["id"] for row in parts["cleanouts"]}
+            assert cleanouts == {n["id"] for n in works["nodes"] if n["kind"] == "cleanout"} and cleanouts
             for item in (*works["nodes"], *works["pipes"]):
-                assert item["id"] in outside_book and item["id"] in site_plan
-            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"])
-            assert {"ST-01", "WT-01", "PU-01", "IN-01", "OUT-01"} <= set(profiles.split())
+                assert item["id"] in outside_book and (item["id"] in site_plan or item["id"] in cleanouts)
+            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"] if node["id"] not in cleanouts)
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                parts_page, = [text for page in plan if "SITE PARTS AND CLEANOUTS" in (
+                    text := " ".join(page.get_text().split())) and "บายพาส ท่ออากาศ และข้อต่ออ่อน" in text]
+            part_book = {line[0]: line for line in sanitary_book["อุปกรณ์ท่อนอกบ้าน"].values}
+            for key in (*cleanouts, "FJ-01", "FJ-02"):
+                assert key in parts_page and key in part_book, key
+            assert {"SW-05", "SV-01", "VT-01", "BP-01", "BP-02"} <= set(parts_page.split())
+            traps = [row for row in parts["traps"] if row["integral"] is None]
+            assert {row["tag"] for row in parts["traps"]} <= part_book.keys()
+            expected = {f"trap.{row['fixture_id']}" for row in traps} | {
+                f"{kind}.{key}" for key in cleanouts for kind in ("cleanout", "cleanout.pipe")} | {
+                "flexible_joint.FJ-01", "flexible_joint.FJ-02", "tank_vent.SV-01"}
+            # The right hand of each pilot has no public drain. Its drain must end in pits that every document shows.
+            pits = [n for n in works["nodes"] if n["kind"] == "soakaway_pit"]
+            soak = works["soakaway"]
+            if case.endswith("-right"):
+                assert soak["status"] == "PRELIMINARY", soak
+                assert len(pits) == soak["pits"] and soak["area_m2"] >= soak["needed_area_m2"] > 0
+                assert not any(n["kind"] in {"outfall", "inspection_chamber"} for n in works["nodes"])
+                assert "บ่อซึมร่าง" in parts_page
+            else:
+                assert soak["status"] == "HOLD" and not pits
+            expected |= {f"soakaway.{kind}.{n['id']}" for n in pits for kind in ("ring", "lid")}
+            billed = {row["ref"]: row for row in run["input_snapshot"]["boq_budget"]["items"]
+                      if row["ref"].startswith(("trap.", "cleanout.", "flexible_joint.", "tank_vent.", "soakaway."))}
+            assert billed.keys() == expected and all(row["total_price_thb"] > 0 for row in billed.values())
+            vent, = [pipe for pipe in works["pipes"] if pipe["id"] == "SV-01"]
+            assert billed["tank_vent.SV-01"]["quantity"] == vent["length_m"]
+            septic = calculations["sanitary"]["septic"]
+            assert septic["legal_minimum_l"] <= septic["volume_l"] <= septic["recommended_size_l"]
+            ends = {n["id"] for n in pits} or {"OUT-01"}
+            assert {"ST-01", "WT-01", "PU-01", "IN-01", *ends} <= set(profiles.split())
             # Each bathroom has a plan and four walls that show the fixtures and connections of this Run.
             fixtures = run["input_snapshot"]["sanitary_layout"]["fixtures"]
             wet = list(dict.fromkeys(f["room_id"] for f in sorted(fixtures, key=lambda f: f["tag"])
@@ -1214,6 +1266,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")) and "FLR-PLAN-DXF" in files:
         check("CAD-BLOCKS", cad_blocks_match)
 
+        def cad_systems_match():
+            from tests.helpers.cad_system_readback import check_cad_systems, check_surge_device, check_surge_diagram, electrical_space
+
+            surge = check_surge_device(
+                files["FLR-PLAN-DXF"], files["BIM-MODEL"].decode("utf8"), calculations["electrical"],
+                {str(f["id"]): (int(f["floor_number"]), float(f["level_z_m"])) for f in geometry["floors"]})
+            check_surge_diagram(electrical_space(files["FLR-PLAN-DXF"]), calculations["electrical"]["surge_protection"])
+            return f"{check_cad_systems(files['FLR-PLAN-DXF'], viewer['layers'], run_id)}, {surge}"
+
+        check("CAD-SYSTEMS", cad_systems_match)
+
     def finish_quantities():
         rows = {key: row["quantity"] for row in lines if row["kind"] == "floor_finish"
                 for key in row["quantity_trace"]}
@@ -1503,8 +1566,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
-                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber",
+                                       "unbilled.site_supply", "unbilled.site_incoming",
                                        "unbilled.porch", "unbilled.cladding"} | (
+                # Pits stand at the tank, so that lot has no chamber on the way to the road.
+                set() if case.endswith("-right") else {"unbilled.site_chamber"}) | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {
                     "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
@@ -2202,7 +2267,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert f"{row[6]} {row[7]:.3f} {row[8]:.3f} {row[9]:.3f}" in text, row[1]
         pipes = {pipe["id"]: pipe for pipe in register["site_works"]["pipes"]}
         valves = {row[0]: row for row in book["รหัสแนวท่อ"].values if str(row[0]).startswith(("V-", "CV-"))}
-        assert valves.keys() == {"V-01", "V-02", "V-03", "V-04", "CV-01"} <= set(printed)
+        assert valves.keys() == {"V-01", "V-02", "V-03", "V-04", "V-05", "CV-01", "CV-02"} <= set(printed)
         for mark, row in valves.items():
             pipe = pipes[row[2]]
             assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
@@ -2210,7 +2275,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         # Each valve is paid for once: in the tank allowance, or as its own line of the same budget.
         budget = run["input_snapshot"]["boq_budget"]
         lines = {r["ref"]: r for r in budget["items"] if r["ref"].startswith("site_valve.")}
-        assert lines.keys() == {"site_valve.V-01", "site_valve.V-04", "site_valve.CV-01"}, lines
+        assert lines.keys() == {f"site_valve.{mark}" for mark in ("V-01", "V-04", "V-05", "CV-01", "CV-02")}, lines
         assert not budget.get("equipment_gaps"), budget["equipment_gaps"]
         traps = {f"grease_trap.{n['id']}" for n in register["site_works"]["nodes"] if n["kind"] == "grease_trap"}
         assert traps and traps == {r["ref"] for r in budget["items"] if r["ref"].startswith("grease_trap.")}
@@ -2272,6 +2337,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         fans = sum(d["type"] == "ventilation_fan" and d["floor_id"] == floor["id"]
                                    for d in calculations["electrical"]["coordination_devices"])
                         assert sum(n for word, n in printed.items() if word.startswith("VF-")) == 2 * fans, (case, title)
+                    if title.startswith("COMMUNICATION"):
+                        data = calculations["electrical"]["communication_layout"]
+                        printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK|NET)-\d+", w[4]))
+                        level = {f"COMMUNICATION PLAN L{f['floor_number']}": f["id"] for f in geometry["floors"]}.get(title)
+                        # A plan and its table both name a point. The riser names it once.
+                        expected = {row["mark"]: 2 if level else 1 for row in [data["rack"], *data["points"]]
+                                    if level in (None, row["floor_id"])}
+                        if any(p["path"] for p in data["points"] if p["floor_id"] == level):
+                            # Another storey names the rack where its conduits come up, and once in the notes.
+                            expected[data["rack"]["mark"]] = 2
+                        assert printed == expected, (case, title, printed)
                     continue
                 assert "RECEPTACLE PLAN" in text, (case, sheet.number)
                 if not counts:
@@ -2590,6 +2666,73 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert billed == {f"cooling.base.{u['id']}": 1 for u in placed.values()} | {
                 f"cooling.pipe.{u['id']}": pytest.approx(u["refrigerant"]["length_m"] - 4)
                 for u in placed.values() if u["refrigerant"]["length_m"] > 4}, case
+            # Internet, television, WiFi and camera points: one layout in the drawing, the model and the budget.
+            data = electrical["communication_layout"]
+            points, totals = data["points"], data["quantities"]
+            assert data["run_id"] == run_id and "missing" not in data and data["gaps"] == [], (case, data["gaps"])
+            assert {p["floor_id"] for p in points if p["kind"] == "wifi"} == {f["id"] for f in geometry["floors"]}, case
+            assert {p["room_id"] for p in points if p["kind"] == "data_tv"} == {
+                r["id"] for r in geometry["rooms"] if r["room_type"] in {"living_room", "bedroom", "master_bedroom"}}, case
+            assert totals["points"]["cctv"] >= 1, case
+            assert Counter(p["kind"] for p in points) == Counter(totals["points"]), case
+            assert {p["id"]: (p["x_m"], p["y_m"]) for p in layers["communication_points"]} == {
+                p["mark"]: (p["x_m"], p["y_m"]) for p in [data["rack"], *points]}, case
+            # The web refuses the whole plan and model when two parts share one code.
+            codes = Counter(row["id"] for key in (
+                "site_nodes", "site_routes", "conduits", "cooling_units", "cooling_routes",
+                "communication_points", "communication_routes") for row in layers.get(key) or [])
+            assert not [code for code, count in codes.items() if count > 1], case
+            entry, = (p for p in points if p["kind"] == "entry")
+            assert {r["id"]: r["length_m"] for r in layers["communication_routes"]} == {
+                f"{p['mark']}:CD": p["length_m"] for p in points} | {
+                f"{entry['mark']}:DROP": entry["drop"]["length_m"]}, case
+            # The conduits keep clear of the bodies that the power conduits of this Run keep clear of.
+            assert not [(p["mark"], p["crosses"]) for p in points if p["crosses"]], case
+            from app.services.calculators.conduit_detour import KEEP_OFF, bodies_crossed, conduit_rows
+
+            # And clear of the power conduits: the full envelope of both and the gap between them, wherever they pass.
+            power, near = conduit_rows(electrical["circuits"]), KEEP_OFF - 1
+            grown = [{**r, "box": [*(v - near for v in r["box"][:3]), *(v + near for v in r["box"][3:])]} for r in power]
+            assert power and not [(p["mark"], hit) for p in points if (hit := bodies_crossed(p["path"], {"rows": grown}))], case
+            lot = Polygon([(v["x_m"], v["y_m"]) for v in sorted(
+                geometry["ancillary_geometry"]["site_boundary_vertices"], key=lambda v: v["vertex_order"])])
+            road, wall = entry["drop"]["path"]
+            assert lot.exterior.distance(Point(road[:2])) < .001 and lot.covers(Point(wall[:2])), case
+            surge = electrical["surge_protection"]
+            assert surge["breaker"]["poles"] == (3 if electrical["phase_count"] == 3 else 2) and surge["place"], case
+            assert surge["place"]["last_module"] - surge["place"]["first_module"] + 1 == surge["total_modules"], case
+            assert {r["ref"]: r["quantity"] for r in run["input_snapshot"]["boq_budget"]["items"]
+                    if r["ref"].startswith("surge.")} == {"surge.spd": 1, "surge.breaker": 1}, case
+            stated, = [r for r in load_workbook(io.BytesIO(files["LOAD-SCHEDULE"]))["COMPLIANCE"].iter_rows(values_only=True)
+                       if r[0] == "อุปกรณ์กันไฟกระชาก (SPD)"]
+            assert stated[2] == surge["total_modules"] and surge["name"] in stated[4], (case, stated)
+            assert stated[3] == "แถว {row} โมดูล {first_module} ถึง {last_module}".format(**surge["place"]), (case, stated)
+            with _pdf(files["SLD"]) as sld:
+                diagram = " ".join(sld[0].get_text().split())
+            assert diagram.count(f"SPD {surge['name']}") == diagram.count(f"CB SPD {surge['breaker']['name']}") == 1, case
+            wired = [d for d in devices if d["type"] not in {"light"}]
+            for p in points:
+                if p["kind"] == "data_tv":
+                    assert Polygon(corners[p["room_id"]]).covers(Point(p["x_m"], p["y_m"])), (case, p["mark"])
+                    assert all(math.dist((p["x_m"], p["y_m"]), (d["x_m"], d["y_m"])) >= .249
+                               for d in wired if d["room_id"] == p["room_id"]), (case, p["mark"])
+                elif p["kind"] == "cctv" and p["watches"] == "door":
+                    assert not any(shape.buffer(-.02).covers(Point(p["x_m"], p["y_m"])) for shape in [
+                        Polygon(corners[p["room_id"]])]), (case, p["mark"])
+            communication_costs = [r for r in run["input_snapshot"]["boq_budget"]["items"]
+                                   if r["ref"].startswith("communication.")]
+            billed = {r["ref"]: r["quantity"] for r in communication_costs}
+            assert len(billed) == len(communication_costs), case
+            cat6_points = [p for p in points if p["kind"] != "entry"]
+            assert entry["cables"] == 0 and len(cat6_points) >= 3, case
+            over = sum(max(0, p["length_m"] - 20) for p in cat6_points)
+            assert billed == {"communication.rack": 1, "communication.outlet": totals["points"]["data_tv"],
+                              "communication.cable": totals["cable_with_spare_m"],
+                              "communication.conduit": totals["conduit_m"], "communication.work": len(cat6_points),
+                              **({"communication.work_extra": pytest.approx(over)} if over > 1e-9 else {})}, case
+            for charge in communication_costs:
+                if charge["ref"] in {"communication.work", "communication.work_extra"}:
+                    assert charge["material_thb"] == 0 and charge["labor_thb"] > 0, case
             assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
             for room in hvac["ac_rooms"]:
                 unit = room["reference_equipment"]

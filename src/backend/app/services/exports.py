@@ -2592,6 +2592,10 @@ class ExportService:
             ) + (("A-00", "A-00.pdf"),)
             generator_input.drawing_index_sheets = {code: row.sheets for code, row in issued.items()}
 
+        project_id, run_id = design_run.project_id, design_run.id
+        # A drawing can take minutes. The database closes a transaction that stays idle for five,
+        # and the finished file would be lost.
+        await db.commit()
         export_id = uuid.uuid4()
         gen_result, content_bytes, metadata = await asyncio.get_running_loop().run_in_executor(
             _RENDER_EXECUTOR, _render_export, generator_input, doc_code, export_id,
@@ -2605,8 +2609,8 @@ class ExportService:
                 _RENDER_EXECUTOR,
                 partial(
                     export_store.write_document,
-                    project_id=design_run.project_id,
-                    design_run_id=design_run.id,
+                    project_id=project_id,
+                    design_run_id=run_id,
                     export_id=export_id,
                     spec_version=spec_version,
                     document_code=doc_code,
@@ -2626,8 +2630,8 @@ class ExportService:
                 )
         export = Export(
             id=export_id,
-            project_id=design_run.project_id,
-            design_run_id=design_run.id,
+            project_id=project_id,
+            design_run_id=run_id,
             format=gen_result.file_format,
             file_path=f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}",
             file_size_bytes=len(content_bytes),

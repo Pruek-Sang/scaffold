@@ -77,7 +77,7 @@ SLD_PAPER_UNITS_MM: dict[str, float] = {
     "phase_indicator": 4.0, "neutral_bus": 4.0, "ground_bus": 4.0,
     "earth": 4.0, "future_connection": 4.0, "pv_array": 5.0,
     "dc_isolator": 4.0, "inverter": 5.0, "ac_isolator": 4.0,
-    "pv_protection": 4.0,
+    "pv_protection": 4.0, "surge_breaker": 3.0, "surge_protection": 4.0,
 }
 
 
@@ -284,6 +284,39 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         (_rect(1.1, 0.8), _line((-1.0, 0.0), (-0.3, 0.0)),
          _line((-0.3, 0.0), (0.3, 0.3)),
          _line((0.3, 0.0), (1.0, 0.0))),
+    ),
+    "surge_breaker": ElectricalSymbolDefinition(
+        "surge_breaker",
+        "Surge device breaker",
+        "SCAFFOLD-E-SURGE-BREAKER",
+        VERTICAL_PORTS,
+        (
+            _line((0.0, 1.0), (0.0, 0.3)),
+            _line((-0.15, 0.3), (0.15, 0.3)),
+            _line((0.0, 0.3), (0.45, -0.35)),
+            _line((-0.15, -0.45), (0.15, -0.45)),
+            _line((0.2, -0.05), (0.45, -0.05)),
+            _line((0.45, -0.05), (0.45, 0.2)),
+            _line((0.0, -0.45), (0.0, -1.0)),
+        ),
+    ),
+    # The box with the lightning sign, down to the earth sign of the panel earth bar.
+    "surge_protection": ElectricalSymbolDefinition(
+        "surge_protection",
+        "Surge protective device",
+        "SCAFFOLD-E-SURGE-DEVICE",
+        (SymbolPort("incoming", 0.0, 1.0),),
+        (
+            _rect(0.8, 1.1),
+            _line((0.0, 1.0), (0.0, 0.55)),
+            _line((0.15, 0.4), (-0.15, 0.0)),
+            _line((-0.15, 0.0), (0.15, 0.0)),
+            _line((0.15, 0.0), (-0.15, -0.4)),
+            _line((0.0, -0.55), (0.0, -0.8)),
+            _line((-0.4, -0.8), (0.4, -0.8)),
+            _line((-0.25, -0.95), (0.25, -0.95)),
+            _line((-0.1, -1.1), (0.1, -1.1)),
+        ),
     ),
     "switch": ElectricalSymbolDefinition(
         "switch",

@@ -195,13 +195,13 @@ def sanitary_coordination(
     result: dict[str, Any] = {"model_hash": digest, "fixtures": devices, "pipes": pipes,
                               "schematic_ids": schematic, "missing_z": missing_count}
     if "accessory_axis_binding" in register:
-        from app.services.calculators.pipe_accessories import EDITION, takeoff
+        from app.services.calculators.pipe_accessories import EDITIONS, takeoff
 
         base = min(_number(f["level_z_m"], "floor") for f in arch["floors"])
-        if (register["accessory_axis_binding"] != "source_xyz/1" or register.get("accessory_edition") != EDITION
+        if (register["accessory_axis_binding"] != "source_xyz/1" or register.get("accessory_edition") not in EDITIONS
                 or base != register.get("support_base_z_m") or missing_count or schematic):
             raise ValueError(f"Invalid pipe accessory basis for {run_id}")
-        expected = takeoff(pipes, base)
+        expected = takeoff(pipes, base, register["accessory_edition"])
         if "support_check" in register:
             from app.services.calculators.pipe_accessories import check_supports
 

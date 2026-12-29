@@ -199,6 +199,37 @@ def test_the_frozen_ceilings_cover_the_room_once_at_the_final_levels(mirrored: b
     assert unknown["ceilings"] == [] and unknown["rooms_without_ceiling_rows"] == [finishes[0]["room_id"]]
 
 
+def test_early_hip_ceiling_rows_replay_exactly_before_the_precision_grid() -> None:
+    geometry, finishes, parameters = _room_with_strips(False)
+    geometry["pilot_layout"] = {"archetype_id": "SC-2F-HIP", "frame_study": "fixed-frame-1217-v1"}
+    finishes[0].pop("beam_drops")
+    for point in geometry["boundaries"]:
+        if point["x_m"] == 8.0:
+            point["x_m"] = 8.0000501
+    snapshot = {"architecture": {"ceiling_finishes": finishes}, "preliminary_ceiling_parameter_register": parameters,
+                "pipe_dimension_profile": "scaffold.pipe_dimensions_th/1"}
+    current = freeze_obstacles(geometry, [], finishes, parameters)
+    # At 0.1 mm per tick, 8000.0501 mm rounds up. Snapping it to 8000.050 mm first gives an even tie.
+    assert [row["box"] for row in current["ceilings"]] == [[0, 0, 5000, 80000, 60000, 32090]]
+    historical = deepcopy(current)
+    historical["schema"] = SECOND_SCHEMA
+    historical.pop("open_air")
+    historical["ceilings"][0]["box"][3] = 80001
+    electrical: dict[str, Any] = {"service_panel_placement": {}, "coordination_devices": [], "circuits": [],
+                                  "branch_obstacles": historical}
+    verify_branch_routes(electrical, geometry, snapshot)
+    with pytest.raises(ValueError, match="Stale ceilings"):
+        verify_branch_routes(electrical, geometry, {**snapshot, "site_drain_lane_version": 1})
+    historical["ceilings"][0]["box"][5] -= 1
+    with pytest.raises(ValueError, match="Stale ceilings"):
+        verify_branch_routes(electrical, geometry, snapshot)
+    electrical["branch_obstacles"] = current
+    verify_branch_routes(electrical, geometry, snapshot)
+    current["ceilings"][0]["box"][3] = 80001
+    with pytest.raises(ValueError, match="Stale ceilings"):
+        verify_branch_routes(electrical, geometry, snapshot)
+
+
 FLOORS = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
           {"id": "b", "floor_number": 2, "level_z_m": 3.2, "slab_thickness_m": 0.15}]
 

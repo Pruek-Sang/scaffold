@@ -162,7 +162,7 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         )
 
     # Septic tank
-    septic = septic_tank_size(q_day)
+    septic = septic_tank_size(q_day, occupants=occupants)
 
     display_peak_flow_lpm = float(wsfu_result.get("peak_flow_lpm", 0.0) or 0.0)
     calculation_peak_flow_lpm = float(

@@ -52,6 +52,30 @@ DFU_PROFILE_ID = "CPC-2016-T702.1-private/1"
 WSFU_DEMAND_PROFILE_ID = "FRC-2017-P2903.6(1)-flush-tank/1"
 
 
+# Interior Ministry notice on the septic part and treatment part of a detached house, Royal Gazette
+# 30 August 2567, table 1. People up to, total, septic part and anaerobic filter in litres of working volume.
+HOUSEHOLD_TANK_RULE = "https://download.asa.or.th/03media/04law/cba/ma/ma67-02.pdf"
+HOUSEHOLD_TANK_MINIMUM_L: tuple[tuple[int, int, int, int], ...] = (
+    (4, 1300, 1000, 300), (5, 1670, 1300, 370), (6, 1950, 1500, 450), (10, 3250, 2500, 750), (15, 4800, 3700, 1100),
+    (20, 6500, 5000, 1500), (25, 7900, 6000, 1900), (30, 9300, 7000, 2300), (35, 10600, 8000, 2600),
+    (40, 12000, 9000, 3000), (45, 13400, 10000, 3400), (50, 14800, 11000, 3800), (55, 16000, 11900, 4100),
+    (60, 17300, 12800, 4500), (70, 19900, 14600, 5300), (80, 22400, 16400, 6000), (90, 25000, 18200, 6800),
+    (100, 27500, 20000, 7500), (110, 30000, 21700, 8300), (120, 32500, 23500, 9000),
+    (130, 35100, 25300, 9800), (140, 37500, 27000, 10500), (150, 40100, 28800, 11300),
+    (160, 42500, 30500, 12000), (170, 45100, 32300, 12800), (180, 47500, 34000, 13500),
+    (190, 50100, 35800, 14300), (200, 52500, 37500, 15000),
+)
+# Single treatment tanks above the storage range, from the OBEC price list.
+LARGE_TREATMENT_TANKS_L = (3000, 4000, 5000, 6000)
+
+
+def household_tank_minimum(occupants: float) -> tuple[int, int, int] | None:
+    """Total, septic and filter volumes of the notice, or None above the 200 people covered by table 1."""
+    if not math.isfinite(occupants) or occupants <= 0:
+        raise ValueError("Occupants must be positive")
+    return next((row[1:] for row in HOUSEHOLD_TANK_MINIMUM_L if occupants <= row[0]), None)
+
+
 def _select_standard_tank_bank(required_volume_l: float) -> dict[str, Any]:
     """Select a sufficient combination of catalog tank sizes.
 
@@ -690,6 +714,7 @@ def septic_tank_size(
     daily_demand_l: float,
     retention_days: float = 1.5,
     sludge_allowance_l: float = 200.0,
+    occupants: float | None = None,
 ) -> dict:
     """Calculate required septic tank volume.
 
@@ -701,10 +726,12 @@ def septic_tank_size(
         retention_days: Retention time in days. Default 1.5. Must be positive.
         sludge_allowance_l: Sludge allowance in L. Default 200.0.
             Must be non-negative.
+        occupants: People of a detached house. Applies the minimum working
+            volume of the Interior Ministry notice. None keeps the formula alone.
 
     Returns:
         Dict with keys:
-        - volume_l: Calculated volume in L
+        - volume_l: Required volume in L
         - recommended_size_l: Rounded up to nearest standard tank size in L
 
     Raises:
@@ -721,7 +748,24 @@ def septic_tank_size(
 
     volume_l = daily_demand_l * retention_days + sludge_allowance_l
 
+    household: dict[str, Any] = {}
+    if occupants is not None:
+        minimum = household_tank_minimum(occupants)
+        household = {
+            "occupants": occupants, "calculated_volume_l": round(volume_l, 0),
+            "legal_minimum_l": minimum[0] if minimum else None,
+            "legal_septic_part_l": minimum[1] if minimum else None,
+            "legal_filter_part_l": minimum[2] if minimum else None,
+            "legal_source": HOUSEHOLD_TANK_RULE,
+        }
+        volume_l = max(volume_l, minimum[0]) if minimum else volume_l
+
     selection = _select_standard_tank_bank(volume_l)
+    single = next((size for size in LARGE_TREATMENT_TANKS_L if size >= volume_l), None)
+    if household and selection["tank_count"] > 1 and single is not None:
+        # One tank holds both parts of the notice. A bank would split the septic part.
+        selection = {"installed_capacity_l": single, "tank_unit_sizes_l": [single], "tank_count": 1,
+                     "selection_status": "standard_single_tank", "selection_method": "smallest_single_treatment_tank"}
 
     return {
         "volume_l": round(volume_l, 0),
@@ -732,6 +776,7 @@ def septic_tank_size(
         "selection_method": selection["selection_method"],
         "retention_days": retention_days,
         "sludge_allowance_l": sludge_allowance_l,
+        **household,
     }
 
 

@@ -26,6 +26,7 @@ from collections.abc import Sequence
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from importlib import import_module
 from typing import Any, cast
 
 from sqlalchemy import func, select
@@ -955,6 +956,9 @@ async def execute_design_run(
             },
         )
         house_spec = runtime_spec.to_calculator_payload()
+        # The first run of a server loads these for seconds. Keep that off the API event loop.
+        for module in ("mep_design_basis", "calculators.roof_framing_draft", "calculators.roof_level2_auto_pipeline"):
+            await asyncio.to_thread(import_module, f"app.services.{module}")
         from app.services.mep_design_basis import build_mep_design_basis
 
         runtime_snapshot = runtime_spec.model_dump(mode="json")
@@ -1623,6 +1627,9 @@ async def execute_design_run(
 
             runtime_snapshot["pipe_dimension_profile"] = pipe_profile
             runtime_snapshot["site_drain_lane_version"] = 1
+            from app.services.sanitary_site_parts import frozen_choice
+
+            runtime_snapshot["site_parts"] = frozen_choice(runtime_snapshot.get("brief_configuration"))
             if any(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY].get(key)
                    for key in ("hip_drainage_rule", "roof_draft_design_basis")):
                 runtime_snapshot["rain_pipe_dimension_profile"] = pipe_profile
@@ -1818,7 +1825,9 @@ async def execute_design_run(
         if (isinstance(electrical, dict) and electrical.get("circuits")
                 and (runtime_snapshot.get("muji_light_review_version") or runtime_snapshot.get("hip_placement_review_version"))
                 and (electrical.get("service_panel_placement") or {}).get("mounting_height_m") is not None):
-            prepared = plan_electrical_devices(run, list(rooms), room_boundary_vertices, calc_dict)
+            # Routing takes tens of seconds for a two-storey house. Every other request waits for the event loop.
+            prepared = await asyncio.to_thread(
+                plan_electrical_devices, run, list(rooms), room_boundary_vertices, calc_dict)
             devices = branch_devices(prepared[0], list(rooms))
             runtime_snapshot["branch_route_version"] = 2 if runtime_snapshot.get("equipment_edition") else 1
             electrical["branch_route_version"] = runtime_snapshot["branch_route_version"]
@@ -1837,12 +1846,14 @@ async def execute_design_run(
                 from app.services.mep_materializer import draft_pipes
 
                 electrical["branch_run_levels"] = run_levels
-                pipes = draft_pipes(run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                pipes = await asyncio.to_thread(
+                    draft_pipes, run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
                 if pipes:
                     zones = equipment_pipe_zones(pipes.axes, list(rooms), architecture["floors"], run_levels)
                     if equipment_on_pipes(prepared[0], zones):
                         # The pipes do not depend on the devices, so the equipment is the part that moves.
-                        prepared = plan_electrical_devices(
+                        prepared = await asyncio.to_thread(
+                            plan_electrical_devices,
                             run, list(rooms), room_boundary_vertices, calc_dict, pipe_zones=zones)
                         devices = branch_devices(prepared[0], list(rooms))
                 # The frame has already lowered the ceilings at its beams, so these are the final levels.
@@ -1851,7 +1862,8 @@ async def execute_design_run(
                     (runtime_snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
                     runtime_snapshot.get("preliminary_ceiling_parameter_register") or [])
             route_geometry.update(branch_devices=devices, floors=architecture["floors"])
-        calc_dict = enrich_mep_calculations_with_geometry(
+        calc_dict = await asyncio.to_thread(
+            enrich_mep_calculations_with_geometry,
             calc_dict,
             rooms=room_payload,
             geom_data=route_geometry,
@@ -1884,6 +1896,28 @@ async def execute_design_run(
                     )
                     if runtime_snapshot.get("equipment_edition"):
                         runtime_snapshot["luminaire_budget_version"] = 1
+                    from app.services.communication_layout import communication_layout
+                    from app.services.electrical_choices import surge_protection
+
+                    frame = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+                    points = communication_layout(
+                        runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], coordination_devices, run_id=str(run.id),
+                        columns=[(float(c["x_m"]), float(c["y_m"])) for c in frame
+                                 if isinstance(c, dict) and "x_m" in c and "y_m" in c],
+                        run_levels=calc_dict["electrical"].get("branch_run_levels"),
+                        obstacles=calc_dict["electrical"].get("branch_obstacles"),
+                        circuits=calc_dict["electrical"].get("circuits") or [],
+                    )
+                    surge = surge_protection(calc_dict["electrical"])
+                    if surge:
+                        calc_dict["electrical"]["surge_protection"] = surge
+                    if points:
+                        calc_dict["electrical"]["communication_layout"] = points
+                        waiting = [points["missing"]] if points.get("missing") else [
+                            row["reason"] for row in points["gaps"]]
+                        calc_dict["electrical"].setdefault("warnings", []).append(
+                            "จุดอินเทอร์เน็ต ทีวี WiFi และกล้องเป็นแบบร่างใน E4 งบไม่รวมตัวกล้อง เครื่องบันทึก และเครื่อง WiFi"
+                            + (" · ยังวางไม่ได้ " + ", ".join(waiting) if waiting else ""))
 
         if prepared:
             from app.services.calculators.branch_route import verify_branch_routes
@@ -2161,7 +2195,7 @@ async def execute_design_run(
             from app.services.calculators.public_price_reference import (
                 breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
                 masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
-                septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
+                septic_price_snapshot, site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
             )
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
@@ -2173,6 +2207,8 @@ async def execute_design_run(
             runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()
             runtime_snapshot["unbilled_price_reference"] = unbilled_price_snapshot()
+            if runtime_snapshot.get("site_parts"):
+                runtime_snapshot["site_parts_price_reference"] = site_parts_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
             if runtime_spec.wall_type.value == "brick_plaster":
                 runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()
@@ -2217,6 +2253,10 @@ async def execute_design_run(
             site_works = route_register.get("site_works") or {}
             if site_works.get("missing"):
                 all_warnings.append("ยังร่างท่อนอกบ้านไม่ครบ: " + " · ".join(sorted(set(site_works["missing"].values()))))
+            if (site_works.get("parts") or {}).get("missing"):
+                all_warnings.append("ยังวางอุปกรณ์ท่อนอกบ้านไม่ได้: " + " · ".join(site_works["parts"]["missing"].values()))
+            if (site_works.get("soakaway") or {}).get("status") in {"HOLD", "NOT_FEASIBLE"}:
+                all_warnings.append("ปลายน้ำทิ้ง: " + site_works["soakaway"]["reason"])
             if site_works.get("meets_design_head") is False:
                 all_warnings.append("เฮดที่รวมท่อจากถังน้ำถึงบ้านเกินค่าออกแบบของปั๊ม ต้องทวนรุ่นปั๊มหรือขนาดท่อ")
         elif runtime_snapshot.get("pilot_pipe_study_version"):

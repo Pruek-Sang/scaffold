@@ -16,7 +16,7 @@ if [ "$rc" = "0" ]; then
   export PLAYWRIGHT_JUNIT_OUTPUT_FILE="$REPO_ROOT/_cb_live_report/01d-frontend-smoke.xml"
   bash ../../scratch/ci/github/chromium.sh || rc=1
   npm run e2e -- e2e/frontend-smoke.spec.ts --project=chromium \
-    --workers=2 --retries=0 --reporter=junit || rc=1
+    --workers=2 --retries=0 --reporter=junit --output="$REPO_ROOT/_cb_live_report/smoke" || rc=1
   test -s "$PLAYWRIGHT_JUNIT_OUTPUT_FILE" || rc=1
   # The smoke pages stand in for Konva. This one draws with the real renderer.
   RF05_INPUT=real-konva npm run e2e -- e2e/plan-redraw.spec.ts --project=chromium \

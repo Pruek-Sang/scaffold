@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable, Iterator, Mapping, Protocol, Sequence, TypedDict
 
 import ezdxf
+import numpy as np
 from ezdxf.path import make_path
 from ezdxf import bbox
 from ezdxf.addons import Importer
@@ -2634,6 +2635,25 @@ def _segment_bbox_intersects(
     )
 
 
+def _segment_boxes(segments: Sequence[tuple[tuple[float, float], tuple[float, float]]]) -> Any:
+    """Left, bottom, right and top of every segment, for _count_segment_conflicts."""
+    ends = np.array(segments, dtype=float).reshape(-1, 2, 2)
+    return np.concatenate((ends.min(axis=1), ends.max(axis=1)), axis=1)
+
+
+def _count_segment_conflicts(
+    boxes: Any, bounds: tuple[float, float, float, float], *, clearance: float,
+) -> int:
+    """Count what _segment_bbox_intersects accepts. A room label tries thousands of positions."""
+    left, bottom, right, top = bounds
+    return int(np.count_nonzero(~(
+        (boxes[:, 2] < left - clearance)
+        | (boxes[:, 0] > right + clearance)
+        | (boxes[:, 3] < bottom - clearance)
+        | (boxes[:, 1] > top + clearance)
+    )))
+
+
 def _subtract_axis_intervals(
     start: float,
     end: float,
@@ -3105,6 +3125,8 @@ def _place_room_label_group(
         ),
     )
 
+    obstacle_boxes = _segment_boxes(obstacle_segments)
+
     def score_position(
         anchor_x: float,
         anchor_y: float,
@@ -3123,14 +3145,7 @@ def _place_room_label_group(
             + max(label_bounds[2] - right + inset, 0.0)
             + max(label_bounds[3] - top + inset, 0.0)
         )
-        conflicts = sum(
-            _segment_bbox_intersects(
-                segment,
-                label_bounds,
-                clearance=required_clearance,
-            )
-            for segment in obstacle_segments
-        )
+        conflicts = _count_segment_conflicts(obstacle_boxes, label_bounds, clearance=required_clearance)
         label_conflicts = sum(
             not (
                 label_bounds[2] < occupied[0] - required_clearance

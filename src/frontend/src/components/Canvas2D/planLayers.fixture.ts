@@ -124,6 +124,43 @@ export function samplePlan(): PlanModel {
           ],
         },
       ],
+      communication_points: [
+        {
+          id: "RK-01",
+          kind: "rack",
+          room_id: "bed",
+          floor_id: "f1",
+          x_m: 0,
+          y_m: 2,
+          z_m: 1.8,
+        },
+        {
+          id: "DT-01",
+          kind: "data_tv",
+          room_id: "bed",
+          floor_id: "f1",
+          x_m: 3,
+          y_m: 2,
+          z_m: 1.8,
+        },
+      ],
+      communication_routes: [
+        {
+          id: "DT-01:CD",
+          point_id: "DT-01",
+          system: "data_tv",
+          cables: 2,
+          floor_id: "f1",
+          from: "RK-01",
+          to: "DT-01",
+          dn_mm: 20,
+          length_m: 3,
+          points: [
+            [0, 2, 1.8],
+            [3, 2, 1.8],
+          ],
+        },
+      ],
       xyz: [
         pipe("cold", "supply", "f1", [
           [1, 1, 0.5],

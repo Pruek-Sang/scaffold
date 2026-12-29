@@ -632,11 +632,12 @@ def cad_delivery(base_url: str, items: dict[str, dict[str, Any]], token: str) ->
             return f"FAIL: download HTTP {status}"
         with zipfile.ZipFile(io.BytesIO(content)) as package:
             drawings = [row for row in package.infolist() if row.filename.lower().endswith(".dxf") and row.file_size]
+            copies = sum(row.filename.lower().endswith(".dwg") for row in package.infolist())
             if package.testzip() is not None or not drawings:
                 return "FAIL: package holds no readable drawing"
     except Exception as exc:
         return f"FAIL: {type(exc).__name__}"
-    return f"PASS: {len(drawings)} drawings, {len(content)} bytes"
+    return f"PASS: {len(drawings)} drawings, {copies} DWG copies, {len(content)} bytes"
 
 
 def issue_documents(

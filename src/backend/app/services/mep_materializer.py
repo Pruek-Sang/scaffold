@@ -572,7 +572,7 @@ def _site_works(source: GeneratorInput, model: SanitaryRouteModel, scene: dict[s
     ancillary = (source.spec_json.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
     return design_site_works(
         ancillary.get("site_boundary_vertices") or [], scene, calc["electrical"].get("service_panel_placement"),
-        model, calc["sanitary"], calc["electrical"])
+        model, calc["sanitary"], calc["electrical"], source.spec_json.get("site_parts"))
 
 
 def _pipe_axes(spec: dict[str, Any], model: SanitaryRouteModel, works: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1039,16 +1039,17 @@ async def _materialize_mep_results(
                 sanitary["route_measurements"]["wet_room_details"] = details
         if (generator_input.spec_json.get("pipe_dimension_profile") and design_pipes and route_measurements
                 and not sanitary["route_measurements"]["missing_z_count"]):
-            from app.services.calculators.pipe_accessories import EDITION as parts_edition
+            from app.services.calculators.pipe_accessories import EDITION, WYE_EDITION
             from app.services.calculators.pipe_accessories import check_supports, takeoff
 
             floor_z = min(float(f["level_z_m"]) for f in arch_geom["floors"])
             axes = [{
                 "id": segment.segment_id, "material": segment.material, "dn_mm": segment.diameter_mm,
-                "points": [[*p, z] for p, z in zip(segment.points, segment.elevations_m, strict=True)],
+                "system": segment.system_class, "points": [[*p, z] for p, z in zip(segment.points, segment.elevations_m, strict=True)],
             } for segment in route_model.segments]
+            parts_edition = WYE_EDITION if generator_input.spec_json.get("site_parts") else EDITION
             sanitary["route_measurements"].update(
-                accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
+                accessory_edition=parts_edition, accessories=takeoff(axes, floor_z, parts_edition), support_base_z_m=floor_z,
                 accessory_axis_binding="source_xyz/1",
             )
             if has_template(arch_geom.get("pilot_layout")) and is_multi_storey(arch_geom):

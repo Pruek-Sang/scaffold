@@ -292,6 +292,12 @@ class SLDGenerator(BaseGenerator):
         )
 
     @staticmethod
+    def _load_name(circuit: ElectricalCircuitModel) -> str:
+        """A fan keeps the motor class of the calculation, but the reader needs its own name."""
+        fan = circuit.load_type == "ventilation_fan"
+        return "พัดลมระบายอากาศ" if fan else LOAD_CLASS_THAI[circuit.load_class]
+
+    @staticmethod
     def _bay_width(c: pdf_canvas.Canvas, circuit: ElectricalCircuitModel) -> float:
         def width(value: str, bold: bool = False) -> float:
             return float(c.stringWidth(value, get_pdf_font_name(bold=bold), FEEDER_MIN_PT))
@@ -300,7 +306,7 @@ class SLDGenerator(BaseGenerator):
             34 * mm,
             2 * width(circuit.circuit_id, True) + 6.1 * mm,
             width(f"LOAD {circuit.circuit_id}", True) + 5 * mm,
-            width(LOAD_CLASS_THAI[circuit.load_class]) + 5 * mm,
+            width(SLDGenerator._load_name(circuit)) + 5 * mm,
             width(f"{circuit.load_va:g} VA") + 3 * mm,
             width(circuit.rcd_type) + 6 * mm if circuit.has_separate_rcd else 0.,
         ))
@@ -498,6 +504,11 @@ class SLDGenerator(BaseGenerator):
                 drop = (6 if connection.connection_id == "EDGE-NEUTRAL" else 11) * mm
                 self._draw_polyline(c, [start, (start[0], start[1] - drop), (end[0], start[1] - drop), end])
                 continue
+            elif connection.connection_id == "EDGE-SPD-BUS":
+                # Rise from the far part of the bus, over and down into the breaker.
+                tap = end[0] - 12 * mm
+                self._draw_polyline(c, [(tap, branch_port[1]), (tap, end[1] + 3 * mm), (end[0], end[1] + 3 * mm), end])
+                continue
             elif connection.connection_id == "EDGE-INDICATOR":
                 # Keep the indicator on its own short return to the bus.
                 self._draw_polyline(c, [start, (start[0] + 2 * mm, start[1]),
@@ -540,6 +551,7 @@ class SLDGenerator(BaseGenerator):
                 circuit_by_id.get(str(device.attributes.get("circuit_id") or "")),
                 self._bay_pitch(box, len(topology.circuits)),
                 positions["PANEL-BUS"][1],
+                positions["SPD"][0] if "SPD" in positions else None,
             )
 
     def _topology_layout(
@@ -567,6 +579,10 @@ class SLDGenerator(BaseGenerator):
             if circuit.has_separate_rcd:
                 positions[f"RCD-{circuit.circuit_id}"] = (axis, bus - 22 * mm)
             positions[f"LOAD-{circuit.circuit_id}"] = (axis, y + 85 * mm)
+        if "SPD" in ids:
+            # Clear of the bus text on its left and of the longest PV row on its right.
+            positions["SPD"] = (x + bw - 137 * mm, bus + 17.5 * mm)
+            positions["SPD-BREAKER"] = (x + bw - 137 * mm, bus + 27 * mm)
         solar = [device.device_id for device in topology.devices if device.device_id.startswith("PV-")]
         for i, solar_id in enumerate(reversed(solar)):
             positions[solar_id] = (x + bw - (23 + i * 22) * mm, bus + 25 * mm)
@@ -617,6 +633,7 @@ class SLDGenerator(BaseGenerator):
         circuit: ElectricalCircuitModel | None,
         pitch: float,
         bus_y: float,
+        surge: float | None = None,
     ) -> None:
         x, y = position
         regular, bold = get_pdf_font_name(), get_pdf_font_name(bold=True)
@@ -660,7 +677,7 @@ class SLDGenerator(BaseGenerator):
             c.line(x, y - 1.26 * mm, x, y - 3 * mm)
             c.rect(x - width / 2, y - 20 * mm, width, 17 * mm)
             for value, face, offset, limit in ((f"LOAD {circuit.circuit_id}", bold, 10, 17),
-                                                (LOAD_CLASS_THAI[circuit.load_class], regular, 17.8, 16),
+                                                (self._load_name(circuit), regular, 17.8, 16),
                                                 (f"{circuit.load_va:g} VA", bold, 27.5, 18)):
                 c.setFont(face, min(limit, (width - 2 * mm) / c.stringWidth(value, face, 1)))
                 c.drawCentredString(x, y - offset * mm, value)
@@ -678,7 +695,12 @@ class SLDGenerator(BaseGenerator):
             if rating is not None:
                 label += f"    /    พิกัดบัส {rating:g} A"
             label += f"    /    โหลดดีมานด์ {topology.demand_load_va:g} VA    /    กระแสเมน {topology.main_current_a:g} A"
-            c.setFont(bold, 17)
+            size = 17.
+            if surge is not None:
+                size = min(size, (surge - 15 * mm - x - 10 * mm) / c.stringWidth(label, bold, 1))
+                if size < SLD_TEXT_SIZE_PT:
+                    raise ValueError("SLD bus lettering reaches the surge device")
+            c.setFont(bold, size)
             c.drawString(x + 10 * mm, y + 3 * mm, label)
         elif device.device_id == "MAIN-BREAKER":
             title, _, warning = device.label.partition(" (")
@@ -692,6 +714,15 @@ class SLDGenerator(BaseGenerator):
             c.drawString(x + 8 * mm, y, title)
             c.setFont(regular, SLD_TEXT_SIZE_PT)
             c.drawString(x + 8 * mm, y - 7 * mm, "Main breaker / รอวิศวกรระบุชนิดเมน" if warning else "เมนป้องกัน / Main breaker")
+        elif device.device_id == "SPD-BREAKER":
+            c.drawRightString(x - 15 * mm, y - 1.5 * mm, device.label)
+        elif device.device_id == "SPD":
+            rating = device.attributes
+            c.setFont(bold, SLD_TEXT_SIZE_PT)
+            c.drawRightString(x - 15 * mm, y + 1 * mm, f"{device.label}   {rating['type']}")
+            c.setFont(regular, SLD_TEXT_SIZE_PT)
+            c.drawRightString(x - 15 * mm, y - 5.5 * mm,
+                              f"Imax {rating['imax_ka']:g} kA   Up {rating['up_kv']:g} kV   สายดินเข้า G BUS")
         elif device.device_id in {"NEUTRAL-BUS", "GROUND-BUS"}:
             if device.device_id == "NEUTRAL-BUS":
                 c.drawCentredString(x, y - 10 * mm, device.label)

@@ -1430,19 +1430,23 @@ def route_orthogonal_annotation(
                                           (ix, iy + 1, 2, 2*vertex+1)):
             if not (0 <= nx < x_count and 0 <= ny < y_count):
                 continue
-            point = (xs[nx], ys[ny])
-            if not clear_grid_edge(edge_id):
-                continue
-            if source_outline is not None and not center_origin and not _source_segment_clear(current, point, source_outline):
-                continue
             length = abs(xs[nx] - xs[ix]) if next_axis == 1 else abs(ys[ny] - ys[iy])
             candidate = cost + length + (.25 if axis and axis != next_axis else 0.)
             neighbor = (nx, ny, next_axis, center_origin)
-            if candidate < costs.get(neighbor, math.inf):
-                costs[neighbor], parents[neighbor] = candidate, state
-                # Float accumulation must not split mathematically equal
-                # estimates after rotation; only heap priority is normalized.
-                estimate = candidate + (x_to_target[nx] + y_to_target[ny])
-                heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate,
-                                         -candidate if goal_directed_ties else candidate, neighbor))
+            # Most neighbors already have a cheaper way in. Compare the cost
+            # before the ink: a rejected step has no other effect.
+            known = costs.get(neighbor)
+            if known is not None and candidate >= known:
+                continue
+            if not clear_grid_edge(edge_id):
+                continue
+            if (source_outline is not None and not center_origin
+                    and not _source_segment_clear(current, (xs[nx], ys[ny]), source_outline)):
+                continue
+            costs[neighbor], parents[neighbor] = candidate, state
+            # Float accumulation must not split mathematically equal
+            # estimates after rotation; only heap priority is normalized.
+            estimate = candidate + (x_to_target[nx] + y_to_target[ny])
+            heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate,
+                                     -candidate if goal_directed_ties else candidate, neighbor))
     return None

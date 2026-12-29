@@ -18,7 +18,7 @@ def required_shots(case: str) -> set[str]:
     """Twelve viewpoints, the measured model without its catalogue look, the layer variants and every storey's own plan."""
     shots = {"plan-2d", "cover", "neutral", "front", "left", "rear", "right", "low", "frontLeft",
              "frontRight", "rearLeft", "rearRight", "top", "overview", "coordination", "roof-off", "cutaway",
-             "site", "conduits"}
+             "site", "conduits", "communication"}
     if case.startswith("hip"):
         shots.add("plan-2d-floor-2")
     return shots

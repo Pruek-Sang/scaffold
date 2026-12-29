@@ -1,6 +1,7 @@
 """Public cost comparables. No project unit prices or regional factors are assigned here."""
 from __future__ import annotations
 
+import copy
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from hashlib import sha256
@@ -10,6 +11,8 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+
+from app.services.electrical_choices import SPD_PRICES
 
 BOOK_ID = UUID("02630ff2-6992-5e5c-802c-174b0eb9c21d")
 _DIGEST = "c0c86d0641c738a66d99ab3f541ad6910a8ba32805bb4e3fff5cc57e3c5992d4"
@@ -79,11 +82,13 @@ def fan_price_snapshot() -> dict[str, Any]:
     }
 
 
-def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
+def equipment_price_snapshot(edition: int = 5) -> dict[str, Any]:
     """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner.
 
     Editions 1 and 2 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
-    also names the heater that the catalogue price belongs to, because it is another model of the same power.
+    also names the heater that the catalogue price belongs to, because it is another model of the same power. Edition 4
+    adds the internet, television and camera cabling of the communication layout and the surge protection.
+    Edition 5 uses the single-piece conduit price and bills Cat6 labour only on endpoints with Cat6.
     """
     heater = {1: ("DH-3WL1TW", "2,277")}.get(edition, ("DH-3WL2TW", "2,390"))
     heater_note = (
@@ -98,7 +103,8 @@ def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
     cooling = "https://showddair.com/%E0%B8%95%E0%B8%B4%E0%B8%94%E0%B8%95%E0%B8%B1%E0%B9%89%E0%B8%87%E0%B9%81%E0%B8%AD%E0%B8%A3%E0%B9%8C/"
     labour = "แรงประมาณ 30% ของวัสดุ"
     return {
-        "version": f"th-equipment-20261226-v{edition}", "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED",
+        "version": "th-equipment-20261229-v5" if edition == 5 else f"th-equipment-20261226-v{edition}",
+        "captured_date": "2026-12-29" if edition == 5 else "2026-12-26", "vat_basis": "VAT_INCLUDED",
         "note": "ราคาหน้าร้าน ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT รอใบเสนอราคา",
         # Mark, pipe size, material and note. A drafted valve of another size stays without a price.
         "valves": {
@@ -120,6 +126,57 @@ def equipment_price_snapshot(edition: int = 3) -> dict[str, Any]:
         "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
                     "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",
                     "note": "ใช้ค่าบนของช่วงราคาที่ร้านแจ้ง รวมติดตั้ง"},
+        **({"communication": _communication_rates(shop, edition), "surge": copy.deepcopy(SPD_PRICES)} if edition >= 4 else {}),
+    }
+
+
+def _communication_rates(shop: str, edition: int) -> dict[str, Any]:
+    """Shop prices read on 29 December 2026. Camera, recorder and WiFi units are left to the owner."""
+    work = "https://fastwork.co/user/pentalaksolution/lan-cable-installation-77853693"
+    read = "ราคาหน้าเว็บ 29 ธ.ค. 2569"
+    return {
+        "rack": {"amount": 2500, "url": "https://www.jib.co.th/web/product/readProduct/43614",
+                 "source": "JIB · ตู้แร็ค 6U MAP M1-64506GL",
+                 "note": "ราคาล่าสุดของร้าน 3 ธ.ค. 2568 ของหมดชั่วคราว ไม่รวมสวิตช์และแผงพักสาย"},
+        # Two jacks at 395 baht and one cover at 24 baht.
+        "outlet": {"amount": 814, "url": shop + "1123277",
+                   "source": "HomePro · เต้ารับ CAT6 WEG24886 2 ตัว + หน้ากาก WEG6802WK (p/53301)",
+                   "note": f"{read} ไม่รวมกล่องฝัง"},
+        "cable": {"box_amount": 5500, "box_m": 305, "url": "https://www.jib.co.th/web/product/readProduct/47846",
+                  "source": "JIB · สาย Cat6 LINK US-9106A กล่อง 305 ม.", "note": f"{read} เฉลี่ยต่อเมตร"},
+        "conduit": {"length_amount": 45 if edition == 5 else 62, "length_m": 2.92, "url": shop + "1067057",
+                    "source": ("HomePro · ท่อ PVC ขาว ตราช้าง NPI 20 มม. ยาว 2.92 ม. SKU 1067057"
+                            if edition == 5 else "HomePro · ท่อ PVC ขาว SCG 20 มม. ยาว 2.92 ม."),
+                    "note": ("ราคาอ้างอิง 1 เส้น ไม่ใช้ส่วนลดจำนวนมาก ไม่รวมข้อต่อ รอยืนยันราคาในพื้นที่"
+                          if edition == 5 else "ราคาตั้งจากหน้าหมวดสินค้า 29 ธ.ค. 2569 ไม่รวมข้อต่อ")},
+        "work": {"amount": 1500, "included_m": 20, "extra_per_m": 20, "url": work,
+                 "source": "Fastwork · เดินสาย Cat6 ร้อยท่อ PVC 1/2 นิ้ว ต่อจุด",
+                 "note": f"{read} กรุงเทพและปริมณฑล ต้นทางไม่ระบุว่ารวมวัสดุ จึงคิดเป็นค่าแรงล้วน อาจสูงกว่าจริง"},
+    }
+
+
+def site_parts_price_snapshot() -> dict[str, Any]:
+    """Cleanouts, traps, flexible joints and the pump bypass. SCG list prices of 1 May 2025 and shop prices."""
+    scg = "https://npi-pipe.com/file_pdf/library_19/778LP-SCG%20PIPE-1-MAY-2025_small.pdf#page="
+    shop = "https://www.homepro.co.th/p/"
+    rings = "https://www.onestockhome.com/th/articles/septic-pit-guide"
+    valves = equipment_price_snapshot()["valves"]
+    return {
+        "version": "th-site-parts-20261229-v1", "captured_date": "2026-12-29", "vat_basis": "VAT_INCLUDED",
+        "note": "ราคาตั้ง SCG 1 พ.ค. 2568 และราคาหน้าร้าน 29 ธ.ค. 2569 แรงประมาณ 30% ของวัสดุ รอใบเสนอราคา",
+        "valves": {"V-05": valves["V-04"], "CV-02": valves["CV-01"]},
+        "rates": {
+            # Wye 193.50, 45 degree elbow 84.60 and the 250 baht brass cap.
+            "CLEANOUT-100": {"material": "528.10", "url": shop + "1284193",
+                             "source": "SCG 2568 · วาย 4 นิ้ว 193.50 + ข้องอ 45° 84.60 + HomePro ฝาล้างท่อทองเหลือง SCG 4 นิ้ว 250"},
+            "P-TRAP-50": {"material": "266.00", "source": "SCG 2568 · พีแทรฟมีช่องระบาย 2 นิ้ว", "url": scg + "21"},
+            "FLEX-100": {"material": "287.00", "source": "HomePro · ข้อต่ออ่อน DOS 4 นิ้ว ยาว 200 มม.",
+                         "url": shop + "1190548"},
+            "SOAKAWAY-RING-100": {"material": "352.00", "source": "OneStockHome 22 ธ.ค. 2569 · วงบ่อ 100x30 ซม.", "url": rings},
+            "SOAKAWAY-LID-100": {"material": "290.00", "source": "OneStockHome 22 ธ.ค. 2569 · ฝาวงบ่อ 100 ซม. ไม่มีรู",
+                                 "url": rings},
+            "PIPE-PVC-50": {"pipe_code": "SAN-PVC-2"}, "PIPE-PVC-100": {"pipe_code": "SAN-PVC-4"},
+        },
     }
 
 
@@ -342,7 +399,7 @@ _WORDING = {
 }
 
 
-def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def public_rates(snapshot: dict[str, Any], *, original_tank_notes: bool = False) -> dict[str, dict[str, Any]]:
     """Reproduce a saved run without a new lookup or a change of source."""
     if (not isinstance(snapshot, dict) or snapshot.get("origin") not in ("database", "bundled")
             or snapshot != {**bundled_snapshot(), "origin": snapshot["origin"]}):
@@ -350,12 +407,15 @@ def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     rates = {}
     for code, item in _edition()["items"].items():
         rate = item["rate"]
+        wording = _WORDING.get(item["ref_key"], {})
+        if original_tank_notes and item["ref_key"] in {"C2039", "C2040"}:
+            wording = {}
         rates[item["ref_key"]] = {
             "name": item["name_th"], "unit": item["unit_th"], "price": snapshot["rates"][code],
             "material": rate["material_thb"], "labor": rate["labor_thb"], "basis": item["price_basis"],
             "vat": {"VAT_INCLUDED": "รวม VAT", "VAT_EXCLUDED": "แยก VAT", "UNCONFIRMED": "รอตรวจ VAT"}[item["vat_basis"]],
             "source": item["source_name_th"], "date": item["source_date"], "url": item["source_url"],
-            "note": item["note_th"], **_WORDING.get(item["ref_key"], {}),
+            "note": item["note_th"], **wording,
         }
     return rates
 

@@ -10,6 +10,7 @@ from typing import Any
 from shapely.geometry import Polygon
 
 from app.services.generators.base import GeneratorInput
+from app.services.generators.estimate_scope import replays_early_budget
 
 VERSION = 1
 
@@ -142,12 +143,34 @@ def _terrace_seal(geometry: dict[str, Any]) -> list[tuple[str, float]]:
             for deck in terrace_decks(geometry)]
 
 
+def _later_exclusions(data: GeneratorInput) -> set[str]:
+    """Two changes to the measured exclusions shipped under the same version 1.
+
+    Use the frozen model markers, never the saved list of amounts or exclusions.
+    Rebuilding the entire list independently keeps verify_budget strict.
+    """
+    spec = data.spec_json
+    if spec.get("unbilled_work_version") != 1 or not replays_early_budget(data):
+        return set()
+    later = set()
+    # Site lanes and the lintel takeoff first shipped together in 852a7aeb.
+    if spec.get("pipe_dimension_profile") == "scaffold.pipe_dimensions_th/1" and "site_drain_lane_version" not in spec:
+        later.add("unbilled.lintel")
+    # The pile takeoff and 9-pile model were introduced together in 9d05dd74.
+    civil = (data.calc_results.get("civil") or {}).get("civil_v2") or {}
+    caps = [row for row in civil.get("foundations") or [] if row.get("pile_count")]
+    if caps and all(row.get("standard_ref") == "ACI 318-19 / EIT (1- to 4-Pile Cap)" for row in caps):
+        later.add("unbilled.pile")
+    return later
+
+
 def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     geometry = data.spec_json.get("architecture_geometry")
     if not isinstance(geometry, dict):
         return []
     rows: list[dict[str, Any]] = []
     book: dict[str, Any] = data.spec_json.get("unbilled_price_reference") or {}
+    later = _later_exclusions(data)
     roof = _roof_structure(data, geometry)
     site = _site_pipes(data) if book else {}
     # A Run that froze the first rate book keeps the list it was issued with.
@@ -163,9 +186,10 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
          "ขนาด เหล็กเสริม และระดับฐานจากวิศวกร"),
-        ("unbilled.pile", "เสาเข็ม", "pile", _piles(data),
+        ("unbilled.pile", "เสาเข็ม", "pile", [] if "unbilled.pile" in later else _piles(data),
          "ความยาวและกำลังเสาเข็มจากผลสำรวจดิน"),
-        ("unbilled.lintel", "คอนกรีตทับหลังและเสาเอ็นรอบช่องเปิด", "m3", _lintels(geometry, "concrete_m3"),
+        ("unbilled.lintel", "คอนกรีตทับหลังและเสาเอ็นรอบช่องเปิด", "m3",
+         [] if "unbilled.lintel" in later else _lintels(geometry, "concrete_m3"),
          "วิศวกรยืนยันหน้าตัดและเหล็กใน A-24"),
         ("unbilled.lintel_bars", "เหล็กเสริมทับหลังและเสาเอ็นรอบช่องเปิด", "kg",
          _lintels(geometry, "steel_kg") if book else [], "วิศวกรยืนยันเหล็กเสริมใน A-24"),

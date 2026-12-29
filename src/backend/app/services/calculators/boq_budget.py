@@ -11,9 +11,9 @@ from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
     breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
     masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot,
-    unbilled_price_snapshot, wet_door_price_snapshot,
+    site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
 )
-from app.services.generators.estimate_scope import additional_vat
+from app.services.generators.estimate_scope import additional_vat, replays_early_budget
 
 # DIT published construction estimating rules, sanitary systems §3.1–3.3.
 _PIPE_RULE = "https://www.dit.go.th/media/hyfhlegx/20261021142541_2449.pdf#page=101"
@@ -223,18 +223,27 @@ def _equipment_lines(
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
-    if book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3)]:
+    current = book == equipment_price_snapshot()
+    if not current and book not in [equipment_price_snapshot(edition) for edition in (1, 2, 3, 4)]:
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []
+    site_book = spec.get("site_parts_price_reference") or {}
+    listed = {**book["valves"], **site_book.get("valves", {})}
 
     def price(code: str, item: dict[str, Any], material: Decimal, labor: Decimal) -> dict[str, Any]:
-        note = " · ".join(part for part in (book["note"], item.get("note")) if part)
-        return dict(code=code, source=item["source"], url=item["url"], version=book["version"], origin="bundled",
-                    vat_basis=book["vat_basis"], note=note, material=material, labor=labor)
+        # A price with its own tax basis has its own note, because the note of the book states another basis.
+        if current and code.startswith("COMM-"):
+            note = item["note"] + " · สมมติรวม VAT รอใบเสนอราคา"
+        else:
+            note = item["note"] if "vat_basis" in item else " · ".join(
+                part for part in (book["note"], item.get("note")) if part)
+        version = site_book["version"] if current and code in site_book.get("valves", {}) else book["version"]
+        return dict(code=code, source=item["source"], url=item["url"], version=version, origin="bundled",
+                    vat_basis=item.get("vat_basis", book["vat_basis"]), note=note, material=material, labor=labor)
 
     for valve in valves:
-        key, item = f"site_valve.{valve['mark']}", book["valves"].get(valve["mark"])
+        key, item = f"site_valve.{valve['mark']}", listed.get(valve["mark"])
         if valve["tank_allowance"]:
             continue
         if item is None or item["dn_mm"] != valve["dn_mm"]:
@@ -276,6 +285,57 @@ def _equipment_lines(
                                quantity=float(extra), unit="m"),
                           price("AC-PIPE", cooling, Decimal(rate), Decimal(0)),
                           f"แนวท่อ {length:.2f} ม. หัก {cooling['included_pipe_m']:g} ม. ที่รวมในชุดติดตั้ง"))
+    surge = (calc.get("electrical") or {}).get("surge_protection")
+    if surge and "surge" in book:
+        for key, name, item in (("spd", "อุปกรณ์กันไฟกระชาก", surge), ("breaker", "เบรกเกอร์ของ SPD", surge["breaker"])):
+            rate = book["surge"].get(item["model"])
+            if rate is None:
+                gaps.append(f"surge.{key}")
+                continue
+            lines.append((dict(ref=f"surge.{key}", name=f"{name} {item['name']}", quantity=1, unit="each"),
+                          price(item["model"], rate, Decimal(rate["amount"]), Decimal(0)),
+                          "หนึ่งชุดที่ตู้เมนตาม SLD"))
+        if surge["place"] is None:
+            gaps.append("surge.enclosure")
+    layout = (calc.get("electrical") or {}).get("communication_layout")
+    if layout and "communication" in book:
+        rates, points = book["communication"], layout["points"]
+        if not layout["rack"] or any(point["length_m"] is None for point in points):
+            return lines, [*gaps, "communication"]
+        if current and layout.get("gaps"):
+            gaps.append("communication")
+        totals = layout["quantities"]
+        # The entry carries the provider's fibre. Keep its conduit, but do not charge Cat6 work.
+        # Preserve the issued quantity and allocation when reading edition 4.
+        wired = [point for point in points if point["cables"] > 0] if current else points
+        eligible = not current or len(wired) >= 3
+        if wired and not eligible:
+            gaps.append("communication.work.minimum_three_points")
+        extra = sum((max(Decimal(0), Decimal(str(point["length_m"])) - rates["work"]["included_m"]) for point in wired),
+                    Decimal(0))
+        cable, conduit, work = rates["cable"], rates["conduit"], rates["work"]
+        plan = "จำนวนจากผังสื่อสารใน E4"
+        for key, name, quantity, unit, amount, basis in (
+            ("rack", "ตู้พักสายสื่อสาร 6U", 1, "each", Decimal(rates["rack"]["amount"]), plan),
+            ("outlet", "เต้ารับอินเทอร์เน็ต/ทีวี Cat6 2 ช่อง", totals["points"]["data_tv"], "each",
+             Decimal(rates["outlet"]["amount"]), plan),
+            ("cable", "สาย Cat6 UTP", totals["cable_with_spare_m"], "m",
+             (Decimal(cable["box_amount"]) / cable["box_m"]).quantize(Decimal("0.01")), "ความยาวแนวร่างรวมเผื่อ 10%"),
+            ("conduit", "ท่อร้อยสายสื่อสาร uPVC 1/2 นิ้ว", totals["conduit_m"], "m",
+             (Decimal(conduit["length_amount"]) / Decimal(str(conduit["length_m"]))).quantize(Decimal("0.01")),
+             "ความยาวแนวร่าง หนึ่งท่อต่อจุด"),
+            ("work", "ค่าเดินสายสื่อสารร้อยท่อ", len(wired) if eligible else 0, "each", Decimal(work["amount"]),
+             ("เฉพาะจุด Cat6 ขั้นต่ำ 3 จุด " if current else "ต่อจุด ") + f"ระยะไม่เกิน {work['included_m']} ม."),
+            ("work_extra", "ค่าเดินสายสื่อสารส่วนเกินระยะ", float(extra) if eligible else 0, "m",
+             Decimal(work["extra_per_m"]),
+             f"เฉพาะส่วนที่เกิน {work['included_m']} ม. ต่อจุด"),
+        ):
+            if quantity:
+                rate = rates["work" if key == "work_extra" else key]
+                labor_only = current and key in {"work", "work_extra"}
+                material, labor = (Decimal(0), amount) if labor_only else (amount, Decimal(0))
+                lines.append((dict(ref=f"communication.{key}", name=name, quantity=quantity, unit=unit),
+                              price("COMM-" + key.upper().replace("_", "-"), rate, material, labor), basis))
     return lines, gaps
 
 
@@ -309,7 +369,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     region = ((spec.get("preliminary_basis") or {}).get("region") or {}).get("region_code", "central_bkk")
     mf, lf = (Decimal(str(f)) for f in regional["factors"][region])
     public = spec["public_price_reference"]
-    local = public_rates(public)
+    # Before b4a53cd2 the issued budget used the two verbatim tank notes from the book.
+    original_notes = "unbilled_work_version" not in spec and replays_early_budget(data)
+    local = public_rates(public, original_tank_notes=original_notes)
     septic_sizes = {1000: "C2013", 1600: "C2015"}
     supplement = spec.get("septic_price_reference", {})
     if "septic_price_reference" in spec:
@@ -330,6 +392,8 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                     raise ValueError(f"Duplicate rain pipe rate source {ref}")
                 rain_sizes[ref] = diameter
     unbilled = spec.get("unbilled_price_reference")
+    if spec.get("site_parts_price_reference") not in (None, site_parts_price_snapshot()):
+        raise ValueError("Invalid site parts price reference")
     if unbilled is not None and unbilled not in (unbilled_price_snapshot(), unbilled_price_snapshot(1)):
         raise ValueError("Invalid unbilled price reference")
     amounts: list[dict[str, Any]] = []
@@ -349,9 +413,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     register = sanitary.get("route_measurements") or {}
     parts = register.get("accessories", [])
     if parts:
-        from app.services.calculators.pipe_accessories import EDITION
+        from app.services.calculators.pipe_accessories import EDITIONS
 
-        if (register.get("accessory_edition") != EDITION or len({p["id"] for p in parts}) != len(parts)
+        if (register.get("accessory_edition") not in EDITIONS or len({p["id"] for p in parts}) != len(parts)
                 or any(p["ref"] not in allowance or not p["pipe_ids"] or not set(p["pipe_ids"]) <= routes.keys()
                        or p["material_thb"] <= 0 for p in parts)):
             raise ValueError("Invalid pipe accessory register")
@@ -391,7 +455,10 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         seen.add(key)
         qty = Decimal(str(row["quantity"]))
         material, labor = price["material"], price["labor"]
-        if not qty.is_finite() or qty <= 0 or material <= 0 or labor < 0:
+        labor_only = (group == "equipment" and price.get("version") == "th-equipment-20261229-v5"
+                      and key in {"communication.work", "communication.work_extra"})
+        invalid_rate = (material != 0 or labor <= 0) if labor_only else (material <= 0 or labor < 0)
+        if not qty.is_finite() or qty <= 0 or invalid_rate:
             raise ValueError(f"Invalid budget quantity or rate: {key}")
         amounts.append({
             **{k: v for k, v in price.items() if k not in ("material", "labor")},
@@ -633,6 +700,21 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     lines, gaps = _equipment_lines(spec, data.calc_results, valve_rows(works), traps)
     for row, price, basis in lines:
         record(row, "equipment", price, basis)
+    if parts_book := spec.get("site_parts_price_reference"):
+        from app.services.sanitary_site_parts import part_lines
+
+        priced_parts, open_parts = part_lines(works, parts_book)
+        gaps += open_parts
+        for ref, name, quantity, unit, code, basis in priced_parts:
+            listed_rate = parts_book["rates"][code]
+            if listed_rate.get("pipe_code"):
+                unit_rate = pipe_rate(listed_rate["pipe_code"])
+            else:
+                material = Decimal(listed_rate["material"])
+                unit_rate = dict(code=code, source=listed_rate["source"], url=listed_rate["url"], origin="bundled",
+                                 version=parts_book["version"], vat_basis=parts_book["vat_basis"], note=parts_book["note"],
+                                 material=material, labor=material * Decimal("0.30"))
+            record(dict(ref=ref, name=name, quantity=quantity, unit=unit), "equipment", unit_rate, basis)
 
     subtotal = sum_thb(row["total_price_thb"] for row in amounts)
     included = sum_thb(row["total_price_thb"] for row in amounts if row["vat_basis"] == "VAT_INCLUDED")

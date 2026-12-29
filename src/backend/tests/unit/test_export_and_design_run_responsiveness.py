@@ -369,3 +369,57 @@ async def test_background_generate_all_renders_a00_and_returns_after_rollback_ex
     # Prove the test double really raises if any expired ORM column is touched post-rollback.
     with pytest.raises(RuntimeError, match="MissingGreenlet"):
         _ = db.added[0].export_metadata
+
+
+@pytest.mark.asyncio
+async def test_single_export_ends_its_transaction_before_the_long_render(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The database closes a transaction that stays idle for five minutes. A drawing can take longer."""
+    run_id, project_id = uuid.uuid4(), uuid.uuid4()
+    run = _ExpiringExport(id=run_id, project_id=project_id)
+    db = _ExpiringBackgroundExportSession(statuses=["active"])
+    commits_at_render: list[int] = []
+
+    async def load(_self: ExportService, _db: Any, _run_id: uuid.UUID) -> tuple[Any, ...]:
+        db.added.append(run)  # Expires with the session, like the loaded run.
+        return (run, None, [], [], [], {}, 1)
+
+    def render(_source: Any, doc_code: str, _export_id: uuid.UUID) -> tuple[Any, bytes, dict[str, Any]]:
+        commits_at_render.append(db.commits)
+        return SimpleNamespace(file_format="zip", document_name=doc_code), b"PK" + b"0" * 200, {}
+
+    async def refresh(row: Any, attribute_names: list[str]) -> None:
+        assert attribute_names == ["exported_at", "project_id", "design_run_id"]
+        row.exported_at = None
+
+    monkeypatch.setattr(ExportService, "_load_generation_data", load)
+    monkeypatch.setattr(exports_module, "_build_generator_input", lambda *_args: SimpleNamespace())
+    monkeypatch.setattr(exports_module, "_render_export", render)
+    monkeypatch.setattr(db, "refresh", refresh, raising=False)
+
+    result = await ExportService().generate_one(db, run_id, "FLR-PLAN-DXF")  # type: ignore[arg-type]
+
+    assert commits_at_render == [1]
+    assert db.commits == 2
+    assert (result["project_id"], result["design_run_id"]) == (str(project_id), str(run_id))
+
+
+def test_room_label_conflict_count_matches_the_single_segment_rule() -> None:
+    import random
+
+    from app.services.generators import discipline_dxf_package as package
+
+    pick = random.Random(7)
+    points = [(pick.randrange(0, 60) * 25.0, pick.randrange(0, 60) * 25.0) for _ in range(600)]
+    segments = list(zip(points[::2], points[1::2], strict=True))
+    boxes = package._segment_boxes(segments)
+    counts = set()
+    for _ in range(400):
+        # The 25 mm lattice makes many boxes touch the clearance line exactly.
+        left, bottom = pick.randrange(0, 60) * 25.0, pick.randrange(0, 60) * 25.0
+        bounds = (left, bottom, left + pick.randrange(1, 20) * 25.0, bottom + pick.randrange(1, 9) * 25.0)
+        clearance = pick.choice((0.0, 25.0, 100.0))
+        expected = sum(package._segment_bbox_intersects(s, bounds, clearance=clearance) for s in segments)
+        assert package._count_segment_conflicts(boxes, bounds, clearance=clearance) == expected
+        counts.add(expected)
+    assert len(counts) > 20
+    assert package._count_segment_conflicts(package._segment_boxes([]), (0.0, 0.0, 1.0, 1.0), clearance=5.0) == 0

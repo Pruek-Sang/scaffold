@@ -473,8 +473,13 @@ export function useBriefConversation(
     },
   });
 
+  // A page that is still gliding when it opens moves its buttons away from the finger.
+  const opened = useRef(false);
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    chatEndRef.current?.scrollIntoView({
+      behavior: opened.current ? "smooth" : "instant",
+    });
+    opened.current = true;
   }, [messages, turnMutation.isPending]);
 
   const properties = useMemo(
