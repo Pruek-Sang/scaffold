@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import raiseload
 
@@ -71,7 +71,7 @@ async def test_results_skip_house_spec_per_discipline_and_still_require_membersh
 async def test_layout_poll_keeps_all_gate_fields_without_geometry() -> None:
     db = _session(None)
     project = SimpleNamespace(id=uuid4())
-    assert await specs.read_layout_promotion(uuid4(), project, db) is None
+    assert await specs.read_layout_promotion(uuid4(), BackgroundTasks(), project, db) is None
     assert _projection(db, 0) == {"id", *LayoutPromotionRead.model_fields}
     assert "bim.layout_drafts.spec_id =" in _sql(db, 0)
     assert "bim.layout_drafts.project_id =" in _sql(db, 0)

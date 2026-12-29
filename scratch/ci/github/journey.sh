@@ -53,9 +53,11 @@ rc=0
 if [[ "$suite" == web_documents ]]; then
   out=../../_cb_live_report/journey
   REPORT_SOURCE_JUNIT=test-results/report-source.xml npm run e2e:report-source || rc=1
+  # The next run empties test-results.
+  cp test-results/report-source.xml "$out/" || rc=1
   SCAFFOLD_LIVE_E2E=1 SCAFFOLD_VISUAL_LIVE_GATE=1 npx playwright test e2e/live-visual.spec.ts \
     --project=visual-desktop --project=visual-tablet --project=visual-mobile --retries=0 --workers=1 || rc=1
-  cp test-results/report-source.xml test-results/visual-junit.xml "$out/" || rc=1
+  cp test-results/visual-junit.xml "$out/" || rc=1
   cp -r e2e/evidence/live-visual/screenshots "$out/" 2>/dev/null || true
   # A skipped page is not a checked page.
   if grep -l "<skipped" "$out"/*.xml; then rc=1; fi

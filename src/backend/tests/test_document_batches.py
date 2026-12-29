@@ -75,9 +75,11 @@ async def batch(test_session, test_engine, monkeypatch):
 
 
 async def _state(session, batch) -> tuple[str, list[str], list[str]]:
-    row = await session.get(ExportBatch, batch.run, populate_existing=True)
+    row = (await session.execute(select(
+        ExportBatch.status, ExportBatch.pending_codes, ExportBatch.failed_codes,
+    ).where(ExportBatch.design_run_id == batch.run))).one()
     await session.rollback()
-    return row.status, row.pending_codes, row.failed_codes
+    return tuple(row)
 
 
 async def _files(session, batch) -> Counter:
@@ -107,11 +109,12 @@ async def test_another_server_finishes_after_a_kill_without_a_reader(batch, test
     # The child runs in a pipe on every platform, so the test waits in a thread.
     child = subprocess.Popen(
         [sys.executable, "-c", WORKER, str(batch.id)], cwd=backend, stdout=subprocess.PIPE, text=True,
-        env={**os.environ, "PYTHONPATH": str(backend)})
+        env={**os.environ, "PYTHONPATH": os.pathsep.join([str(backend), str(backend.parents[1])])})
     try:
         async with asyncio.timeout(90):
-            seen = await asyncio.to_thread(child.stdout.readline)
-        assert seen.strip() == "RENDERING", seen
+            # A library may print first. The end of the output means that the child is gone.
+            started = await asyncio.to_thread(lambda: any(line.strip() == "RENDERING" for line in child.stdout))
+        assert started
         assert await _state(test_session, batch) == ("processing", ["A3", "FLR-PLAN-DXF", "A-00"], [])
         # Nobody can take the batch from a living server.
         assert await SERVICE.open_batch(test_session, batch.id) is None
@@ -261,9 +264,9 @@ async def test_a_stopped_batch_of_an_older_server_starts_again(left_over, batch,
 
 
 async def _attempts(session, batch) -> int:
-    row = await session.get(ExportBatch, batch.run, populate_existing=True)
+    attempts = await session.scalar(select(ExportBatch.attempts).where(ExportBatch.design_run_id == batch.run))
     await session.rollback()
-    return row.attempts
+    return attempts
 
 
 @pytest.mark.asyncio
