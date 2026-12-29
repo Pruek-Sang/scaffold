@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../services/scaffoldApi";
 import * as optionalScope from "../services/optionalScope";
 import * as history from "../services/runHistory";
-import { scheduleKey } from "../services/projectQueryKeys";
+import { briefRunKey, scheduleKey } from "../services/projectQueryKeys";
 import {
   compareLines,
   compareRevisions,
@@ -101,6 +101,38 @@ describe("DocumentsPage", () => {
     vi.unstubAllGlobals();
     createObjectUrlMock.mockClear();
     revokeObjectUrlMock.mockClear();
+  });
+
+  it("waits for the pending Brief run before reading the current schedule", async () => {
+    const client = new QueryClient();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const run = client.getMutationCache().build(client, {
+      mutationKey: briefRunKey("proj-001"),
+      mutationFn: () => pending,
+    });
+    const request = run.execute(undefined);
+    const read = vi
+      .spyOn(api, "fetchProjectSchedule")
+      .mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue(exportsList);
+    render(
+      <QueryClientProvider client={client}>
+        <DocumentsPage projectId="proj-001" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("กำลังคำนวณแบบร่าง");
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => {
+      finish();
+      await request;
+    });
+    await screen.findByText(
+      /รุ่นแบบ RUN-001 · พร้อมดาวน์โหลดแล้ว 1\/31 รายการ/,
+    );
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("waits for both reads before reporting a missing run or a count of ready files", async () => {

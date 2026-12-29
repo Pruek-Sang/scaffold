@@ -1,7 +1,8 @@
 import { Archive, Box, PackageCheck, Search } from "lucide-react";
 import type { FC } from "react";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
+import { briefRunKey } from "../services/projectQueryKeys";
 
 import {
   ApiError,
@@ -51,12 +52,17 @@ const noAnswer = (error: unknown) =>
 
 export const DocumentsPage: FC<DocumentsPageProps> = (props) => {
   const { projectId, designRunId } = props;
+  const running = useIsMutating({ mutationKey: briefRunKey(projectId) });
   const identity = useQuery({
     queryKey: ["document-run", projectId, designRunId],
     enabled: !!designRunId,
     queryFn: ({ signal }) => fetchDesignRunIdentity(designRunId!, signal),
     retry: false,
   });
+  // Brief can unmount before its request finishes. Mount the current schedule
+  // reader only after it settles, keeping explicit history links independent.
+  if (designRunId == null && running > 0)
+    return <p role="status">กำลังคำนวณแบบร่าง รอผลที่หน้านี้ได้เลย…</p>;
   if (designRunId != null) {
     if (designRunId && identity.isPending)
       return <p role="status">กำลังตรวจรุ่นแบบ…</p>;

@@ -1,3 +1,6 @@
+export const briefRunKey = (projectId: string) =>
+  ["brief-design-run", projectId] as const;
+
 export const scheduleKey = (projectId: string) =>
   ["project-schedule", projectId] as const;
 
