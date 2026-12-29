@@ -421,6 +421,8 @@ def checked_parts(works: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def part_lines(works: dict[str, Any] | None, book: dict[str, Any]) -> tuple[list[tuple[str, str, float, str, str, str]], list[str]]:
     """Priced quantities as ref, name, quantity, unit, rate code and basis, and the refs without a rate."""
+    from app.services.soakaway import RING_M
+
     parts = checked_parts(works)
     if not parts:
         return [], []
@@ -449,5 +451,12 @@ def part_lines(works: dict[str, Any] | None, book: dict[str, Any]) -> tuple[list
         if row["id"] == TANK_VENT:
             put("tank_vent.SV-01", f"ท่ออากาศถังบำบัด DN{row['diameter_mm']}", row["length_m"], "m",
                 f"PIPE-{row['material']}-{row['diameter_mm']}", "ตามแนวแกนท่อ ไม่รวมข้องอและตัวรัด")
-    gaps += [f"soakaway.{row['id']}" for row in works["nodes"] if row["kind"] == "soakaway_pit"]
+    for row in works["nodes"]:
+        if row["kind"] == "soakaway_pit":
+            size = f"{row['diameter_m'] * 100:.0f}"
+            put(f"soakaway.ring.{row['id']}", f"วงบ่อซึม {row['id']} Ø{size} ซม.",
+                math.ceil((row["top_m"] - row["bottom_m"]) / RING_M - 1e-9), "each", f"SOAKAWAY-RING-{size}",
+                "วงสูง 30 ซม. จากผิวดินถึงก้นบ่อ ไม่รวมขุดดิน เจาะรู และหินรอบบ่อ")
+            put(f"soakaway.lid.{row['id']}", f"ฝาบ่อซึม {row['id']} Ø{size} ซม.", 1, "each", f"SOAKAWAY-LID-{size}",
+                "ฝาไม่มีรู หนึ่งฝาต่อบ่อ")
     return lines, gaps

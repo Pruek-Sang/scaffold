@@ -881,14 +881,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             expected = {f"trap.{row['fixture_id']}" for row in traps} | {
                 f"{kind}.{key}" for key in cleanouts for kind in ("cleanout", "cleanout.pipe")} | {
                 "flexible_joint.FJ-01", "flexible_joint.FJ-02", "tank_vent.SV-01"}
+            # The right hand of each pilot has no public drain. Its drain must end in pits that every document shows.
+            pits = [n for n in works["nodes"] if n["kind"] == "soakaway_pit"]
+            soak = works["soakaway"]
+            if case.endswith("-right"):
+                assert soak["status"] == "PRELIMINARY", soak
+                assert len(pits) == soak["pits"] and soak["area_m2"] >= soak["needed_area_m2"] > 0
+                assert not any(n["kind"] in {"outfall", "inspection_chamber"} for n in works["nodes"])
+                assert "บ่อซึมร่าง" in parts_page
+            else:
+                assert soak["status"] == "HOLD" and not pits
+            expected |= {f"soakaway.{kind}.{n['id']}" for n in pits for kind in ("ring", "lid")}
             billed = {row["ref"]: row for row in run["input_snapshot"]["boq_budget"]["items"]
-                      if row["ref"].startswith(("trap.", "cleanout.", "flexible_joint.", "tank_vent."))}
+                      if row["ref"].startswith(("trap.", "cleanout.", "flexible_joint.", "tank_vent.", "soakaway."))}
             assert billed.keys() == expected and all(row["total_price_thb"] > 0 for row in billed.values())
             vent, = [pipe for pipe in works["pipes"] if pipe["id"] == "SV-01"]
             assert billed["tank_vent.SV-01"]["quantity"] == vent["length_m"]
             septic = calculations["sanitary"]["septic"]
             assert septic["legal_minimum_l"] <= septic["volume_l"] <= septic["recommended_size_l"]
-            assert {"ST-01", "WT-01", "PU-01", "IN-01", "OUT-01"} <= set(profiles.split())
+            ends = {n["id"] for n in pits} or {"OUT-01"}
+            assert {"ST-01", "WT-01", "PU-01", "IN-01", *ends} <= set(profiles.split())
             # Each bathroom has a plan and four walls that show the fixtures and connections of this Run.
             fixtures = run["input_snapshot"]["sanitary_layout"]["fixtures"]
             wet = list(dict.fromkeys(f["room_id"] for f in sorted(fixtures, key=lambda f: f["tag"])
@@ -1528,8 +1540,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
-                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber",
+                                       "unbilled.site_supply", "unbilled.site_incoming",
                                        "unbilled.porch", "unbilled.cladding"} | (
+                # Pits stand at the tank, so that lot has no chamber on the way to the road.
+                set() if case.endswith("-right") else {"unbilled.site_chamber"}) | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {
                     "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())

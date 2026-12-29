@@ -231,14 +231,18 @@ def test_pits_hold_the_daily_flow_and_keep_every_gap(hand):
         assert pit["bottom_m"] >= -3.0 and pit["level_m"] - pit["bottom_m"] >= 1.0 - 1e-3
         area += math.pi * (min(pit["level_m"] - 0.15, -0.5) - pit["bottom_m"])
     assert area == pytest.approx(row["area_m2"], abs=0.02)
+    assert not any(n["kind"] in {"inspection_chamber", "outfall"} for n in works["nodes"])
+    tank = next(n for n in works["nodes"] if n["id"] == "ST-01")
+    assert all(math.dist((p["x_m"], p["y_m"]), (tank["x_m"], tank["y_m"])) >= tank["diameter_m"] / 2 + 0.8 - 1e-3 for p in pits)
     drains = [p for p in works["pipes"] if p["system"] == "drain"]
     assert [p["from"] for p in drains] == ["ST-01", *(p["to"] for p in drains[:-1])]
     assert drains[-1]["to"] == pits[-1]["id"] and "OUT-01" not in {n["id"] for n in works["nodes"]}
     for pipe in drains:
         a, b = pipe["points"]
         assert (a[2] - b[2]) / math.dist(a[:2], b[:2]) == pytest.approx(0.01, abs=1e-4)
-    # The price of a pit is still open, and the budget says so.
-    assert [ref for ref in part_lines(works, site_parts_price_snapshot())[1]] == [f"soakaway.{n['id']}" for n in pits]
+    lines, gaps = part_lines(works, site_parts_price_snapshot())
+    billed = {line[0]: line[2] for line in lines if line[0].startswith("soakaway.")}
+    assert not gaps and billed == {f"soakaway.ring.{n['id']}": 9 for n in pits} | {f"soakaway.lid.{n['id']}": 1 for n in pits}
 
 
 def test_a_lot_without_room_states_the_shortage():

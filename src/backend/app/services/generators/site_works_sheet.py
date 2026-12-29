@@ -526,7 +526,7 @@ def _drain_profile(
     span = (-body - 0.8, lowest - 0.1, path[-1][0] + (pits[0]["diameter_m"] / 2 if pits else 0.0),
             max(0.0, tank["top_m"]) + 0.5)
     c.saveState()
-    at, labels = _profile_frame(c, box, "คลี่แนวระบายจากถังบำบัดถึงด้านติดถนน", span,
+    at, labels = _profile_frame(c, box, "คลี่แนวระบายจากถังบำบัดถึง" + ("บ่อซึม" if pits else "ด้านติดถนน"), span,
                                 ((100, 20), (100, 25), (100, 40), (150, 25), (150, 40), (200, 50), (250, 50), (300, 50), (400, 50)))
     c.setFillColor(white)
     c.setStrokeColor(sheet._system_color("drain"))

@@ -155,6 +155,7 @@ def site_parts_price_snapshot() -> dict[str, Any]:
     """Cleanouts, traps, flexible joints and the pump bypass. SCG list prices of 1 May 2025 and shop prices."""
     scg = "https://npi-pipe.com/file_pdf/library_19/778LP-SCG%20PIPE-1-MAY-2025_small.pdf#page="
     shop = "https://www.homepro.co.th/p/"
+    rings = "https://www.onestockhome.com/th/articles/septic-pit-guide"
     valves = equipment_price_snapshot()["valves"]
     return {
         "version": "th-site-parts-20261229-v1", "captured_date": "2026-12-29", "vat_basis": "VAT_INCLUDED",
@@ -167,6 +168,9 @@ def site_parts_price_snapshot() -> dict[str, Any]:
             "P-TRAP-50": {"material": "266.00", "source": "SCG 2568 · พีแทรฟมีช่องระบาย 2 นิ้ว", "url": scg + "21"},
             "FLEX-100": {"material": "287.00", "source": "HomePro · ข้อต่ออ่อน DOS 4 นิ้ว ยาว 200 มม.",
                          "url": shop + "1190548"},
+            "SOAKAWAY-RING-100": {"material": "352.00", "source": "OneStockHome 22 ธ.ค. 2569 · วงบ่อ 100x30 ซม.", "url": rings},
+            "SOAKAWAY-LID-100": {"material": "290.00", "source": "OneStockHome 22 ธ.ค. 2569 · ฝาวงบ่อ 100 ซม. ไม่มีรู",
+                                 "url": rings},
             "PIPE-PVC-50": {"pipe_code": "SAN-PVC-2"}, "PIPE-PVC-100": {"pipe_code": "SAN-PVC-4"},
         },
     }
