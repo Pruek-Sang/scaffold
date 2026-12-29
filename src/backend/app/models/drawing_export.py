@@ -191,7 +191,10 @@ class ExportBatch(SQLAlchemyBase):
     # What is left to make. A worker removes a code in the transaction that saves its file.
     pending_codes: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
-    # Workers that started since the last saved file.
+    # The batch that the list belongs to. An older server starts a batch without writing the list,
+    # and then this id no longer matches ``batch_id``.
+    pending_batch_id: Mapped[Optional[uuid.UUID]] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    # Workers that stopped while they worked on this batch, since the last saved file.
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     worker_id: Mapped[Optional[uuid.UUID]] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     failure: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

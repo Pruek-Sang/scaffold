@@ -32,7 +32,7 @@ from app.security.project_access import (
     require_project_access,
 )
 from app.services import document_jobs
-from app.services.export_store import ExportStorageUnavailableError
+from app.services.export_store import ExportStorageUnavailableError, sanitize_public_export_metadata
 from app.services.exports import (
     DOCUMENT_GENERATORS,
     ExportNotFoundError,
@@ -289,6 +289,17 @@ async def download_export(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         )
+
+
+@router.get("/exports/{export_id}/metadata", summary="Read how an export was made")
+async def read_export_metadata(
+    export: Export = Depends(require_export_access(AccessPolicy.READ)),
+) -> dict:
+    """Return what a synchronous request answers, for a document that was made as a stored job."""
+    return {
+        "id": str(export.id), "design_run_id": str(export.design_run_id),
+        "metadata": sanitize_public_export_metadata(export.export_metadata),
+    }
 
 
 @router.get(

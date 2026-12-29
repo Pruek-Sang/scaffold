@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { issuedExport } from "./issued-export";
 
 interface PanelExport {
   id: string;
@@ -100,8 +101,7 @@ test(`R16 E602 actual Documents UI exposes every main worksheet circuit and tota
       === `/api/v1/design-runs/${run.id}/exports/LOAD-SCHEDULE` && response.request().method() === "POST");
     await card.getByRole("button", { name: "Generate", exact: true }).click();
     const exportHttp = await exportPromise;
-    expect(exportHttp.status()).toBe(200);
-    const exported = await exportHttp.json() as PanelExport;
+    const exported = await issuedExport(page, exportHttp, "LOAD-SCHEDULE") as PanelExport;
     const manifest = exported.metadata.house_manifest;
     expect([manifest.project_id, manifest.spec_id, manifest.design_run_id]).toEqual([projectId, revised.id, run.id]);
     const bound = manifest.documents.filter(row => row.doc_code === "LOAD-SCHEDULE");

@@ -151,7 +151,9 @@ def check_job_runner(config: Settings = settings) -> None:
         raise ServiceAuthError("JOB_RUNNER_URL must use https unless it is on a private network.")
     if not 0 < config.JOB_RUNNER_SECONDS <= 3000:
         raise ServiceAuthError("JOB_RUNNER_SECONDS must be between 1 and 3000.")
-    load_job_keys(config)
+    secrets = {secret for _, secret in load_job_keys(config)}
+    if config.RAG_AUTH_MODE == MODE and secrets & {secret for _, secret in load_keys(config)}:
+        raise ServiceAuthError("A job runner key must differ from the RAG service keys.")
 
 
 def sign_job(method: str, path: str, body: bytes) -> str:

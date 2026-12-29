@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { issuedExport } from "./issued-export";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { DOCUMENTS } from "../src/components/documentsCatalog";
@@ -110,8 +111,7 @@ for (const definition of pdfDefinitions) {
         === `/api/v1/design-runs/${run.id}/exports/${definition.code}` && response.request().method() === "POST");
       await card.getByRole("button", { name: "Generate", exact: true }).click();
       const exportHttp = await exportResponse;
-      expect(exportHttp.status(), `Actual ${definition.code} generation`).toBe(200);
-      const exported = await exportHttp.json() as ExportResponse;
+      const exported = await issuedExport(page, exportHttp, definition.code) as ExportResponse;
       const manifest = exported.metadata.house_manifest;
       expect([manifest.project_id, manifest.spec_id, manifest.design_run_id]).toEqual([projectId, spec.spec_id, run.id]);
       const bound = manifest.documents.filter(document => document.doc_code === definition.code);

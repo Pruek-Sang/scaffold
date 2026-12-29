@@ -37,6 +37,9 @@ GEOMETRY_TABLES = (
     "section_lines", "grade_beams", "stair_shafts", "riser_zones",
 )
 LEASE = timedelta(minutes=15)
+# A check that stopped longer ago does not continue by itself. The design may have moved on, and
+# nobody expects the switch any more.
+RESUME_LIMIT = timedelta(hours=1)
 _BATCH_POLL_SECONDS = 5.0
 _INTERRUPTED = gate("INTERRUPTED", [
     "The server stopped before this draft was finished. The active design did not change. Start it again.",
@@ -189,18 +192,25 @@ async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid
         lease_expires_at=func.now())
 
 
+def resumable() -> Any:
+    """Match a calculated draft that nobody checks, because its worker stopped a short time ago."""
+    return ((LayoutDraft.status == "checking") & LayoutDraft.design_run_id.is_not(None)
+            & (LayoutDraft.lease_expires_at <= func.now())
+            & (LayoutDraft.lease_expires_at > func.now() - RESUME_LIMIT))
+
+
 async def waits_for_worker(db: AsyncSession, draft_row_id: uuid.UUID) -> bool:
     """Tell whether a calculated draft has nobody who checks it, because its worker stopped."""
     return await db.scalar(select(LayoutDraft.id).where(
-        LayoutDraft.id == draft_row_id, LayoutDraft.status == "checking",
-        LayoutDraft.design_run_id.is_not(None), LayoutDraft.lease_expires_at <= func.now())) is not None
+        LayoutDraft.id == draft_row_id, resumable())) is not None
 
 
 def interrupted() -> Any:
-    """Match a draft that only a new request can finish. A calculated one continues by itself."""
+    """Match a draft that only a new request can finish. A calculated one continues for ``RESUME_LIMIT``."""
     return (LayoutDraft.lease_expires_at <= func.now()) & or_(
         LayoutDraft.status == "calculating",
-        (LayoutDraft.status == "checking") & LayoutDraft.design_run_id.is_(None))
+        (LayoutDraft.status == "checking") & or_(
+            LayoutDraft.design_run_id.is_(None), LayoutDraft.lease_expires_at <= func.now() - RESUME_LIMIT))
 
 
 async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID) -> bool:
@@ -330,16 +340,19 @@ async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID, *, deadline: 
         owned: tuple[Any, ...] = (
             LayoutDraft.id == draft_row_id, LayoutDraft.design_run_id == run_id, LayoutDraft.status == "checking")
 
+        worker_id = uuid.uuid4()
+
         async def extend(duration: timedelta, *condition: Any) -> datetime | None:
             until = await db.scalar(update(LayoutDraft).where(*owned, *condition).values(
-                lease_expires_at=func.now() + duration,
+                lease_expires_at=func.now() + duration, worker_id=worker_id,
             ).returning(LayoutDraft.lease_expires_at).execution_options(synchronize_session=False))
             await db.commit()
             return until
 
-        lease = await extend(WORKER_LEASE, LayoutDraft.lease_expires_at <= func.now())
+        lease = await extend(WORKER_LEASE, resumable())
         if lease is None:
             return False
+        owned += (LayoutDraft.worker_id == worker_id,)
         try:
             async with renewed(update(LayoutDraft).where(*owned).values(
                 lease_expires_at=func.now() + WORKER_LEASE,

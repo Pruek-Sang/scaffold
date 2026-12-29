@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { issuedExport } from "./issued-export";
 
 interface RuntimeValue { value: number; provenance: { source: string; is_assumption: boolean } }
 interface Circuit { circuit_id: string; type: string; wire_mm2: number; minimum_wire_size_mm2: number; room_ids: string[] }
@@ -165,8 +166,7 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
       === `/api/v1/design-runs/${run.id}/exports/PUMP-CALC` && response.request().method() === "POST");
     await pumpCard.getByRole("button", { name: "Generate", exact: true }).click();
     const exportedHttp = await exportResponse;
-    expect(exportedHttp.status()).toBe(200);
-    const exported = await exportedHttp.json() as { id: string; metadata: {
+    const exported = await issuedExport(page, exportedHttp, "PUMP-CALC") as { id: string; metadata: {
       house_manifest: { project_id: string; spec_id: string; design_run_id: string;
         documents: Array<{ doc_code: string; export_id: string; file_hash_sha256: string }> };
       engineer_review_required: boolean;
@@ -240,8 +240,7 @@ test("Phase28I report: actual UI design preserves lot area and engineering sourc
       { timeout: 280_000 });
       await card.getByRole("button", { name: "Generate", exact: true }).click();
       const generatedHttp = await generatedResponse;
-      expect(generatedHttp.status()).toBe(200);
-      const generated = await generatedHttp.json() as typeof exported;
+      const generated = await issuedExport(page, generatedHttp, code) as typeof exported;
       expect(generated.metadata.house_manifest.project_id).toBe(projectId);
       expect(generated.metadata.house_manifest.spec_id).toBe(briefBody.spec_id);
       expect(generated.metadata.house_manifest.design_run_id).toBe(run.id);

@@ -165,3 +165,62 @@ def test_a_half_configured_runner_stops_the_server_at_startup(monkeypatch, url, 
 def test_no_runner_is_a_complete_configuration():
     assert settings.JOB_RUNNER_URL == ""
     service_auth.check_job_runner(settings)
+
+
+def test_a_job_key_is_never_a_rag_key(monkeypatch):
+    shared = secrets.token_urlsafe(48)
+    monkeypatch.setattr(settings, "JOB_RUNNER_URL", "https://gateway.example")
+    monkeypatch.setattr(settings, "JOB_RUNNER_KEYS", SecretStr("job:" + shared))
+    monkeypatch.setattr(settings, "RAG_AUTH_MODE", service_auth.MODE)
+    monkeypatch.setattr(settings, "RAG_SERVICE_KEYS_FILE", "")
+    monkeypatch.setattr(settings, "RAG_SERVICE_KEYS", SecretStr("rag:" + secrets.token_urlsafe(48)))
+    service_auth.check_job_runner(settings)
+    monkeypatch.setattr(settings, "RAG_SERVICE_KEYS", SecretStr("rag:" + shared))
+    with pytest.raises(service_auth.ServiceAuthError, match="must differ from the RAG"):
+        service_auth.check_job_runner(settings)
+
+
+@pytest.mark.asyncio
+async def test_a_version_without_traffic_leaves_the_work_of_the_live_one(monkeypatch):
+    started = []
+    monkeypatch.setattr(document_jobs, "recover_after_start", lambda: started.append(1))
+    app = FastAPI()
+    app.add_middleware(document_jobs.RecoverOnTraffic)
+
+    async def visit(host: str, path: str = "/api/v1/me") -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=f"https://{host}") as client:
+            await client.get(path)
+
+    monkeypatch.setenv("K_SERVICE", "scaffold-gateway")
+    document_jobs.recover_at_startup()
+    await visit("gh-1---gateway.example")
+    await visit("gateway.example", "/health")
+    assert started == []
+    await visit("gateway.example")
+    await visit("gateway.example")
+    assert started == [1]
+    # Another host starts a server only to use it.
+    monkeypatch.delenv("K_SERVICE")
+    document_jobs.recover_at_startup()
+    assert started == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_recovery_waits_for_the_request_that_holds_a_job(jobs, monkeypatch):
+    known, started = jobs
+
+    async def held(_kind, _job_id, accepted):
+        accepted.set_result(True)
+        await asyncio.sleep(0.1)
+        started.append("held")
+
+    async def refused(_kind, _job_id, accepted):
+        accepted.set_result(False)
+
+    monkeypatch.setattr(document_jobs, "_hold_request", held)
+    await document_jobs._resume("export", known)
+    assert started == ["held"]
+    # Without the request this process does the work, and still one job after the other.
+    monkeypatch.setattr(document_jobs, "_hold_request", refused)
+    await document_jobs._resume("export", known)
+    assert started == ["held", ("export", known, None), "ended"]

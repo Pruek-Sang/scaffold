@@ -994,7 +994,10 @@ function captureConsoleErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() === "error" || msg.type() === "warning") {
-      errors.push(`[${msg.type()}] ${msg.text()}`);
+      // Chromium leaves the address out of the text of a failed request.
+      const { url } = msg.location();
+      const source = msg.text().startsWith("Failed to load resource") && url;
+      errors.push(`[${msg.type()}] ${msg.text()}${source ? ` ${url}` : ""}`);
     }
   });
   page.on("pageerror", (error) => {

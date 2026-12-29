@@ -82,12 +82,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     EventBus.subscribe(OBJECT_DELETED, handle_object_changed)
 
     # ── Startup ─────────────────────────────────────────────────────────
-    from app.services.document_jobs import recover_after_start
+    from app.services.document_jobs import recover_at_startup
 
     async with init_db():
-        recovery = recover_after_start()
+        recover_at_startup()
         yield
-        recovery.cancel()
 
     # ── Shutdown ────────────────────────────────────────────────────────
     await close_db()
@@ -123,6 +122,10 @@ def create_application() -> FastAPI:
         TrustedHostMiddleware,
         allowed_hosts=settings.ALLOWED_HOSTS,
     )
+
+    from app.services.document_jobs import RecoverOnTraffic
+
+    app.add_middleware(RecoverOnTraffic)
 
     # === Prometheus Metrics ===
     if settings.PROMETHEUS_ENABLED:

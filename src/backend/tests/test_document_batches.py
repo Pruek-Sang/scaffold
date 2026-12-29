@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
+import threading
 import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -18,6 +20,7 @@ from sqlalchemy import select, text
 from app.models.drawing_export import Export, ExportBatch
 from app.services import document_jobs, exports
 from app.services.exports import DOCUMENT_GENERATORS, ExportService
+from app.services.layout_drafts import _count_check
 from tests.test_export_service import _provision_design_run
 
 SERVICE = ExportService()
@@ -65,6 +68,7 @@ async def batch(test_session, test_engine, monkeypatch):
     await test_session.commit()
     # Recovery looks at every batch, so batches that other tests left behind would be made here.
     await test_session.execute(text("DELETE FROM bim.export_batches"))
+    await test_session.execute(text("DELETE FROM bim.layout_drafts"))
     batch_id, claimed = await SERVICE.claim_batch(test_session, run_id, CODES)
     assert claimed
     return SimpleNamespace(run=run_id, id=batch_id, rendered=rendered)
@@ -191,6 +195,8 @@ async def test_a_batch_that_never_gets_further_ends(batch, test_session):
     ended = await SERVICE.batch_status(test_session, batch.run, batch.id)
     assert (ended["status"], ended["failed_codes"]) == ("failed", CODES)
     assert ended["reason"] == exports._STOPPED
+    # The check of a draft starts its own count, so its reader sees which documents failed.
+    assert await _count_check(test_session, batch.run) == 1
     await document_jobs.recover()
     await _jobs_end()
     assert batch.rendered == [] and await _files(test_session, batch) == Counter()
@@ -232,15 +238,86 @@ async def test_a_failure_reaches_the_reader(batch, test_session, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_stopped_batch_of_an_older_server_starts_again(batch, test_session):
+@pytest.mark.parametrize("left_over", [[], ["A3"]], ids=["no-list", "list-of-the-batch-before"])
+async def test_a_stopped_batch_of_an_older_server_starts_again(left_over, batch, test_session):
+    """The older server writes a new batch id and nothing about the columns that it does not know."""
+    old = uuid.uuid4()
     await test_session.execute(text(
-        "UPDATE bim.export_batches SET pending_codes = '[]' WHERE batch_id = :id"), {"id": batch.id})
+        "UPDATE bim.export_batches SET pending_codes = CAST(:left AS jsonb), batch_id = :old, failure = 'before' "
+        "WHERE batch_id = :id"), {"left": json.dumps(left_over), "old": old, "id": batch.id})
     await test_session.commit()
+    batch.id = old
+    # While it works, a request joins it and nobody continues the list of the batch before.
+    assert await SERVICE.claim_batch(test_session, batch.run, ["C3"]) == (old, False)
+    assert (await _state(test_session, batch))[1] == left_over
     await _worker_stopped(test_session, batch)
-    assert (await SERVICE.batch_status(test_session, batch.run, batch.id))["status"] == "expired"
+    state = await SERVICE.batch_status(test_session, batch.run, old)
+    assert (state["status"], state["needs_worker"], state["reason"]) == ("expired", False, None)
+    assert await SERVICE.open_batch(test_session, old) is None
+    assert not await document_jobs.recover() and batch.rendered == []
     next_id, claimed = await SERVICE.claim_batch(test_session, batch.run)
-    assert claimed and next_id != batch.id
+    assert claimed and next_id != old
     assert set((await _state(test_session, batch))[1]) == set(DOCUMENT_GENERATORS)
+
+
+async def _attempts(session, batch) -> int:
+    row = await session.get(ExportBatch, batch.run, populate_existing=True)
+    await session.rollback()
+    return row.attempts
+
+
+@pytest.mark.asyncio
+async def test_waiting_for_the_renderer_is_not_an_attempt(batch, test_session, monkeypatch):
+    """Another house is being drawn. A server that stops now says nothing about this batch."""
+    render, seen, free = exports._render_export, [], threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def counted(source, code, export_id):
+        seen.append(asyncio.run_coroutine_threadsafe(_attempts(test_session, batch), loop).result(20))
+        return render(source, code, export_id)
+
+    monkeypatch.setattr(exports, "_render_export", counted)
+    blocked = loop.run_in_executor(exports._RENDER_EXECUTOR, free.wait, 60)
+    job = document_jobs.start("export", batch.id)
+    try:
+        async with asyncio.timeout(30):
+            # The first document stands behind the other house.
+            while not exports._RENDER_EXECUTOR._work_queue.qsize():
+                await asyncio.sleep(0.05)
+        assert await _attempts(test_session, batch) == 0 and seen == []
+    finally:
+        free.set()
+    await blocked
+    await job
+    assert seen == [1] * len(CODES)
+    assert (await _state(test_session, batch))[0] == "completed" and await _attempts(test_session, batch) == 0
+
+
+@pytest.mark.asyncio
+async def test_recovery_continues_one_batch_at_a_time(batch, test_session, monkeypatch):
+    runs = [batch.run]
+    for _ in range(2):
+        runs.append(await _provision_design_run(test_session))
+        await test_session.commit()
+        await SERVICE.claim_batch(test_session, runs[-1], ["C3", "A3"])
+    await test_session.execute(text("UPDATE bim.export_batches SET expires_at = now() - interval '1 second'"))
+    await test_session.commit()
+    active, most, work = 0, [], ExportService.generate_all
+
+    async def watched(self, *args, **kwargs):
+        nonlocal active
+        active += 1
+        most.append(active)
+        try:
+            return await work(self, *args, **kwargs)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(ExportService, "generate_all", watched)
+    assert not await document_jobs.recover()
+    assert most == [1, 1, 1] and not document_jobs._tasks
+    states = await test_session.scalars(select(ExportBatch.status).where(ExportBatch.design_run_id.in_(runs)))
+    assert list(states) == ["completed"] * 3
 
 
 async def _make_all(session, batch) -> object:
@@ -314,3 +391,74 @@ async def test_a_reader_cannot_replace_the_batch_under_review(broken_code, batch
     await test_session.commit()
     again, claimed = await SERVICE.claim_batch(test_session, batch.run, ["A3"])
     assert claimed and again != reviewed
+
+
+@pytest.mark.asyncio
+async def test_a_slow_check_never_renews_or_ends_the_claim_of_the_next(batch, test_session, monkeypatch):
+    from app.models.layout_draft import LayoutDraft
+    from app.models.run_results import DesignRun
+    from app.services import layout_drafts, worker_lease
+
+    run = await test_session.get(DesignRun, batch.run)
+    key, next_worker = uuid.uuid4(), uuid.uuid4()
+    test_session.add(LayoutDraft(
+        id=key, project_id=run.project_id, source_spec_id=run.spec_id, spec_id=run.spec_id, source_run_id=batch.run,
+        design_run_id=batch.run, draft_id=uuid.uuid4(), source_fingerprint="0" * 64, source_state_sha256="0" * 64,
+        geometry={}, status="checking", lease_expires_at=datetime.now(UTC) - timedelta(seconds=5)))
+    await test_session.commit()
+
+    async def row():
+        found = (await test_session.execute(select(
+            LayoutDraft.status, LayoutDraft.worker_id, LayoutDraft.lease_expires_at,
+        ).where(LayoutDraft.id == key))).one()
+        await test_session.rollback()
+        return found
+
+    async def overtaken(*_args):
+        assert (await row()).worker_id not in (None, next_worker)
+        await test_session.execute(text(
+            "UPDATE bim.layout_drafts SET worker_id = :worker, lease_expires_at = now() + interval '1 minute' "
+            "WHERE id = :id"), {"worker": next_worker, "id": key})
+        await test_session.commit()
+        taken.append(await row())
+        await asyncio.sleep(0.5)
+        raise RuntimeError("The slow worker fails late")
+
+    taken: list = []
+    monkeypatch.setattr(worker_lease, "RENEW_SECONDS", 0.05)
+    monkeypatch.setattr(layout_drafts, "_issue_documents", overtaken)
+    assert not await layout_drafts.finish_draft(key, batch.run)
+    assert await row() == taken[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("minutes, continues", [(50, True), (70, False)])
+async def test_only_a_recent_check_continues_by_itself(minutes, continues, batch, test_session, monkeypatch):
+    from app.models.layout_draft import LayoutDraft
+    from app.models.run_results import DesignRun
+    from app.services import layout_drafts
+
+    run = await test_session.get(DesignRun, batch.run)
+    project_id, spec_id, key, checked = run.project_id, run.spec_id, uuid.uuid4(), []
+    test_session.add(LayoutDraft(
+        id=key, project_id=project_id, source_spec_id=spec_id, spec_id=spec_id, source_run_id=batch.run,
+        design_run_id=batch.run, draft_id=uuid.uuid4(), source_fingerprint="0" * 64, source_state_sha256="0" * 64,
+        geometry={}, status="checking", lease_expires_at=datetime.now(UTC) - timedelta(minutes=minutes)))
+    await test_session.commit()
+
+    async def issue(*_args):
+        checked.append(1)
+        raise RuntimeError("Far enough")
+
+    monkeypatch.setattr(layout_drafts, "_issue_documents", issue)
+    assert await layout_drafts.waits_for_worker(test_session, key) == continues
+    if not continues:
+        # Not even a direct job request takes it.
+        assert not await layout_drafts.finish_draft(key, batch.run)
+    await document_jobs.recover()
+    assert checked == ([1] if continues else [])
+    assert await layout_drafts.release_interrupted(test_session, project_id, spec_id) != continues
+    held = (await test_session.execute(select(LayoutDraft.status, LayoutDraft.gates).where(
+        LayoutDraft.id == key))).one()
+    assert held.status == "held"
+    assert [gate["code"] for gate in held.gates] == ["PROMOTION" if continues else "INTERRUPTED"]
