@@ -248,6 +248,14 @@ def unresolved_terminals(devices: list[dict[str, Any]]) -> dict[str, list[str]]:
     return {key: sorted(ids) for key, ids in sorted(missing.items())}
 
 
+def _boards(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each ceiling with its room, beam, board and box, without the number of the part.
+
+    A beam can cut one ceiling into parts. Their order comes from the geometry library, not from the house.
+    """
+    return sorted(({**row, "id": row["id"].split(":")[0]} for row in rows), key=lambda row: (row["id"], row["box"]))
+
+
 def verify_branch_routes(
     electrical: dict[str, Any], geometry: dict[str, Any], snapshot: dict[str, Any] | None = None,
 ) -> None:
@@ -276,9 +284,10 @@ def verify_branch_routes(
         raise ValueError("Stale structure in the conduit obstacles")
     if obstacles is not None and "open_air" in obstacles and obstacles["open_air"] != open_air_rows(geometry):
         raise ValueError("Stale open rooms in the conduit obstacles")
-    if obstacles is not None and "ceilings" in obstacles and snapshot is not None and obstacles["ceilings"] != ceiling_rows(
-            geometry, (snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
-            snapshot.get("preliminary_ceiling_parameter_register") or []):
+    if obstacles is not None and "ceilings" in obstacles and snapshot is not None and _boards(
+            obstacles["ceilings"]) != _boards(ceiling_rows(
+                geometry, (snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
+                snapshot.get("preliminary_ceiling_parameter_register") or [])):
         raise ValueError("Stale ceilings in the conduit obstacles")
     unresolved = electrical.get("unresolved_terminals", {})
     if electrical.get("branch_route_version") == 2 and unresolved != unresolved_terminals(
