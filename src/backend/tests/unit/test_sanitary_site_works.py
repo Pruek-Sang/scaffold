@@ -206,6 +206,27 @@ def test_site_pipes_stay_in_the_lot_and_out_of_the_frame(drafted):
             assert not [b for b in boxes if abs(x - b[0]) < b[2] and abs(y - b[1]) < b[3] and b[4] < z < b[5]], pipe["id"]
 
 
+def test_buried_main_goes_round_the_house_instead_of_under_the_rooms():
+    from shapely.geometry import LineString, box
+    from app.services.sanitary_site_works import _Site
+
+    site = object.__new__(_Site)
+    site.water_s = 1.0
+    site.floor = 0.4
+    site.house = box(2, 2, 8, 9)
+    site.lot = SimpleNamespace(depth=12.0, world=list)
+    site.router = SimpleNamespace(blocked_by=lambda *_: None)
+    site.drains, site.treatment = [], None
+    # A tank on the far side used to send the last buried leg through the building.
+    points = site._incoming(10.0, 6.0, 1.0, 1.0, 1.2, 0.015)
+    assert points and all(p[2] < 0 for p in points[:-2])
+    assert LineString([p[:2] for p in points[:-2]]).disjoint(site.house)
+    assert points[-1][:2] == (9.5, 6.0)
+    # Reject a route when the treatment tank closes the only approach.
+    site.treatment = box(0.5, 0.5, 1.5, 1.5)
+    assert site._incoming(10.0, 6.0, 1.0, 1.0, 1.2, 0.015) is None
+
+
 def test_buried_water_keeps_its_height_over_every_drain(drafted):
     (_, _, _, model, *_), works = drafted
     incoming = works["pipes"][[p["id"] for p in works["pipes"]].index("SW-02")]
@@ -321,7 +342,7 @@ def test_sheets_print_every_code_level_and_length(drafted, size):
         "ancillary_geometry": {"site_boundary_vertices": rows}}})
     generator, header, buffer = PipeLayoutGenerator(), {"audit_tag": "audit"}, io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=size)
-    draw_site_works_sheet(generator, c, *size, source, works, header, True, sheet_number=5)
+    draw_site_works_sheet(generator, c, *size, source, works, header, True, sheet_number=5, segments=model.segments)
     c.showPage()
     draw_site_system_views(generator, c, *size, source, works, model.segments, header, True, sheet_number=6)
     c.showPage()
@@ -329,6 +350,11 @@ def test_sheets_print_every_code_level_and_length(drafted, size):
     c.save()
     with fitz.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
         plan, views, profile = (" ".join(page.get_text().split()) for page in pdf)
+        assert "/ GT-01" in plan and "/ ST-01" in plan
+        main = next(seg for seg in model.segments if seg.segment_id == "STACK-OUT-01")
+        cover = -max(main.elevations_m) - main.diameter_mm / 2000
+        assert works["shallowest_drain_cover_m"] == pytest.approx(cover, abs=0.00051)
+        assert f"{cover:.3f}" in plan
     for node in works["nodes"]:
         assert node["id"] in plan and f"{node['level_m']:+.3f}" in plan
         assert views.count(node["id"]) == 2

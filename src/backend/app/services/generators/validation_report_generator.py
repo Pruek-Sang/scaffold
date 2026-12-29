@@ -98,6 +98,27 @@ _DOCUMENT_SCOPE = {
 HEADING_ROOM = 45 * mm  # A section heading starts a new page unless the head and first row of its table fit too.
 
 
+def _current_civil_note(rule: str, civil_v2: dict[str, Any]) -> str:
+    """Reconcile historical assumptions with the frozen placement without dropping checks."""
+    loads = civil_v2.get("equipment_loads") or {}
+    units = (loads.get("hvac") or {}).get("units") or []
+    if rule.startswith("HVAC outdoor unit roof load ") and units and all(
+        u.get("placement") == "ground_bracket" for u in units
+    ):
+        return "คอยล์ร้อนตั้งบนฐานที่พื้น · ตรวจน้ำหนักและจุดรองรับที่ฐานแยกตาม V2"
+    tank = loads.get("water_tank") or {}
+    if rule.startswith("Water tank load ") and tank.get("placement") == "ground_pad":
+        return rule.split(" — ")[0] + " · ถังตั้งบนพื้น ตรวจฐานรับน้ำหนักถังเต็มตาม V2"
+    pads = civil_v2.get("foundations") or []
+    if pads and rule.startswith(("Preliminary foundation bearing at ", "Preliminary foundation source alignment: ")):
+        caps = sum(pad.get("foundation_type") == "pile_cap" for pad in pads)
+        return (f"ฐานราก V2 รวม {len(pads)} ฐาน บนเสาเข็ม {caps} ฐาน · "
+                "ตรวจผลสำรวจดิน แรงรายฐาน กำลังรับน้ำหนัก เหล็กเสริมและการทรุดตัวตาม C4 และ STR-CALC")
+    if pads and rule.startswith("Draft grade-beam bearing screen: "):
+        return "V1 เปรียบเทียบเท่านั้น · " + rule + " · ใช้ผลรายฐาน V2 ใน C4 และ STR-CALC"
+    return rule
+
+
 class ValidationReportGenerator(BaseGenerator):
     """Generate X2 Validation Report PDF on unified A4 Portrait."""
 
@@ -152,6 +173,8 @@ class ValidationReportGenerator(BaseGenerator):
                                 outcome = "FAIL" if rule.startswith("RCD violation (") else "WARNING"
                             else:
                                 outcome = "INFO"
+                        if discipline.lower() == "civil" and outcome.upper() == "INFO":
+                            rule = _current_civil_note(rule, data.get("civil_v2") or {})
                         key = (discipline.upper(), rule.strip())
                         if key in seen_warnings:
                             continue

@@ -87,6 +87,23 @@ UTILITY_ROOM = {"id": "utility", "floor_id": "f1", "boundary_points": [
     {"x_m": x, "y_m": y} for x, y in ((0.0, 0.0), (1.25, 0.0), (1.25, 2.2), (0.0, 2.2))]}
 
 
+def test_kitchen_outlet_below_window_uses_free_wall_and_preserves_identity():
+    house = _utility_house("left")
+    house["rooms"][0]["room_type"] = "kitchen"
+    draft = _outlet(0.8, 2.035, "utility")
+    draft.properties["host_wall_segment_id"] = "back"
+    layout = {"assumed_mm": {"counter_top": 850.0}, "fixtures": [
+        {"room_id": "utility", "counters_m": {"back": [0, 1.6, 1.25, 2.2]}}]}
+    blocked = with_counter_outlets(ElectricalPlacementModel((draft,), (), "old"), layout,
+                                   house["walls"], house["openings"], {"utility": "f1"})
+    assert blocked.placements[0].properties["counter_review"]["result"] == "WINDOW_ABOVE"
+    moved = with_utility_outlets(blocked, house, [UTILITY_ROOM], {}).placements[0]
+    assert moved.id == draft.id and moved.label == draft.label
+    assert moved.properties["host_wall_segment_id"] not in ("left", "back")
+    assert moved.properties["mounting_height_m"] == pytest.approx(1.10)
+    assert moved.properties["counter_review"]["result"] == "MOVED_TO_SIDE_WALL"
+
+
 @pytest.mark.parametrize("bathroom", ["left", "right"])
 def test_utility_outlet_under_a_window_moves_to_the_dry_side_wall(bathroom: str) -> None:
     from app.services.calculators.utility_room import utility_rooms

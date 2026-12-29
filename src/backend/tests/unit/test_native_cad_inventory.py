@@ -14,6 +14,78 @@ from app.services.generators.cad_archive_integrity import (
 )
 
 
+@pytest.mark.parametrize("name, height, angle", [("A", 150, 0), ("3", 250, 90), ("12", 375, 135)])
+def test_grid_axis_uses_stable_baseline_after_transform_and_paper_sizing(name, height, angle):
+    import io
+    import math
+
+    import ezdxf
+    from ezdxf.enums import TextEntityAlignment
+    from ezdxf.math import Matrix44
+
+    from app.services.generators.dxf_instance_attributes import add_grid_label, center_grid_axis
+
+    doc = ezdxf.new("R2010")
+    doc.blocks.new("SC_A_GRID_HEAD").add_circle((0, 0), 120)
+    head = doc.modelspace().add_blockref("SC_A_GRID_HEAD", (2075, 14275), dxfattribs={"layer": "A-GRID"})
+    add_grid_label(head, name)
+    label = head.get_attrib("AXIS")
+    assert label.get_align_enum() == TextEntityAlignment.CENTER
+    assert label.dxf.align_point.y == pytest.approx(14275 - label.dxf.height / 2)
+    head.transform(Matrix44.z_rotate(math.radians(angle)))
+    label.dxf.height = height
+    center_grid_axis(label, head.dxf.insert)
+    center_grid_axis(label, head.dxf.insert)
+    stream = io.StringIO()
+    doc.write(stream)
+    stream.seek(0)
+    saved = next(iter(ezdxf.read(stream).modelspace().query("INSERT")))
+    axis = saved.get_attrib("AXIS")
+    assert axis.dxf.owner == saved.dxf.handle and axis.dxf.layer == saved.dxf.layer
+    assert axis.dxf.text == name and axis.dxf.height == height and axis.dxf.rotation == 0
+    assert axis.get_align_enum() == TextEntityAlignment.CENTER
+    assert axis.dxf.align_point.x == pytest.approx(saved.dxf.insert.x)
+    assert axis.dxf.align_point.y + height / 2 == pytest.approx(saved.dxf.insert.y)
+
+
+def test_sheet_score_keeps_source_failures_separate_from_missing_ink():
+    import ezdxf
+
+    from app.services.generators.drawing_sheet_scorecard import _score_sheet
+
+    doc = ezdxf.new("R2010")
+    gap = doc.modelspace().add_text("Unrated drainage", dxfattribs={"layer": "A-ANNO"})
+    gap.set_xdata("SCAFFOLD", [(1000, value) for value in (
+        "ROOF_DRAINAGE_NEEDS_DATA", "sheet_layout=ROOF-PLAN", "source_status=derived_preliminary",
+        "gap_code=ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT")])
+    summary = {"layout_name": "ROOF-PLAN", "model_kind": "roof_plan", "source_status": "preliminary"}
+    report = _score_sheet(doc, summary)
+    assert report["semantic_presence_verdict"] == "FAIL"
+    assert "unresolved_source_markers" in report["hard_failures"]
+    assert report["source_gap_codes"] == ["ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"]
+    trace = next(item for item in report["criteria"] if item["name"] == "no_unresolved_source_markers")
+    assert not trace["pass"]
+    assert trace["evidence"]["source_gaps"] == [{
+        "handle": gap.dxf.handle, "marker": "ROOF_DRAINAGE_NEEDS_DATA",
+        "gap_code": "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"}]
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_readme_matches_delivered_files_even_when_conversion_is_incomplete(monkeypatch, present):
+    bundle = {"manifest.json": b"{}", "floor-1.dxf": b"example", "README-CAD.txt": b""}
+    companions = {"native/trace.json": b"[]"}
+    if present:
+        companions["native/floor-1.dwg"] = b"dwg"
+    monkeypatch.setenv("SCAFFOLD_NATIVE_DWG", "cadcraft")
+    monkeypatch.setattr(native_cad, "_cadcraft_companions", lambda source: companions)
+    native_cad.finalize_cad_inventory(bundle, {"schema": MANIFEST_SCHEMA})
+    note = bundle["README-CAD.txt"].decode("utf-8-sig")
+    assert ("ชุดนี้ไม่มีไฟล์ .dwg" in note) is not present
+    assert ("This package has no .dwg file." in note) is not present
+    assert ("native" in note) is present
+    assert check_archive_inventory(json.loads(bundle["manifest.json"]), bundle)[2] == "COMPLETE_PAYLOAD_HASHES"
+
+
 def test_native_inventory_covers_companions_and_detects_tampering(monkeypatch):
     bundle = {"manifest.json": b"{}", "floor-1.dxf": b"example"}
     manifest = {"schema": MANIFEST_SCHEMA}

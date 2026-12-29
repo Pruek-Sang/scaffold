@@ -118,7 +118,9 @@ def with_utility_outlets(
     details = [(room, hidden) for room in utility_rooms(dict(geometry), rows, []) if (hidden := {
         d["id"] for d in room["devices"] if d["behind_counter"] and d["kind"] == "receptacle"})]
     if not details:
-        return model
+        if not any((d.properties.get("counter_review") or {}).get("result") == "WINDOW_ABOVE"
+                   for d in model.placements):
+            return model
     walls = list(geometry.get("walls") or [])
     openings = list(geometry.get("openings") or [])
     hosts = {str(wall["id"]): wall for wall in walls}
@@ -131,6 +133,33 @@ def with_utility_outlets(
         neighbour = hosts.get(str(hosts[host_id].get("adjacent_wall_segment_id"))) or {}
         return kinds.get(str(neighbour.get("room_id"))) in WET_NEIGHBOURS
 
+    # Kitchens have already passed through with_counter_outlets. Use the same
+    # wall, opening, panel, column and swing checks as for the utility room.
+    for device_id, device in sorted(placed.items()):
+        review = device.properties.get("counter_review") or {}
+        if review.get("result") != "WINDOW_ABOVE" or review.get("basis") != "above_frozen_counter/1":
+            continue
+        key = str(device.room_id)
+        if key not in payload or kinds.get(key) != "kitchen":
+            continue
+        floor_id = str(payload[key]["floor_id"])
+        level = round(review["counter_top_m"] + review["gap_m"], 3)
+        others = [(d.x_m, d.y_m) for i, d in placed.items() if d.room_id == key and i != device_id
+                  and d.mounting == "wall"]
+        old_wall = device.properties.get("host_wall_segment_id")
+        options = [(point, host) for point, host in _wall_device_candidates(
+            key, _room_polygon(dict(payload[key])), [w for w in walls if str(w.get("room_id")) == key], hosts,
+            openings, columns.get(floor_id, ()), level, sample_spacing_m=SIDE_WALL_STEP_M,
+            reserved_host=reserved_host, door_sweeps=sweeps.get(key, ()),
+        ) if host["host_wall_segment_id"] != old_wall and not beside_wet_room(host["host_wall_segment_id"])
+            and not _window_in_front(point, level, floor_id, hosts, openings)
+            and all(math.dist(point, other) >= DEVICE_GAP_M for other in others)]
+        if options:
+            point, host = min(options, key=lambda o: (round(math.dist(o[0], (device.x_m, device.y_m)), 3), o[0]))
+            placed[device_id] = replace(device, x_m=point[0], y_m=point[1], properties={
+                **device.properties, **host, "mounting_height_m": level, "mounting_height_status": "derived_preliminary",
+                "counter_review": {**review, "result": "MOVED_TO_SIDE_WALL", "from_xy_m": [device.x_m, device.y_m],
+                                   "from_wall_segment_id": old_wall}})
     for room, hidden in details:
         key, floor_id = room["room_id"], str(payload[room["room_id"]]["floor_id"])
         top = max(c["height_mm"] for c in room["counters"]) / 1000

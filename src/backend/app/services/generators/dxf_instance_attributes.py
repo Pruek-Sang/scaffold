@@ -127,16 +127,30 @@ def place_symbol(space: Any, name: str, shapes: Sequence[tuple[Any, ...]], at: t
     return instance
 
 
+def center_grid_axis(attribute: Any, center: Any) -> None:
+    """Keep an editable, paper-upright grid label centred through CADCraft DWG.
+
+    CADCraft writes ATTRIB with a baseline vertical alignment even for
+    middle-centred DXF. Set the baseline from the final cap height ourselves.
+    The horizontal centre uses DXF's alignment point, independent of glyph width.
+    """
+    attribute.dxf.rotation = 0.0
+    baseline = (center[0], center[1] - attribute.dxf.height / 2)
+    attribute.set_placement(baseline, align=TextEntityAlignment.CENTER)
+
+
 def add_grid_label(head: Any, name: str) -> None:
     """Name one grid head through its own editable AXIS property."""
     block = head.block()
     if not list(block.attdefs()):
         definition = block.add_attdef("AXIS", insert=(0., 0.), height=150., dxfattribs={"layer": "0", "prompt": "axis"})
-        definition.set_placement((0., 0.), align=TextEntityAlignment.MIDDLE_CENTER)
+        center_grid_axis(definition, (0., 0.))
     head.add_auto_attribs({"AXIS": name})
     for attribute in head.attribs:
         attribute.dxf.owner = head.dxf.handle
         attribute.dxf.layer = head.dxf.layer
+        if attribute.dxf.tag == "AXIS":
+            center_grid_axis(attribute, head.dxf.insert)
 
 
 def show_tag(instance: Any, at: tuple[float, float], height_mm: float, layer: str) -> None:

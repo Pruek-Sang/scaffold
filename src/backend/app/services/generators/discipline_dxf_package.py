@@ -40,7 +40,7 @@ from app.services.generators.cad_package_contract import (
 )
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
 from app.services.generators.dxf_instance_attributes import (
-    FOOTING_ATTRS, add_properties, place_symbol, show_tag, spec_revision,
+    FOOTING_ATTRS, add_properties, center_grid_axis, place_symbol, show_tag, spec_revision,
 )
 from app.services.generators.opening_marks import print_opening_marks
 from app.services.generators.drawing_conventions import (
@@ -914,6 +914,8 @@ def _project_group(
             elif source_entity.dxftype() == "INSERT" and "GRID" in _xdata_values(source_entity):
                 for attribute in target_entity.attribs:
                     attribute.dxf.rotation = 0.0
+                    if attribute.dxf.tag == "AXIS":
+                        center_grid_axis(attribute, target_entity.dxf.insert)
         _restore_xdata(
             source_entity,
             target_entity,
@@ -2387,6 +2389,8 @@ def _normalize_text_for_scale(
             elif entity_type == "INSERT" and "GRID" in _xdata_values(entity):
                 for attribute in entity.attribs:
                     attribute.dxf.height = max(float(attribute.dxf.height), required_model_height)
+                    if attribute.dxf.tag == "AXIS":
+                        center_grid_axis(attribute, entity.dxf.insert)
             elif entity_type == "MTEXT":
                 if float(entity.dxf.get("char_height", 0.0)) < required_model_height:
                     entity.dxf.char_height = required_model_height

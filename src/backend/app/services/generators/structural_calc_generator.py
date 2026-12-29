@@ -69,6 +69,7 @@ from app.services.generators.structural_basis_register import (
     PENDING_HEADERS,
     ROOF_LOAD_HEADERS,
     cover_rows,
+    floor_load_basis,
     floor_load_rows,
     laps_billed,
     material_rows,
@@ -317,6 +318,46 @@ class StructuralCalcGenerator(BaseGenerator):
             "legacy_v1_comparison": baseline,
         }
 
+    @staticmethod
+    def _load_cards(civil: dict[str, Any]) -> list[tuple[str, str, str]]:
+        v2 = civil.get("civil_v2")
+        if not v2:
+            footing = civil["footing"]
+            return [
+                ("น้ำหนักบรรทุกรวม (U2)", f"{civil['load_combinations']['strength_dead_live_kn']:.1f} kN",
+                 f"DL {civil['total_dead_load_kn']:.1f} / LL {civil['total_live_load_kn']:.1f}"),
+                ("ฐานรากเบื้องต้น", f"{footing['width_m']:.2f} m", f"Soil {footing['soil_bearing_kpa']:g} kPa"),
+            ]
+        eq = (v2.get("framing") or {}).get("equilibrium") or {}
+        dead, live = eq.get("applied_dead_kn"), eq.get("applied_live_kn")
+        pads = v2.get("foundations") or []
+        caps = sum(p.get("foundation_type") == "pile_cap" for p in pads)
+        widths = [p["width_m"] for p in pads if p.get("width_m") is not None]
+        size = "ดูรายฐาน ข้อ 6"
+        if widths and len(widths) == len(pads):
+            size = f"B {min(widths):.2f}–{max(widths):.2f} m"
+        return [
+            ("แรงลงโครงสร้าง V2", f"D {dead:.1f} kN" if dead is not None else "D —",
+             f"L {live:.1f} kN" if live is not None else "L —"),
+            ("ฐานราก V2", f"{len(pads)} ฐาน · บนเข็ม {caps}" if pads else "HOLD", size),
+        ]
+
+    @staticmethod
+    def _cover_profile(civil: dict[str, Any]) -> tuple[str, str, str, bool]:
+        """Use the member profile throughout the cover, including the system table."""
+        if isinstance(civil.get("civil_v2"), dict):
+            profile = civil["civil_v2"].get("profile") or {}
+            material, soil = profile.get("materials") or {}, profile.get("soil") or {}
+            grade = material.get("main_rebar_grade")
+            pressure = soil.get("allowable_bearing_kpa")
+        else:
+            material, soil = civil["materials"], civil["footing"]
+            grade = material.get("steel_grade")
+            pressure = soil.get("soil_bearing_kpa")
+        concrete = material.get("concrete_grade_ksc")
+        return (f"{concrete:g} KSC" if concrete is not None else "HOLD", str(grade or "HOLD"),
+                f"{pressure:g} kPa" if pressure is not None else "HOLD", soil.get("soil_test_required") is not False)
+
     def _append_title(
         self,
         story: list[Any],
@@ -326,7 +367,7 @@ class StructuralCalcGenerator(BaseGenerator):
         civil: dict[str, Any],
     ) -> None:
         materials = civil["materials"]
-        footing = civil["footing"]
+        concrete, grade, _, _ = self._cover_profile(civil)
         story.extend(
             [
                 Paragraph("รายการคำนวณโครงสร้างเบื้องต้น · STRUCTURAL CALCULATION REPORT", styles["title"]),
@@ -345,15 +386,13 @@ class StructuralCalcGenerator(BaseGenerator):
                 ),
                 Spacer(1, 2 * mm),
                 *([Paragraph(
-                    "ใช้ผลวิเคราะห์โครงสร้างและฐานรากรายฐานในหัวข้อ 6 เป็นหลัก "
-                    "ค่าเดิมในตารางนี้ใช้เปรียบเทียบเท่านั้น", styles["small"],
+                    "น้ำหนัก D และ L แยกตามผลวิเคราะห์ V2 · ตรวจขนาดและแรงรายฐานในหัวข้อ 6", styles["small"],
                 )] if civil.get("civil_v2") else []),
                 build_kpi_card_row(
                     [
                         ("ระบบโครงสร้าง (System)", str(materials["structural_system"]), f"{civil['floor_count']} ชั้น (Floors)"),
-                        ("คอนกรีต / เหล็ก", f"{materials['concrete_grade_ksc']:g} KSC", str(materials["steel_grade"])),
-                        ("ค่าเดิม V1 (U2)" if civil.get("civil_v2") else "น้ำหนักบรรทุกรวม (U2)", f"{civil['load_combinations']['strength_dead_live_kn']:.1f} kN", f"DL {civil['total_dead_load_kn']:.1f} / LL {civil['total_live_load_kn']:.1f}"),
-                        ("ฐานเดิม V1" if civil.get("civil_v2") else "ฐานรากเบื้องต้น", f"{footing['width_m']:.2f} m", f"Soil {footing['soil_bearing_kpa']:g} kPa"),
+                        ("คอนกรีต / เหล็กเสริมหลัก", concrete, grade),
+                        *self._load_cards(civil),
                     ],
                     total_width=REPORT_PRINTABLE_W,
                 ),
@@ -368,20 +407,20 @@ class StructuralCalcGenerator(BaseGenerator):
         civil: dict[str, Any],
     ) -> None:
         materials = civil["materials"]
-        footing = civil["footing"]
+        concrete, grade, pressure, soil_test = self._cover_profile(civil)
         profile = civil["calculation_profile"]
         story.append(Paragraph("0. สถานะการคำนวณและข้อกำหนดเบื้องต้น (Calculation Status)", styles["h1"]))
         data = [
             ["รายการพารามิเตอร์ (Parameter)", "ค่าอ้างอิง (Value)", "สถานะ (Status)"],
             ["ระบบโครงสร้าง (Structural system)", materials["structural_system"], "Profile-owned"],
-            ["กำลังอัดคอนกรีต (Concrete grade)", f"{materials['concrete_grade_ksc']:g} KSC", "Profile-owned"],
-            ["ชั้นคุณภาพเหล็กเสริม (Steel grade)", materials["steel_grade"], "Profile-owned"],
+            ["กำลังอัดคอนกรีต (Concrete grade)", concrete, "Profile-owned"],
+            ["ชั้นคุณภาพเหล็กเสริม (Steel grade)", grade, "Profile-owned"],
             ["หน่วยความยาว (Length input unit)", "m", "Calculator unit convention"],
             ["หน่วยมวลอุปกรณ์เสริม (Equipment mass unit)", "kg", "Calculator unit convention"],
             ["ขอบเขตข้อมูล (Inventory scope)", str(civil["inventory_scope"]).replace("_", " ").title(), "Frozen Design Run"],
             ["จำนวนชั้น (Floors)", str(civil["floor_count"]), "Frozen Design Run"],
-            ["กำลังรับน้ำหนักดินเบื้องต้น (Soil bearing)", f"{footing['soil_bearing_kpa']:g} kPa", "Preliminary"],
-            ["การเจาะสำรวจดิน (Soil test)", "REQUIRED (ต้องเจาะสำรวจ)" if footing["soil_test_required"] else "Provided", "Gate"],
+            ["กำลังรับน้ำหนักดินเบื้องต้น (Soil bearing)", pressure, "Soil profile V2" if civil.get("civil_v2") else "Preliminary"],
+            ["การเจาะสำรวจดิน (Soil test)", "REQUIRED (ต้องเจาะสำรวจ)" if soil_test else "Provided", "Gate"],
             ["แหล่งที่มาโปรไฟล์ (Profile source)", str(profile["source_status"]).replace("_", " ").title(), str(profile.get("standard_profile_version") or "compatibility")],
         ]
         self._append_table(story, data, [48 * mm, 66 * mm, 48 * mm])
@@ -667,7 +706,7 @@ class StructuralCalcGenerator(BaseGenerator):
         parts: list[tuple[str, list[str], list[list[str]], list[float]]] = [
             ("5.1 วัสดุและชั้นคุณภาพ", MATERIAL_HEADERS, material_rows(civil_v2, roof_register), [44, 54, 40, 40]),
             ("5.2 ระยะหุ้มเหล็ก", COVER_HEADERS, cover_rows(civil_v2), [74, 40, 64]),
-            ("5.3 น้ำหนักบนพื้นที่ใช้ออกแบบ · D รวมน้ำหนักพื้น ไม่รวมผนังและคาน",
+            (f"5.3 น้ำหนักบนพื้นที่ใช้ออกแบบ · {floor_load_basis(civil_v2)}",
              FLOOR_LOAD_HEADERS, floor_load_rows(civil_v2), [78, 30, 30, 40]),
             ("5.4 แรงบนผืนหลังคาที่ใช้ตรวจแป (kN/m²)", ROOF_LOAD_HEADERS, roof_load_rows(civil_v2),
              [48, 26, 26, 26, 26, 26]),
@@ -815,6 +854,12 @@ class StructuralCalcGenerator(BaseGenerator):
                         for identity, section in register["roofs"].items())
         for title, section in sections:
             story.append(Paragraph(escape(title), styles["h1"]))
+            if section is register.get("policy"):
+                story.append(Paragraph(
+                    "เกรดวัสดุในตารางนี้เป็นค่าเริ่มต้นของทะเบียนหลังคา "
+                    "ตรวจเกรดที่ใช้กับชิ้นส่วนในตารางผลวิเคราะห์รายหลังคา "
+                    "ส่วนกำลังเหล็กแปดูแบบ A7 และข้อ 5.1", styles["ref"],
+                ))
             status = section.get("load_basis_status")
             if status is not None:
                 text = f"Load basis {status} | Frame {section['frame_source_sha256'][:8]}"
@@ -833,6 +878,8 @@ class StructuralCalcGenerator(BaseGenerator):
                 if shown_value == "urban_suburban":
                     shown_value = "เขตเมืองและชานเมือง"
                 shown_unit = "" if row["unit"] == "1" else f" {row['unit']}"
+                if row.get("source_field") in ("material_defaults.steel_grade", "material_defaults.concrete_grade"):
+                    shown_unit += " · ค่าตั้งต้น"
                 rows.append([
                     Paragraph(escape(parameter_names.get(row["parameter"], row["parameter"])), cell_style),
                     Paragraph(escape(shown_value + shown_unit), cell_style),
@@ -1383,19 +1430,23 @@ class StructuralCalcGenerator(BaseGenerator):
             self._append_table(story, rows, [width * mm for width in (18, 22, 20, 34, 34, 32, 18)])
         spans = [row for row in slabs if row.get("design_span")]
         if spans:
-            rows = [["Panel", "Beam bay", "Span (m)", "qu (kPa)", "M / phiMn (kNm/m)", "Issued bars", "Room only", "Note"]]
+            rows = [["Panel", "Basis", "Span (m)", "qu (kPa)", "M / phiMn (kNm/m)", "Issued bars", "Room only", "Note"]]
             for row in spans:
                 basis = row["design_span"]
                 note = ("Opening" if basis["opening_m2"] > 0 else "" if basis["regular"] else "Shape")
+                short, long = ((basis["short_m"], basis["long_m"]) if basis["governs"]
+                               else sorted((row["lx_m"], row["ly_m"])))
                 rows.append([
-                    row["panel_id"], basis["bay"], f"{basis['short_m']:.2f} x {basis['long_m']:.2f}",
+                    row["panel_id"], basis["bay"] if basis["governs"] else "Room",
+                    f"{short:.2f} x {long:.2f}",
                     f"{row['qu_kpa']:.2f}", f"{max(row['mu_pos_knm_m'], row['mu_neg_knm_m']):.2f} / {row['phi_mn_knm_m']:.2f}",
                     f"DB{row['bar_diameter_mm']}@{row['bar_spacing_mm']}", f"@{basis['room_bar_spacing_mm']}",
                     note if row["passed"] else "REVIEW",
                 ])
             story.append(Paragraph("Suspended slab checks between real beams", styles["h2"]))
             story.append(Paragraph(
-                "Room edges are not supports. Bars follow the governing beam bay. Openings and irregular bays keep this "
+                "Room edges are not supports. Room identifies a retained room check, grid axes a governing beam bay. "
+                "Openings and irregular bays keep this "
                 "as a lower limit and still need a trimmer design. "
                 + ("The takeoff counts a lap or an anchorage at each room edge. An engineer confirms the splice positions."
                    if laps_billed(civil_v2) else "Bar laps across rooms are not in the takeoff."),

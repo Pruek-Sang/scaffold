@@ -3101,7 +3101,10 @@ async def test_rcp_roof_and_site_features_are_source_linked() -> None:
     assert auxiliary["SITE-PLAN"]["entity_count"] >= 20
 
     scorecards = _read_sheet_scorecards(generated.content)
-    assert scorecards["schema"] == "scaffold.drawing_sheet_scorecards/2"
+    assert scorecards["schema"] == "scaffold.drawing_sheet_scorecards/3"
+    assert scorecards["failure_details"]
+    assert all({"source_gap_codes", "semantic_presence_score", "required_score", "failed_categories"}
+               <= detail.keys() for detail in scorecards["failure_details"])
     # This legacy input has no frozen roof; a fabricated triangle formerly
     # supplied enough markers to turn this semantic-only test green.
     assert scorecards["semantic_presence_verdict"] == "FAIL"

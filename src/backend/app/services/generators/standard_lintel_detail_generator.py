@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import io
+from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.calculators.opening_detail import opening_details
+from app.services.calculators.opening_detail import BEARING, SILL_DEPTH, opening_details
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag
 from app.services.generators.opening_detail_sheets import draw_lintel_sheets
@@ -32,6 +33,34 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+
+
+def _section_examples(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Show one identified section per role, never a default bar in place of a missing design."""
+    examples = {}
+    for role in ("post", "design"):
+        for row in rows:
+            part = (row["lintel"] or {}).get(role)
+            if part:
+                examples[role] = {
+                    "opening_id": row["id"], "floor": row["floor"], "number": row["number"],
+                    **{key: part[key] for key in ("code", "section_mm", "bars", "links", "passed")},
+                }
+                break
+    return examples
+
+
+def _example_rows(examples: dict[str, dict[str, Any]]) -> list[tuple[str, str, str]]:
+    result = []
+    for role, name in (("post", "เสาเอ็น"), ("design", "ทับหลัง")):
+        part = examples.get(role)
+        if not part:
+            result.append((name, "–", "ไม่มีในตาราง"))
+            continue
+        b, h = part["section_mm"]
+        steel = f"{part['bars']} {part['links']}" if part["bars"] else "HOLD"
+        result.append((f"{name} {part['code']}", f"{b}×{h}", steel))
+    return result
 
 
 class StandardLintelDetailGenerator(BaseGenerator):
@@ -66,6 +95,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
         # A frozen Run also gets the lintel of each opening. An input without floors keeps the standard sheet only.
         geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
         openings = opening_details(geometry) if input_data.dxf_composition is not None and geometry.get("floors") else []
+        examples = _section_examples(openings) if openings else None
 
         plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
             c,
@@ -92,17 +122,17 @@ class StandardLintelDetailGenerator(BaseGenerator):
 
         # Detail 1 (Top-Left): Door Opening Stiffener & Lintel Elevation
         self._draw_opening_detail_box(
-            c, px, py + bot_h + gap, half_w, top_h, is_window=False, reg=reg, bold=bold
+            c, px, py + bot_h + gap, half_w, top_h, is_window=False, reg=reg, bold=bold, scheduled=bool(openings)
         )
         # Detail 2 (Top-Right): Window Opening Stiffener, Top Lintel & Sill Lintel Elevation
         self._draw_opening_detail_box(
-            c, px + half_w + gap, py + bot_h + gap, half_w, top_h, is_window=True, reg=reg, bold=bold
+            c, px + half_w + gap, py + bot_h + gap, half_w, top_h, is_window=True, reg=reg, bold=bold,
+            scheduled=bool(openings)
         )
-        # Detail 3 (Bottom-Full): Cross-Sections of Stiffener Column (100x100) & Lintel Beam (100x150) + Wall Joint
-        self._draw_section_details_box(c, px, py, pw, bot_h, reg=reg, bold=bold)
+        self._draw_section_details_box(c, px, py, pw, bot_h, reg=reg, bold=bold, examples=examples)
 
         # Right panel: Rebar Schedule & Construction Standard Notes
-        rebar_rows = [
+        rebar_rows = _example_rows(examples) if examples is not None else [
             ("เสาเอ็น (SC)", "100 × 100 มม.", "2-DB12 / ป. RB6@0.15"),
             ("ทับหลังบน (LT)", "100 × 150 มม.", "2-DB12 / ป. RB6@0.15"),
             ("ทับหลังล่าง (SL)", "100 × 100 มม.", "2-RB9 / ป. RB6@0.20"),
@@ -115,8 +145,8 @@ class StandardLintelDetailGenerator(BaseGenerator):
             sx,
             sy + sh,
             sw,
-            section_title="รายการเหล็กเสริม (REBAR)",
-            headers=("องค์ประกอบ", "หน้าตัด", "เหล็กเสริม"),
+            section_title="ตัวอย่างจากตารางรายช่อง (มม.)" if openings else "รายการเหล็กเสริม (REBAR)",
+            headers=("องค์ประกอบ", "หน้าตัด", "เหล็กและปลอก" if openings else "เหล็กเสริม"),
             rows=rebar_rows,
             col_ratios=(0.30, 0.30, 0.40),
             typo=typo,
@@ -130,7 +160,13 @@ class StandardLintelDetailGenerator(BaseGenerator):
             sw,
             section_title="ข้อกำหนดงานก่ออิฐ (NOTES)",
             notes=[
-                *(["ขนาดและเหล็กของแต่ละช่องให้ใช้ตาราง A-24/2 เป็นต้นไป แผ่นนี้แสดงวิธีทำเท่านั้น"] if openings else []),
+                "รูปด้านแสดงตำแหน่งเท่านั้น เลือกรหัส L และ P ของแต่ละช่องจาก A-24/2 เป็นต้นไป",
+                *(f"{part['code']} · ชั้น {part['floor']} ช่อง {part['number']}"
+                  + (" · HOLD" if not part["passed"] else "") for part in examples.values()),
+                *(["เหล็กทับหลังในตารางเป็นเหล็กล่าง เหล็กบน 2-RB9 ตามตารางรายช่อง"] if "design" in examples else []),
+                f"ระยะฝากอ้างอิง {BEARING} มม. ต่อข้าง ดูระยะจริงและจุดต่อของแต่ละช่อง",
+                "รูปตัดแสดงจำนวนเหล็กตามรหัส ไม่ใช้วัดระยะหุ้มและจุดยึด · Engineering HOLD",
+            ] if examples is not None else [
                 "1. ผนังยาวเกิน 3.0 ม. หรือพื้นที่เกิน 9 ตร.ม. ต้องมีเสาเอ็น–ทับหลัง",
                 "2. ช่องเปิดประตู/หน้าต่าง ต้องมีเสาเอ็นขนาบ และทับหลังบน–ล่าง",
                 "3. เสียบเหล็กหนวดกุ้ง RB6 ลึก 75 มม. เข้าเสา ค.ส.ล. ทุก 40 ซม.",
@@ -159,6 +195,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
                 "sheet_orientation": "landscape",
                 "sheet_count": 1 + len(lintel_pages),
                 **({"opening_lintels": lintel_pages} if lintel_pages else {}),
+                **({"section_examples": examples} if examples is not None else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),
@@ -180,6 +217,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
         is_window: bool,
         reg: str,
         bold: str,
+        scheduled: bool = False,
     ) -> None:
         c.saveState()
         c.setFillColor(colors.white)
@@ -306,20 +344,22 @@ class StandardLintelDetailGenerator(BaseGenerator):
         # Crisp Thai engineering callouts
         c.setFont(bold, 7.6)
         c.setFillColor(ACCENT_NAVY)
-        note(op_y + op_h + lintel_h + 1.5 * mm, "คานทับหลัง ค.ส.ล. 100×150 มม. (2-DB12)", bold, 7.6)
+        lintel_label = "ทับหลังบน · ดูรหัส L รายช่อง" if scheduled else "คานทับหลัง ค.ส.ล. 100×150 มม. (2-DB12)"
+        note(op_y + op_h + lintel_h + 1.5 * mm, lintel_label, bold, 7.6)
         label_left = op_x + op_w + stiff_w
         label_right = wx0 + ww
         label_center = (label_left + label_right) / 2
         label_bottom = wy0 + wh * 3 / 7
         label_band = wh / 7
-        labels = ("เสาเอ็น", "100×100", "2-DB12", "RB6@0.15")
+        labels = ("เสาเอ็น", "รหัส P", "ตามตาราง", "รายช่อง") if scheduled else ("เสาเอ็น", "100×100", "2-DB12", "RB6@0.15")
         c.setFillColor(SURFACE_ZEBRA)
         c.rect(label_left + 1, label_bottom + 2, label_right - label_left - 2, label_band - 4, fill=1, stroke=0)
         c.setFillColor(ACCENT_NAVY)
         for index, label in enumerate(labels, start=1):
             c.drawCentredString(label_center, label_bottom + label_band * (1 - index / 5), label)
         if is_window:
-            note(op_y - 8.5 * mm, "ทับหลังล่าง 100×100 มม. + ร่องหยดน้ำ", bold, 7.6)
+            sill = f"ทับหลังล่างสูง {SILL_DEPTH} มม. เมื่อมีในตาราง" if scheduled else "ทับหลังล่าง 100×100 มม. + ร่องหยดน้ำ"
+            note(op_y - 8.5 * mm, sill, bold, 7.6)
         c.setFont(reg, 7.2)
         c.setFillColor(INK_SECONDARY)
         note(wy0 + 3.0 * mm, "เหล็กหนวดกุ้ง RB6 @ 0.40 ม.", reg, 7.2)
@@ -336,6 +376,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
         *,
         reg: str,
         bold: str,
+        examples: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         c.saveState()
         c.setFillColor(colors.white)
@@ -348,25 +389,33 @@ class StandardLintelDetailGenerator(BaseGenerator):
         c.rect(x, y + h - bar_h, w, bar_h, fill=1, stroke=0)
         c.setFont(bold, 9.2)
         c.setFillColor(colors.white)
-        c.drawString(x + 3.5 * mm, y + h - 6.2 * mm, "03 · รูปตัดเสาเอ็น–ทับหลัง 1:10 / รอยต่อหัวผนัง NTS")
+        scale = "NTS" if examples is not None else "1:10"
+        c.drawString(x + 3.5 * mm, y + h - 6.2 * mm, f"03 · รูปตัดเสาเอ็น–ทับหลัง {scale} / รอยต่อหัวผนัง NTS")
 
         col_w = w / 3.0
-        # Sub-detail A: Stiffener Column 100x100 section
-        self._draw_rebar_section(
-            c, x + 6 * mm, y + 8 * mm, col_w - 12 * mm, h - bar_h - 14 * mm,
-            sec_w_mm=100, sec_h_mm=100,
-            title="รูปตัดเสาเอ็น (SC 100×100 มม.)",
-            bars_text="เหล็กยืน 2-DB12 · เหล็กปลอก RB6@0.15 ม.",
-            reg=reg, bold=bold,
-        )
-        # Sub-detail B: Lintel Beam 100x150 section
-        self._draw_rebar_section(
-            c, x + col_w + 6 * mm, y + 8 * mm, col_w - 12 * mm, h - bar_h - 14 * mm,
-            sec_w_mm=100, sec_h_mm=150,
-            title="รูปตัดคานทับหลัง (LT 100×150 มม.)",
-            bars_text="เหล็กนอน 2-DB12 · เหล็กปลอก RB6@0.15 ม.",
-            reg=reg, bold=bold,
-        )
+        for i, (role, label) in enumerate((("post", "เสาเอ็น"), ("design", "คานทับหลัง"))):
+            left = x + i * col_w + 6 * mm
+            if examples is None:
+                b, depth = 100, (100 if i == 0 else 150)
+                title = f"รูปตัด{label} ({'SC' if i == 0 else 'LT'} {b}×{depth} มม.)"
+                bars = ("เหล็กยืน" if i == 0 else "เหล็กนอน") + " 2-DB12 · เหล็กปลอก RB6@0.15 ม."
+            else:
+                part = examples.get(role)
+                if not part or not part["bars"]:
+                    c.setFont(reg, 9)
+                    c.setFillColor(INK_PRIMARY)
+                    status = f"{part['code']} · HOLD" if part else "ไม่มีในตารางรายช่อง"
+                    c.drawCentredString(x + (i + .5) * col_w, y + h / 2, f"{label} · {status}")
+                    continue
+                b, depth = part["section_mm"]
+                title = f"{label} {part['code']} · ชั้น {part['floor']} ช่อง {part['number']}"
+                main = f"ยืน {part['bars']}" if i == 0 else f"บน 2-RB9 · ล่าง {part['bars']}"
+                bars = f"{main} · ปลอก {part['links']} มม."
+            self._draw_rebar_section(
+                c, left, y + 8 * mm, col_w - 12 * mm, h - bar_h - 14 * mm,
+                sec_w_mm=b, sec_h_mm=depth, title=title, bars_text=bars, reg=reg, bold=bold,
+                scheduled=examples is not None,
+            )
         # Sub-detail C: Wall-Head Flexible Joint under RC Slab/Beam
         jx = x + 2 * col_w + 6 * mm
         jy = y + 8 * mm
@@ -415,6 +464,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
         bars_text: str,
         reg: str,
         bold: str,
+        scheduled: bool = False,
     ) -> None:
         c.saveState()
         c.setFillColor(SURFACE_CARD)
@@ -424,7 +474,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
         c.setFillColor(SLATE_HEADER)
         c.drawCentredString(x + w / 2.0, y + h - 6 * mm, title)
 
-        sc = mm / 10
+        sc = min((w - 32 * mm) / sec_w_mm, (h - 28 * mm) / sec_h_mm) if scheduled else mm / 10
         rw = sec_w_mm * sc
         rh = sec_h_mm * sc
         rx = x + (w - rw) / 2.0
@@ -435,15 +485,17 @@ class StandardLintelDetailGenerator(BaseGenerator):
         c.setLineWidth(1.0)
         c.rect(rx, ry, rw, rh, fill=1, stroke=1)
         # Stirrup loop
-        cov = max(2.2 * mm, rw * 0.16)
+        cov = min(rw, rh) * 0.16 if scheduled else max(2.2 * mm, rw * 0.16)
         c.setStrokeColor(ACCENT_NAVY)
         c.setLineWidth(0.9)
         c.rect(rx + cov, ry + cov, rw - 2 * cov, rh - 2 * cov, fill=0, stroke=1)
-        # Two bars as called out. Bar placement and cover are schematic.
+        # Current post designs have four corner bars. Lintels have two bottom bars and two hangers.
         c.setFillColor(INK_PRIMARY)
-        bar_y = ry + (rh / 2.0 if sec_w_mm == sec_h_mm else cov + 1.2 * mm)
-        for bar_x in (rx + cov + 1.2 * mm, rx + rw - cov - 1.2 * mm):
-            c.circle(bar_x, bar_y, 0.6 * mm, fill=1, stroke=0)
+        inset = cov + (min(1.2 * mm, min(rw, rh) * .1) if scheduled else 1.2 * mm)
+        rows = (inset, rh - inset) if scheduled else (rh / 2 if sec_w_mm == sec_h_mm else inset,)
+        for bar_y in rows:
+            for bar_x in (inset, rw - inset):
+                c.circle(rx + bar_x, ry + bar_y, min(.6 * mm, inset / 3), fill=1, stroke=0)
         # Dimension labels
         c.setFont(bold, 7.4)
         c.setFillColor(INK_PRIMARY)

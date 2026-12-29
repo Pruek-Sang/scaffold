@@ -75,16 +75,27 @@ def cover_rows(civil_v2: Mapping[str, Any]) -> list[Row]:
              _COVERS.get(key, ("", "C4"))[1]] for key, value in covers.items()]
 
 
+def floor_load_basis(civil_v2: Mapping[str, Any]) -> str:
+    """Identify the wall share already contained in D without adding a second weight."""
+    rooms = civil_v2["framing"]["room_loads"]
+    if any(room.get("provisional_wall_dead_kn") for room in rooms):
+        return "D รวมพื้น ผิว งานระบบและค่าเผื่อผนังรายห้อง ไม่รวมคาน"
+    if rooms and all(room.get("partition_deduplicated") for room in rooms):
+        return "D รวมพื้น ผิว งานระบบ แยกผนังที่ลงคานและน้ำหนักคาน"
+    return "D รวมพื้น ผิว งานระบบและค่าเผื่อผนังถ้ามี ไม่รวมคาน"
+
+
 def floor_load_rows(civil_v2: Mapping[str, Any]) -> list[Row]:
-    """One row for each room type, load and support. The slab weight is inside D."""
-    grouped: dict[tuple[str, float, float, str], int] = {}
+    """Keep rows separate when a frozen allowance applies to only some rooms."""
+    grouped: dict[tuple[str, float, float, str, float], int] = {}
     for room in civil_v2["framing"]["room_loads"]:
         key = (str(room["room_type"]), float(room["dead_load_kn_m2"]), float(room["live_load_kn_m2"]),
-               str(room["support_path"]))
+               str(room["support_path"]), float(room.get("provisional_wall_dead_kn") or 0.0))
         grouped[key] = grouped.get(key, 0) + 1
-    return [[f"{humanize_room_type(kind)} · {count} ห้อง", f"{dead:.3f}", f"{live:.3f}",
+    return [[f"{humanize_room_type(kind)} · {count} ห้อง" + (f" · ผนัง {wall:g} kN/ห้อง" if wall else ""),
+             f"{dead:.3f}", f"{live:.3f}",
              "พื้นวางบนดิน" if path == "slab_on_ground" else "พื้นถ่ายลงคาน"]
-            for (kind, dead, live, path), count in sorted(grouped.items())]
+            for (kind, dead, live, path, wall), count in sorted(grouped.items())]
 
 
 def roof_load_rows(civil_v2: Mapping[str, Any] | None) -> list[Row]:

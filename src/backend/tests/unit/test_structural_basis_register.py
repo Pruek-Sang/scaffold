@@ -51,6 +51,17 @@ MUJI = _bundle(
 )
 
 
+def test_cover_uses_member_loads_and_caps_not_the_legacy_footing():
+    from app.services.generators.structural_calc_generator import StructuralCalcGenerator
+
+    cards = StructuralCalcGenerator._load_cards({"footing": {"width_m": 2.25}, "civil_v2": {
+        "framing": {"equilibrium": {"applied_dead_kn": 248.3, "applied_live_kn": 71.1}},
+        "foundations": [{"foundation_type": "pile_cap", "width_m": 1.2}, {"width_m": 1.5}],
+    }})
+    assert cards[0][1:] == ("D 248.3 kN", "L 71.1 kN")
+    assert cards[1][1:] == ("2 ฐาน · บนเข็ม 1", "B 1.20–1.50 m")
+
+
 def test_materials_come_from_the_design_profile():
     rows = {row[0]: row[1] for row in material_rows(HIP)}
     assert rows["คอนกรีตโครงสร้าง คสล."] == "fc' 240 KSC ทรงกระบอก = 23.54 MPa"

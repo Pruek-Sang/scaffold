@@ -289,7 +289,11 @@ class _Site:
                     "lid_m": round(max(0.0, inlet_z + 0.25), 3),
                     "house_gap_m": round(treatment.distance(self.house), 3),
                     "boundary_gap_m": round(min(ts, lot.width - ts, tv, lot.depth - tv) - body / 2, 3)},
-                "shallowest_drain_cover_m": round(TREATMENT_DROP_M - inlet_z - main.radius, 3)}
+                # Cover to the crown, including the house outlet before the treatment drop.
+                "shallowest_drain_cover_m": round(-max(
+                    *(p[2] for p in main.points),
+                    *(p[2] for pipe in pipes for p in pipe["points"]),
+                ) - main.radius, 3)}
 
     def water(self, rows: list[dict[str, Any]], sanitary: dict[str, Any], electrical: dict[str, Any]) -> dict[str, Any]:
         """Water connection, meter, storage tank, pump, then a tee on the ground-floor header."""
@@ -376,17 +380,36 @@ class _Site:
         near, top = s + side * (width / 2 + 0.15), self.floor + tall - 0.15
         if (self.water_s - near) * side < 0:
             return None
-        buried = [(entry_s, 0.0), (entry_s, METER_M), (self.water_s, METER_M), (self.water_s, v), (near, v)]
+        # Keep the serviceable buried run outside the ground-floor envelope.
+        # The original side yard can reach a tank on the far side via the rear yard.
+        low, front, high, back = self.house.bounds
+        clear = BODY_GAP_M + radius
+        envelope = box(low, front, high, back).buffer(radius)
+        start = [(entry_s, 0.0), (entry_s, METER_M), (self.water_s, METER_M)]
+        paths = [[*start, (self.water_s, v), (near, v)]]
+        for turn in (back + clear, front - clear):
+            if METER_M < turn < self.lot.depth - clear:
+                paths.append([*start, (self.water_s, turn), (near, turn), (near, v)])
+        for buried in paths:
+            if LineString(buried).intersects(envelope):
+                continue
+            if self._buried_obstruction(buried):
+                continue
+            points = self.lot.world([*((*p, -BURIED_WATER_M) for p in buried), (near, v, top),
+                                     (s + side * width / 2, v, top)])
+            if self.router.blocked_by(points, radius, "site-water") is None:
+                return points
+        return None
+
+    def _buried_obstruction(self, buried: list[XY]) -> bool:
         for a, b in pairwise(buried):
             leg = LineString([a, b])
             if any(leg.distance(line) < WATER_ABOVE_DRAIN_M and -BURIED_WATER_M < level + WATER_ABOVE_DRAIN_M
                    for line, level in self.drains):
-                return None
+                return True
             if self.treatment is not None and leg.distance(self.treatment) < BODY_GAP_M:
-                return None
-        points = self.lot.world([*((*p, -BURIED_WATER_M) for p in buried), (near, v, top),
-                                 (s + side * width / 2, v, top)])
-        return points if self.router.blocked_by(points, radius, "site-water") is None else None
+                return True
+        return False
 
 
 def _pipe(key: str, system: str, first: str, last: str, dn: int, material: str | None, slope: str | None,
