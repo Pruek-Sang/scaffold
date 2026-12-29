@@ -492,6 +492,7 @@ def test_docs_r2_mode_reaches_only_the_bound_gateway(monkeypatch):
     assert r.candidate(r.GATEWAY, "image", "t1", "old") == (revision, "https://t1.run.app")
     flags = [arg for arg in calls[0] if arg.startswith("--update-env-vars=")]
     assert flags == ['--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"],SCAFFOLD_AGY_DOCS_R2_MODE=dual']
+    assert "--timeout=900s" in calls[0]
 
 
 @pytest.mark.parametrize("live,allowed", [("dual", True), ("read_only", False), (None, False)])

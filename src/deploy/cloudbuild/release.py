@@ -593,6 +593,9 @@ def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]
             "--startup-probe=httpGet.path=/health,httpGet.port=8080,timeoutSeconds=5,"
             "periodSeconds=10,failureThreshold=20"
         ]
+    if name == GATEWAY:
+        # A complete CAD package can take longer than the default five minutes.
+        extra.append("--timeout=900s")
     if name == GATEWAY and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         # Only the direct Cloud Run ingress peer observed on this service.
         extra.append(
