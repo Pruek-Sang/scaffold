@@ -2101,8 +2101,28 @@ def _render_document(
     return result, content, metadata
 
 
+def _new_batch(codes: Sequence[str]) -> dict[str, Any]:
+    """Columns of a batch that waits for its first worker."""
+    new_id = uuid.uuid4()
+    return {
+        "batch_id": new_id, "pending_batch_id": new_id, "status": "processing",
+        "expires_at": func.now() + _EXPORT_LEASE,
+        "failed_codes": [], "pending_codes": list(codes), "attempts": 0, "worker_id": None, "failure": None,
+    }
+
+
 class ExportService:
     """Service for generating and managing document exports."""
+
+    async def queue_documents(self, db: AsyncSession, run_id: uuid.UUID) -> None:
+        """Ask for every document of a new run in the transaction that completes it.
+
+        The caller commits. The run and its request for documents are then saved together or not at
+        all, so a server that stops right after the commit leaves a batch that recovery continues.
+        """
+        await db.execute(insert(ExportBatch).values(
+            design_run_id=run_id, **_new_batch(_document_order())).on_conflict_do_nothing(
+                index_elements=[ExportBatch.design_run_id]))
 
     async def claim_batch(
         self, db: AsyncSession, run_id: uuid.UUID, codes: Sequence[str] | None = None,
@@ -2116,12 +2136,7 @@ class ExportService:
         if unknown:
             raise ValueError(f"Unknown document code: {', '.join(unknown)}")
         wanted = _document_order() if codes is None else list(dict.fromkeys(codes))
-        new_id = uuid.uuid4()
-        fresh: dict[str, Any] = {
-            "batch_id": new_id, "pending_batch_id": new_id, "status": "processing",
-            "expires_at": func.now() + _EXPORT_LEASE,
-            "failed_codes": [], "pending_codes": wanted, "attempts": 0, "worker_id": None, "failure": None,
-        }
+        fresh = _new_batch(wanted)
         created = await db.scalar(insert(ExportBatch).values(design_run_id=run_id, **fresh).on_conflict_do_nothing(
             index_elements=[ExportBatch.design_run_id]).returning(ExportBatch.batch_id))
         if created is not None:
@@ -2145,7 +2160,7 @@ class ExportService:
             for name, value in fresh.items():
                 setattr(row, name, value)
             await db.commit()
-            return new_id, True
+            return fresh["batch_id"], True
         batch_id = row.batch_id
         if not tracked:
             # The older server that works on it makes every document.
@@ -2335,6 +2350,23 @@ class ExportService:
             failure=reason[:500] if reason else None,
         ).execution_options(synchronize_session=False))
         await db.commit()
+
+    async def current_batch(self, db: AsyncSession, run_id: uuid.UUID) -> dict[str, Any] | None:
+        """Name the batch of a run, for a reader that did not start it."""
+        row = (await db.execute(select(
+            ExportBatch.batch_id, ExportBatch.pending_codes, ExportBatch.failed_codes,
+            (ExportBatch.pending_batch_id == ExportBatch.batch_id).label("tracked"),
+        ).where(ExportBatch.design_run_id == run_id))).one_or_none()
+        if row is None:
+            return None
+        status = await self.batch_status(db, run_id, row.batch_id)
+        if status is None:  # Another request replaced the batch between the two reads.
+            return None
+        issued = set(await db.scalars(select(Export.export_metadata["document_code"].astext).where(
+            Export.design_run_id == run_id, Export.export_metadata["batch_id"].astext == str(row.batch_id))))
+        # The older server makes every document and keeps no list.
+        codes = issued.union(row.pending_codes, row.failed_codes) if row.tracked else set(DOCUMENT_GENERATORS)
+        return {**status, "document_count": len(codes)}
 
     async def batch_status(
         self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,

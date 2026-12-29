@@ -5,6 +5,10 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_entry_levels_name_their_source_and_refuse_a_wrong_order",
+        "tests/test_automatic_documents.py::test_documents_are_queued_with_the_run_or_not_at_all",
+        "tests/test_automatic_documents.py::test_a_server_that_stops_after_the_commit_loses_no_document",
+        "tests/test_automatic_documents.py::test_one_hip_confirmation_without_stair_input_issues_the_stair_sheets",
         "tests/api/test_brief_configuration.py::test_layout_source_queries_preserve_keys_and_scope",
         "tests/api/test_brief_configuration.py::test_batch_metadata_rejects_superseded_documents",
         "tests/unit/test_layout_reviews.py::test_layout_gate_reads_are_scoped_to_one_evaluation",

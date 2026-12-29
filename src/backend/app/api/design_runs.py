@@ -13,20 +13,24 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.money import sum_thb
 from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
+from app.models.drawing_export import ExportBatch
 from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
+from app.services import document_jobs
 from app.services.calculators.optional_scope import OptionalDraft, OptionalReview, optional_context, optional_review
 from app.security.project_access import (
     AccessPolicy,
@@ -53,6 +57,7 @@ from app.services.design_runs import (
 )
 
 router = APIRouter(tags=["Design Runs"])
+logger = logging.getLogger("scaffold.api.design_runs")
 
 
 # ── POST /projects/{project_id}/design-runs ─────────────────────────────
@@ -71,6 +76,7 @@ router = APIRouter(tags=["Design Runs"])
 )
 async def create_and_run_design(
     payload: CreateDesignRunRequest,
+    background_tasks: BackgroundTasks,
     project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -117,7 +123,22 @@ async def create_and_run_design(
         reserved_id=reserved_id,
     )
 
-    return await execute_run_or_http_error(db, run.id)
+    finished = await execute_run_or_http_error(db, run.id)
+    if settings.AUTO_ISSUE_DOCUMENTS:
+        await _start_documents(db, finished.id, background_tasks)
+    return finished
+
+
+async def _start_documents(db: AsyncSession, run_id: uuid.UUID, background_tasks: BackgroundTasks) -> None:
+    """Give the documents of a completed run a worker. The run never fails because of them."""
+    try:
+        batch_id = await db.scalar(select(ExportBatch.batch_id).where(
+            ExportBatch.design_run_id == run_id, ExportBatch.status == "processing"))
+        if batch_id is not None and not await document_jobs.hand_off("export", batch_id):
+            background_tasks.add_task(document_jobs.run, "export", batch_id)
+    except Exception:
+        # The saved batch waits for recovery, so the finished run is still the right answer.
+        logger.exception("The documents of run %s wait for recovery", run_id)
 
 
 async def execute_run_or_http_error(

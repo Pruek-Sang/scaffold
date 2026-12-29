@@ -34,9 +34,11 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
+from app.core.config import settings
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.boq_selection import FLOOR_DEFAULTS
 from app.services.house_traits import has_fixed_frame, is_multi_storey
+from app.services.calculators.entry_stair import KEY as ENTRY_STAIR, entry_basis
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
 from app.services.calculators.foundation_source import (
@@ -1125,6 +1127,10 @@ async def execute_design_run(
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
         runtime_snapshot["wall_identity_rule"] = "source_only/1"
+        from app.services.muji_preliminary import frozen_defaults
+
+        ground_floor = min(architecture_snapshot["floors"], key=lambda floor: int(floor["floor_number"]))
+        runtime_snapshot[ENTRY_STAIR] = entry_basis(ground_floor["level_z_m"], frozen_defaults(spec.spec_json))
         if ancillary_geometry.get("stair_shafts"):
             runtime_snapshot["landing_switch_rule"] = "wall_face/1"
         pilot_config = spec.spec_json.get("brief_configuration") or {}
@@ -1133,7 +1139,7 @@ async def execute_design_run(
             if pilot_config["pilot_layout"]["archetype_id"] == "SC-1F-MUJI":
                 # Only newly captured designs opt into the reflected service anchor.
                 runtime_snapshot["electrical_site_anchor_rule"] = "muji_template_axis/1"
-        from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
+        from app.services.muji_preliminary import with_draft_gutters
 
         draft = frozen_defaults(spec.spec_json)
         hip_fixed = ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
@@ -2410,6 +2416,11 @@ async def execute_design_run(
             await layout_drafts.apply_geometry(db, run.project_id, active_geometry)
         if latest_before is not None:
             await _refuse_changed_plan(db, run, latest_before)
+        if settings.AUTO_ISSUE_DOCUMENTS and layout_draft is None:
+            # The check of a draft asks for its own documents.
+            from app.services.exports import ExportService
+
+            await ExportService().queue_documents(db, run.id)
         await db.commit()
         await db.refresh(run)
 

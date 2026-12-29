@@ -129,6 +129,10 @@ class Settings(BaseSettings):
         default="",
         description="File with the service keys. It is read again for each request, so keys can change live.",
     )
+    AUTO_ISSUE_DOCUMENTS: bool = Field(
+        default=True,
+        description="Issue every document of a design run when it completes, without a request for them.",
+    )
     JOB_RUNNER_URL: str = Field(
         default="",
         description="Address of this gateway. When set, long work runs inside a signed request to it, "

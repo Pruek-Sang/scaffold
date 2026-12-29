@@ -111,6 +111,7 @@ docker run -d --name "$GW_NAME" --network "$NET_NAME" \
   -e DATABASE_SSL=false \
   -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@${PG_NAME}:5432/scaffold_live" \
   -e SECRET_KEY="$(openssl rand -hex 32)" \
+  -e AUTO_ISSUE_DOCUMENTS=false \
   scaffold-gateway-live:local
 
 echo "=== Waiting for isolated Gateway /health/startup ==="

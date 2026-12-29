@@ -15,6 +15,7 @@ import {
   fetchDesignRunExports,
   fetchExportBatchStatus,
   fetchProjectSchedule,
+  fetchRunExportBatches,
   generateAllDesignRunExports,
   generateDesignRunExport,
   type ExportRead,
@@ -507,12 +508,28 @@ export function useDocumentsQuery(
     };
     tracking.current = scope;
     const key = batchKey(projectId, designRunId);
-    // Defer recovery so Strict Mode's setup/cleanup probe cannot start a poll.
-    const timer = window.setTimeout(() => {
-      const accepted = readBatch(key);
+    async function follow() {
+      let accepted = readBatch(key);
+      if (!accepted) {
+        const [batch] = await fetchRunExportBatches(
+          scope.run,
+          scope.controller.signal,
+        );
+        // A request for a few documents is shorter than the whole set.
+        if (
+          batch?.status === "processing" &&
+          batch.document_count >= GENERATE_ALL_CODES.length
+        )
+          accepted = { id: batch.batch_id, count: batch.document_count };
+      }
       if (!scope.controller.signal.aborted && !scope.busy && accepted) {
         resumeBatch(accepted);
       }
+    }
+    // Defer recovery so Strict Mode's setup/cleanup probe cannot start a poll.
+    const timer = window.setTimeout(() => {
+      // Without an answer the page still lists the finished files.
+      follow().catch(() => undefined);
     }, 0);
     return () => {
       window.clearTimeout(timer);
