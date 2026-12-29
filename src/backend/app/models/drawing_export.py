@@ -34,6 +34,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -187,6 +188,13 @@ class ExportBatch(SQLAlchemyBase):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     failed_codes: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    # What is left to make. A worker removes a code in the transaction that saves its file.
+    pending_codes: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    # Workers that started since the last saved file.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    worker_id: Mapped[Optional[uuid.UUID]] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    failure: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class Export(UUIDMixin, SQLAlchemyBase):

@@ -23,6 +23,7 @@ def build_router() -> APIRouter:
     from app.api.elements import router as elements_router
     from app.api.exports import router as exports_router
     from app.api.floors import router as floors_router
+    from app.api.internal_jobs import router as internal_jobs_router
     from app.api.me import router as me_router
     from app.api.professional_inputs import router as professional_inputs_router
     from app.api.project_surface import router as project_surface_router
@@ -63,6 +64,7 @@ def build_router() -> APIRouter:
     router.include_router(design_runs_router)
     router.include_router(canvas_router)
     router.include_router(exports_router)
+    router.include_router(internal_jobs_router)
     router.include_router(bim_lapin_router)
     router.include_router(validation_router)
     from app.core.config import settings

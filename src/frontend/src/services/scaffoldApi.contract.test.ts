@@ -73,8 +73,10 @@ function binaryResponse(): Response {
   });
 }
 
-function mockFetch(response: Response): FetchMock {
+function mockFetch(response: Response, ...later: Response[]): FetchMock {
   const fetchMock = vi.fn().mockResolvedValue(response);
+  for (const next of later.length ? [response, ...later] : [])
+    fetchMock.mockResolvedValueOnce(next);
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -715,8 +717,48 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
 
     const { init, url } = firstRequest(fetchMock);
 
-    expect(url).toBe("/api/v1/design-runs/run-1/exports/LOAD-SCHEDULE");
+    expect(url).toBe(
+      "/api/v1/design-runs/run-1/exports/LOAD-SCHEDULE?wait=false",
+    );
     expect(init.method).toBe("POST");
+  });
+
+  it("waits for a document that the server makes after its answer", async () => {
+    const accepted = jsonResponse({ batch_id: "batch-1" });
+    const running = { status: "processing", failed_codes: [], reason: null };
+    const issued = { id: "export-1", document_code: "FLR-PLAN-DXF" };
+    const fetchMock = mockFetch(
+      accepted,
+      jsonResponse(running),
+      jsonResponse([{ id: "export-0", document_code: "A7" }]),
+      jsonResponse(running),
+      jsonResponse([issued]),
+    );
+
+    await expect(
+      generateDesignRunExport("run-1", "FLR-PLAN-DXF"),
+    ).resolves.toMatchObject(issued);
+
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls[1]).toBe("/api/v1/design-runs/run-1/exports/batches/batch-1");
+    expect(urls[2]).toBe("/api/v1/design-runs/run-1/exports?batch_id=batch-1");
+    expect(urls).toHaveLength(5);
+  });
+
+  it("shows why the server gave a document up", async () => {
+    mockFetch(
+      jsonResponse({ batch_id: "batch-1" }),
+      jsonResponse({
+        status: "processing",
+        failed_codes: ["FLR-PLAN-DXF"],
+        reason: "The server stopped 3 times",
+      }),
+      jsonResponse([]),
+    );
+
+    await expect(
+      generateDesignRunExport("run-1", "FLR-PLAN-DXF"),
+    ).rejects.toThrow("The server stopped 3 times");
   });
 
   it("downloads an export file with content metadata for previews", async () => {

@@ -192,9 +192,11 @@ async def _documents(db: AsyncSession, context: GateContext) -> list[str]:
     batch = await db.get(ExportBatch, context.run.id, populate_existing=True)
     if batch is None:
         return ["No document batch exists for this draft"]
-    if batch.status not in {"completed", "failed"}:
+    if batch.status in {"cancelled", "expired"}:
         return [f"The document batch is {batch.status}"]
-    issued = await _load_export_index(db, context.run.id, batch_id=batch.batch_id)
+    # A reader may ask for one document again, which starts a batch of its own. Every file of
+    # this run comes from the same frozen design, so files of its earlier batches count too.
+    issued = await _load_export_index(db, context.run.id)
     return [f"{code} was not issued" for code in DOCUMENT_GENERATORS
             if code not in issued and code not in RECORD_ONLY_DOCUMENTS]
 

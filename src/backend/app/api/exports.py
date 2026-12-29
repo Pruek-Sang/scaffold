@@ -15,11 +15,11 @@ import logging
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
-from app.core.database import _get_session_factory, get_db
+from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Project
 from app.models.drawing_export import Export
@@ -31,6 +31,7 @@ from app.security.project_access import (
     require_export_access,
     require_project_access,
 )
+from app.services import document_jobs
 from app.services.export_store import ExportStorageUnavailableError
 from app.services.exports import (
     DOCUMENT_GENERATORS,
@@ -96,27 +97,6 @@ async def _get_user_role_names(db: AsyncSession, user: User) -> set[str]:
     }
 
 
-# ── Background task helper ─────────────────────────────────────────────────
-
-
-async def _generate_all_background(design_run_id: uuid.UUID, batch_id: uuid.UUID) -> None:
-    """Background task: generate all exports with its own DB session.
-
-    Uses an independent session factory so the background task does not
-    share or hold onto the request session (session safety).
-    """
-    factory = _get_session_factory()
-    async with factory() as db:
-        try:
-            await export_service.generate_all(
-                db, design_run_id, batch_id=batch_id, release_read_transaction=True,
-            )
-        except Exception as exc:
-            logger.error("Background export generation failed for batch %s: %s", batch_id, exc)
-            await db.rollback()
-            await export_service.fail_batch(db, design_run_id, batch_id)
-
-
 # ── Endpoints ──────────────────────────────────────────────────────────────
 
 
@@ -137,13 +117,13 @@ async def generate_all_exports(
 ) -> dict:
     """Generate all documents for a design run in the background.
 
-    Returns 202 Accepted immediately. The actual generation runs as a
-    FastAPI BackgroundTask with its own DB session.
+    Returns 202 Accepted immediately. The stored batch is the job, so another
+    server can finish it when this one stops.
     """
     design_run_id = run.id
     batch_id, claimed = await export_service.claim_batch(db, design_run_id)
-    if claimed:
-        background_tasks.add_task(_generate_all_background, design_run_id, batch_id)
+    if claimed and not await document_jobs.hand_off("export", batch_id):
+        background_tasks.add_task(document_jobs.run, "export", batch_id)
 
     return {
         "status": "processing",
@@ -157,15 +137,34 @@ async def generate_all_exports(
 @router.post(
     "/design-runs/{design_run_id}/exports/{doc_code}",
     summary="Generate a single document",
-    description="Generates a single document type for the given design run. Runs synchronously.",
+    description=(
+        "Generates a single document type for the given design run. Runs synchronously. "
+        "With wait=false it returns 202 and a batch to poll, because a drawing can take longer "
+        "than a proxy waits."
+    ),
+    response_model=None,
 )
 async def generate_single_export(
     doc_code: str,
+    background_tasks: BackgroundTasks,
     run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> dict:
-    """Generate a single document type (synchronous)."""
+    wait: bool = True,
+) -> dict | JSONResponse:
+    """Generate a single document type, now or as a stored job."""
+    if not wait:
+        run_id = run.id
+        try:
+            batch_id, claimed = await export_service.claim_batch(db, run_id, [doc_code])
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        if claimed and not await document_jobs.hand_off("export", batch_id):
+            background_tasks.add_task(document_jobs.run, "export", batch_id)
+        return JSONResponse(status_code=status.HTTP_202_ACCEPTED, background=background_tasks, content={
+            "status": "processing", "design_run_id": str(run_id), "batch_id": str(batch_id),
+            "document_code": doc_code,
+        })
     try:
         result = await export_service.generate_one(db, run.id, doc_code)
         return result
@@ -201,12 +200,16 @@ async def list_exports(
 @router.get("/design-runs/{design_run_id}/exports/batches/{batch_id}")
 async def export_batch_status(
     batch_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await export_service.batch_status(db, run.id, batch_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Export batch not found")
+    # A reader who waits for a stopped worker also brings the next one.
+    if result.pop("needs_worker") and not await document_jobs.hand_off("export", batch_id):
+        background_tasks.add_task(document_jobs.run, "export", batch_id)
     return result
 
 

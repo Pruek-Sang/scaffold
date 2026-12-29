@@ -203,13 +203,18 @@ def _parse_config(raw: str) -> tuple[str, str, str, str]:
     return account, bucket, access_key.strip(), secret_key.strip()
 
 
+def store_database() -> str:
+    """Name the one database whose gateway may use the private stores."""
+    return os.environ.get("SCAFFOLD_STORE_DATABASE") or "scaffold_agy_test"
+
+
 def configured() -> bool:
     """Only the isolated AGY gateway with a dedicated document R2 secret may call R2."""
     raw = os.environ.get("SCAFFOLD_AGY_DOCS_R2", "")
     if not raw:
         return False
     try:
-        if make_url(os.environ.get("DATABASE_URL", "")).database != "scaffold_agy_test":
+        if make_url(os.environ.get("DATABASE_URL", "")).database != store_database():
             return False
     except (ArgumentError, ValueError, TypeError):
         return False

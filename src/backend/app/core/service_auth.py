@@ -54,19 +54,23 @@ def load_keys(config: Settings = settings) -> list[tuple[str, bytes]]:
             raw = Path(config.RAG_SERVICE_KEYS_FILE).read_text(encoding="ascii")
         except (OSError, UnicodeError):
             raise ServiceAuthError("RAG_SERVICE_KEYS_FILE cannot be read.") from None
+    return _parse_keys(raw, "RAG service", config)
+
+
+def _parse_keys(raw: str, name: str, config: Settings) -> list[tuple[str, bytes]]:
     keys: list[tuple[str, bytes]] = []
     for position, item in enumerate(re.split(r"[\s,]+", raw.strip()), start=1):
         match = _KEY.fullmatch(item)
         # A placeholder such as a repeated letter has the right length but no randomness.
         if match is None or len(set(match[2])) < 10:
             raise ServiceAuthError(
-                f"RAG service key {position} is not valid. Use id:secret with a random secret of 43 or "
+                f"{name} key {position} is not valid. Use id:secret with a random secret of 43 or "
                 "more letters, digits, '-' or '_', such as Python secrets.token_urlsafe(32).")
         if match[2] == config.SECRET_KEY:
-            raise ServiceAuthError("A RAG service key must differ from SECRET_KEY.")
+            raise ServiceAuthError(f"A {name} key must differ from SECRET_KEY.")
         keys.append((match[1], match[2].encode("ascii")))
     if len({key_id for key_id, _ in keys}) != len(keys) or len({secret for _, secret in keys}) != len(keys):
-        raise ServiceAuthError("RAG service key ids and secrets must each be unique.")
+        raise ServiceAuthError(f"{name} key ids and secrets must each be unique.")
     return keys
 
 
@@ -108,9 +112,9 @@ def check_rag(config: Settings = settings) -> None:
 
 
 def _signature(secret: bytes, key_id: str, timestamp: str, method: str, path: str, query: str,
-               body: bytes, authorization: bytes) -> str:
+               body: bytes, authorization: bytes, purpose: str = "scaffold-rag-v1") -> str:
     message = json.dumps([
-        "scaffold-rag-v1", key_id, timestamp, method.upper(), path, query,
+        purpose, key_id, timestamp, method.upper(), path, query,
         hashlib.sha256(body).hexdigest(), hashlib.sha256(authorization).hexdigest(),
     ])
     return hmac.new(secret, message.encode("ascii"), hashlib.sha256).hexdigest()
@@ -124,6 +128,50 @@ def sign(method: str, path: str, body: bytes, authorization: str) -> str:
     signature = _signature(
         secret, key_id, timestamp, method, target.path, target.query, body, authorization.encode("latin-1"))
     return f"v1.{key_id}.{timestamp}.{signature}"
+
+
+_JOB_PURPOSE = "scaffold-job-v1"
+
+
+def load_job_keys(config: Settings = settings) -> list[tuple[str, bytes]]:
+    """Return the keys of the requests that the gateway sends to itself, the signing key first."""
+    return _parse_keys(config.JOB_RUNNER_KEYS.get_secret_value(), "job runner", config)
+
+
+def check_job_runner(config: Settings = settings) -> None:
+    """Stop the gateway at startup when its job requests are only half configured."""
+    if not config.JOB_RUNNER_URL:
+        if config.JOB_RUNNER_KEYS.get_secret_value().strip():
+            raise ServiceAuthError("JOB_RUNNER_KEYS needs JOB_RUNNER_URL.")
+        return
+    url = urlsplit(config.JOB_RUNNER_URL)
+    if url.scheme not in ("http", "https") or not url.hostname or url.path.strip("/") or url.query or url.username:
+        raise ServiceAuthError("JOB_RUNNER_URL must be the plain http or https address of this gateway.")
+    if url.scheme == "http" and not _is_private_host(url.hostname):
+        raise ServiceAuthError("JOB_RUNNER_URL must use https unless it is on a private network.")
+    if not 0 < config.JOB_RUNNER_SECONDS <= 3000:
+        raise ServiceAuthError("JOB_RUNNER_SECONDS must be between 1 and 3000.")
+    load_job_keys(config)
+
+
+def sign_job(method: str, path: str, body: bytes) -> str:
+    key_id, secret = load_job_keys()[0]
+    timestamp = str(int(time.time()))
+    return f"v1.{key_id}.{timestamp}." + _signature(
+        secret, key_id, timestamp, method, path, "", body, b"", _JOB_PURPOSE)
+
+
+def verify_job(token: str, method: str, path: str, query: str, body: bytes) -> bool:
+    """Accept only a recent request that this gateway signed for its own job address."""
+    match = _TOKEN.fullmatch(token)
+    if match is None:
+        return False
+    key_id, timestamp, signature = match.groups()
+    secret = dict(load_job_keys()).get(key_id)
+    if secret is None or abs(time.time() - int(timestamp)) > WINDOW_SECONDS:
+        return False
+    expected = _signature(secret, key_id, timestamp, method, path, query, body, b"", _JOB_PURPOSE)
+    return hmac.compare_digest(expected, signature)
 
 
 def _values(headers: Iterable[tuple[bytes, bytes]], name: str) -> list[bytes]:

@@ -1257,9 +1257,76 @@ export async function fetchDesignRunExports(
 export async function fetchExportBatchStatus(
   designRunId: string,
   batchId: string,
-): Promise<{ status: string; failed_codes: string[] }> {
+  signal?: AbortSignal,
+): Promise<{ status: string; failed_codes: string[]; reason?: string | null }> {
   return apiRequest(
     `${runExportsPath(designRunId)}/batches/${encodeURIComponent(batchId)}`,
+    signal ? { signal } : undefined,
+  );
+}
+
+const EXPORT_POLL_FIRST_MS = 500;
+const EXPORT_POLL_MAX_MS = 4000;
+const EXPORT_POLL_LIMIT_MS = 45 * 60 * 1000;
+const EXPORT_POLL_FAILURES = 5;
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Tracking cancelled", "AbortError"));
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/** Ask until the document is stored, or until the server says why it is not. */
+async function waitForExport(
+  designRunId: string,
+  documentCode: string,
+  batchId: string,
+  signal?: AbortSignal,
+): Promise<ExportRead> {
+  const end = Date.now() + EXPORT_POLL_LIMIT_MS;
+  let delay = EXPORT_POLL_FIRST_MS;
+  let failures = 0;
+  while (Date.now() < end) {
+    await pause(delay, signal);
+    delay = Math.min(delay * 1.5, EXPORT_POLL_MAX_MS);
+    let state: Awaited<ReturnType<typeof fetchExportBatchStatus>>;
+    let rows: ExportRead[];
+    try {
+      // The files are read last, so a batch that has ended shows all of them.
+      state = await fetchExportBatchStatus(designRunId, batchId, signal);
+      rows = await fetchDesignRunExports(designRunId, signal, batchId);
+      failures = 0;
+    } catch (error) {
+      const temporary =
+        error instanceof TypeError ||
+        (error instanceof ApiError &&
+          (error.status >= 500 || [408, 429].includes(error.status)));
+      failures += 1;
+      if (!temporary || failures >= EXPORT_POLL_FAILURES) throw error;
+      continue;
+    }
+    const issued = rows.find((row) => row.document_code === documentCode);
+    if (issued) return issued;
+    if (
+      state.status !== "processing" ||
+      state.failed_codes.includes(documentCode)
+    ) {
+      throw new Error(
+        state.reason || `Document generation failed: ${documentCode}.`,
+      );
+    }
+  }
+  throw new Error(
+    "Document generation did not complete before the waiting limit.",
   );
 }
 
@@ -1268,13 +1335,17 @@ export async function generateDesignRunExport(
   documentCode: string,
   signal?: AbortSignal,
 ): Promise<ExportRead> {
-  return apiRequest<ExportRead>(
-    `${runExportsPath(designRunId)}/${documentCode}`,
+  // A drawing can take longer than a proxy waits, so the server answers at once.
+  const answer = await apiRequest<ExportRead | { batch_id: string }>(
+    `${runExportsPath(designRunId)}/${documentCode}?wait=false`,
     {
       method: "POST",
       signal,
     },
   );
+  // An older server makes the document first and returns it.
+  if ("id" in answer) return answer;
+  return waitForExport(designRunId, documentCode, answer.batch_id, signal);
 }
 
 export async function generateAllDesignRunExports(

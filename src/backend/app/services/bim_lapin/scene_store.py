@@ -15,6 +15,8 @@ from typing import Any
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.services.export_store import store_database
+
 log = logging.getLogger(__name__)
 _BUCKET = "scaffold-agy-3d"
 _MAX_RAW = 48 * 1024 * 1024
@@ -26,7 +28,7 @@ def configured() -> bool:
     if not os.environ.get("SCAFFOLD_AGY_SCENE_R2"):
         return False
     try:
-        return make_url(os.environ.get("DATABASE_URL", "")).database == "scaffold_agy_test"
+        return make_url(os.environ.get("DATABASE_URL", "")).database == store_database()
     except (ArgumentError, ValueError, TypeError):
         return False
 
