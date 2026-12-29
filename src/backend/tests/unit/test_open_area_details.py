@@ -223,6 +223,41 @@ def test_hip_side_doors_move_together_for_the_machine(mirror: bool) -> None:
     assert _clear_washer_corner(doors[:1], rooms, {}) == doors[:1]
 
 
+@pytest.mark.parametrize("mirror", [False, True])
+def test_hip_bathroom_window_stands_behind_the_soil_pipe(mirror: bool) -> None:
+    from uuid import uuid4
+
+    from app.services.calculators.layout_engine import RoomLayout
+    from app.services.pilot_layout import canonical_hip_spans, hip_openings
+
+    floor = uuid4()
+    width, depth = 10.35, 10.85
+    rooms = [RoomLayout(uuid4(), name, width - right if mirror else left, front, round(right - left, 4),
+                        round(back - front, 4), (right - left) * (back - front), kind, floor)
+             for _, name, kind, left, front, right, back in canonical_hip_spans(width, depth, 5.8, 5.8, (2.52, 4.24))[0]]
+    bath, = (room for room in rooms if room.room_type == "bathroom")
+    side = 2 if mirror else 4
+
+    def window(reserved: dict[Any, Any]) -> tuple[float, str | None]:
+        rows = hip_openings(rooms, reserved, mirror, ground=True, frontage=0.0, height=2.4, partitions=None, targets=None,
+                            fixed_frame=True)
+        found, = (op for op in rows if op.room_id == bath.room_id and op.opening_type == "window")
+        assert (found.wall_order, found.width_m, found.height_m, found.sill_height_m) == (side, 0.6, 0.6, 1.5)
+        start = found.position_along_wall_m
+        front = start if mirror else bath.length - start - found.width_m
+        return round(front, 4), found.source_rule
+
+    front, rule = window({})
+    # The soil pipe stands at mid-wall, 1.10 m, or nearer the front. Its 114 mm body ends 43 mm before the window.
+    assert front == pytest.approx(1.10 + 0.10) and rule == "SC-2F-HIP/soil-stack-window-v1"
+    assert front - (1.10 + 0.057) == pytest.approx(0.043)
+    corner = (2.055, 2.2) if mirror else (0.0, 0.145)
+    assert window({(bath.room_id, side): [corner]})[0] == front
+    # Where a reservation takes the back part of the wall, the window keeps the place it had.
+    kept = (1.6, 2.2) if mirror else (0.0, 0.6)
+    assert window({(bath.room_id, side): [kept]})[1] != rule
+
+
 def test_utility_room_lists_its_own_devices_and_pipes_only() -> None:
     (room,) = utility_rooms(_utility_house(side_doors=True), DEVICES, ROUTES)
     assert [(d["id"], d["behind_counter"]) for d in room["devices"]] == [("d1", True), ("d2", False)]

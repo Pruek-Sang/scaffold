@@ -15,7 +15,9 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.calculators.clearance_geometry import PRELIMINARY_PLATE_MM
 from app.services.calculators.pipe_dimensions import SIZES
+from app.services.exhaust_fans import FAN
 from app.services.generators.base import GeneratorInput
 from app.services.generators.drawing_conventions import MM_PER_M
 from app.services.generators.pdf_design_system import (
@@ -45,6 +47,15 @@ SHAPES = {"PRODUCT_SIZE": "ตามผลิตภัณฑ์", "PRODUCT_SIZE_
 SYSTEMS = {"supply_cold": "น้ำดี", "drainage": "น้ำทิ้ง"}
 _PIPES = {"supply_cold": {"supply"}, "drainage": {"drain", "soil", "waste"}}
 Rect = tuple[float, float, float, float]
+# A new Run holds this record. The wall sheets of an earlier Run stay as they were issued.
+WALL_VIEWS = "devices-pipes/1"
+# Pipes that stand farther from the finished face are not part of the drawn wall.
+WALL_REACH_M = 0.35
+_PLATE = (PRELIMINARY_PLATE_MM["width_mm"] / MM_PER_M, PRELIMINARY_PLATE_MM["height_mm"] / MM_PER_M)
+# Face width and height. A heater without a product size in the Run is drawn as a point.
+WALL_DEVICES: dict[str, tuple[float, float] | None] = {
+    "switch": _PLATE, "receptacle": _PLATE, "water_heater": None,
+    "ventilation_fan": (FAN["size_mm"]["width"] / MM_PER_M, FAN["size_mm"]["height"] / MM_PER_M)}
 
 
 def _on_wall(clear: Rect, side: str, x: float, y: float) -> tuple[float, float]:
@@ -219,6 +230,79 @@ def _ports(room: dict[str, Any], register: dict[str, Any], model: SanitaryRouteM
     return rows
 
 
+def _wall_devices(room: dict[str, Any], devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Put each wall device of the room on the wall that it faces, at its frozen position and height."""
+    rows = []
+    for device in devices:
+        if str(device.get("room_id")) != room["room_id"] or device["type"] not in WALL_DEVICES:
+            continue
+        spots = {side: _on_wall(room["clear_m"], side, float(device["x_m"]), float(device["y_m"])) for side in SIDES}
+        normal = device.get("inward_normal_xy")
+        if normal:
+            facing = {"A": (0, -1), "B": (-1, 0), "C": (0, 1), "D": (1, 0)}
+            side = max(SIDES, key=lambda s: facing[s][0] * float(normal[0]) + facing[s][1] * float(normal[1]))
+        else:
+            side = min(SIDES, key=lambda s: round(spots[s][1], 3))
+        height = number(device.get("mounting_height_m"))
+        rows.append({"label": device["label"], "type": device["type"], "side": side, "along_m": spots[side][0],
+                     "height_m": height, "size_m": WALL_DEVICES[device["type"]]})
+    return sorted(rows, key=lambda r: r["label"])
+
+
+def _clip(a: tuple[float, float], b: tuple[float, float], width: float, height: float) -> tuple[float, float, float, float] | None:
+    """Part of a line that lies on the wall, or None."""
+    low, high = 0.0, 1.0
+    for start, end, limit in ((a[0], b[0], width), (a[1], b[1], height)):
+        step = end - start
+        if abs(step) < 1e-9:
+            if not 0.0 <= start <= limit:
+                return None
+            continue
+        near, far = sorted((-start / step, (limit - start) / step))
+        low, high = max(low, near), min(high, far)
+    if high <= low:
+        return None
+    return (a[0] + (b[0] - a[0]) * low, a[1] + (b[1] - a[1]) * low,
+            a[0] + (b[0] - a[0]) * high, a[1] + (b[1] - a[1]) * high)
+
+
+def _wall_pipes(
+    room: dict[str, Any], model: SanitaryRouteModel, marks: dict[str, str],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Pipes on and in each wall between floor and ceiling, and the vertical pipes that stand free in the room."""
+    clear, level = room["clear_m"], room["level_m"]
+    rows: list[dict[str, Any]] = []
+    free: set[str] = set()
+    for segment in model.segments:
+        levels = segment.elevations_m
+        if len(levels) != len(segment.points) or any(z is None for z in levels):
+            continue
+        mark = marks[segment.segment_id]
+        size = SIZES.get((segment.material, segment.diameter_mm))
+        track = [(p[0], p[1], float(z) - level) for p, z in zip(segment.points, levels, strict=True) if z is not None]
+        for a, b in pairwise(track):
+            upright = math.dist(a[:2], b[:2]) < 0.002
+            seen = False
+            for side in SIDES:
+                (t0, out0), (t1, out1) = (_on_wall(clear, side, *p[:2]) for p in (a, b))
+                back = -(room["finish_m"] + room["wall_m"][side] / 2)
+                if not (back < min(out0, out1) and max(out0, out1) <= WALL_REACH_M):
+                    continue
+                top = max(z for _, _, z in room["ceiling_m"][side]) if room["ceiling_m"] else room["top_m"]
+                part = _clip((t0, a[2]), (t1, b[2]), _length(clear, side), top)
+                if part is None or math.dist(part[:2], part[2:]) < 0.02:
+                    continue
+                seen = True
+                rows.append({"mark": mark, "system": segment.system_class, "side": side, "line_m": part, "upright": upright,
+                             "outside_m": (size.outside_mm if size else segment.diameter_mm) / MM_PER_M,
+                             "hidden": max(out0, out1) <= 0.0})
+            inside = clear[0] < a[0] < clear[2] and clear[1] < a[1] < clear[3]
+            top = max((z for line in room["ceiling_m"].values() for _, _, z in line), default=0.0) if room["ceiling_m"] else room["top_m"]
+            if upright and inside and not seen and min(max(a[2], b[2]), top) - max(min(a[2], b[2]), 0.0) > 0.02:
+                free.add(mark)
+    return rows, sorted(free)
+
+
 def _findings(room: dict[str, Any]) -> list[str]:
     """Name every body or connection that meets an opening, leaves the room or has no pipe."""
     found = []
@@ -252,6 +336,7 @@ def _findings(room: dict[str, Any]) -> list[str]:
                     and opening["t0"] < port["along_m"] < opening["t1"]
                     and opening["bottom_m"] < port["above_floor_mm"] / MM_PER_M < opening["top_m"]):
                 found.append(f"{port['tag']} {SYSTEMS[port['system']]} อยู่ในช่องเปิดผนัง {opening['side']}")
+    found += [f"{device['label']} ขาดระดับติดตั้ง" for device in room.get("devices") or () if device["height_m"] is None]
     return found
 
 
@@ -299,6 +384,13 @@ def wet_room_views(input_data: GeneratorInput, model: SanitaryRouteModel) -> lis
         }
         room["detail"] = detail_for(register, str(input_data.design_run_id), room_id, floor["floor_number"])
         room["ports"] = _ports(room, register, model)
+        if register.get("wall_views") == WALL_VIEWS:
+            room["top_m"] = max([*(o["top_m"] + 0.1 for o in room["openings"]), 2.0])
+            room["devices"] = _wall_devices(
+                room, ((input_data.calc_results or {}).get("electrical") or {}).get("coordination_devices") or [])
+            # Without a ceiling finish the wall is drawn at least up to its highest device.
+            room["top_m"] = max([room["top_m"], *(d["height_m"] + 0.2 for d in room["devices"] if d["height_m"] is not None)])
+            room["pipes"], room["free_pipes"] = _wall_pipes(room, model, register["printed_marks"])
         room["findings"] = _findings(room)
         views.append(room)
     return views
@@ -664,6 +756,20 @@ def section_notes(room: dict[str, Any]) -> list[str]:
     return notes
 
 
+def _wall_notes(room: dict[str, Any]) -> list[str]:
+    """Say how the devices and pipes of the walls are drawn."""
+    if "devices" not in room:
+        return []
+    plate = f"{PRELIMINARY_PLATE_MM['width_mm']}×{PRELIMINARY_PLATE_MM['height_mm']}"
+    fan = f"{FAN['size_mm']['width']}×{FAN['size_mm']['height']}"
+    notes = [f"สวิตช์และเต้ารับ {plate} มม. ขนาดร่าง · พัดลม {fan} มม. ตามรุ่น · "
+             "วงกลมกากบาทคือเครื่องทำน้ำอุ่น ยังไม่มีขนาดรุ่น",
+             f"ท่อเขียนตามขนาดนอก แสดงเฉพาะท่อห่างผิวผนังไม่เกิน {WALL_REACH_M * MM_PER_M:.0f} มม. เส้นประคือท่อที่แกนอยู่ในผนังหรือที่ผิวผนัง"]
+    if room["free_pipes"]:
+        notes.append(f"ท่อตั้งที่ไม่ชิดผนัง ไม่อยู่ในรูป: {', '.join(room['free_pipes'])}")
+    return notes
+
+
 def draw_wet_room_elevations(
     sheet: Any, c: pdf_canvas.Canvas, w: float, h: float, input_data: GeneratorInput, room: dict[str, Any],
     header: dict[str, str], is_prelim: bool, *, sheet_number: int,
@@ -671,12 +777,13 @@ def draw_wet_room_elevations(
     """Draw the four walls as seen from inside the room, all at one scale."""
     margin, above, under = 44.0, 34.0, 46.0
     top_m = max([max((p[2] for line in (room["ceiling_m"] or {}).values() for p in line), default=0.0),
-                 *(o["top_m"] + 0.1 for o in room["openings"]), 2.0])
+                 *(o["top_m"] + 0.1 for o in room["openings"]), 2.0, room.get("top_m", 0.0)])
     sizes = {side: _length(room["clear_m"], side) for side in SIDES}
     room_w, room_h = _drawable(w, h)
     font = get_pdf_font_name()
-    lines = [line for note in section_notes(room) for line in simpleSplit(note, font, TEXT, room_w - 24)]
-    footer = len(lines) * 13 + 16
+    lines = [line for note in (*section_notes(room), *_wall_notes(room)) for line in simpleSplit(note, font, TEXT, room_w - 24)]
+    # One line stays free for a code that finds no place beside its device or pipe.
+    footer = (len(lines) + ("devices" in room)) * 13 + 16
 
     def fit(scale: int) -> tuple[tuple[str, ...], ...] | None:
         unit = MM_PER_M * mm / scale
@@ -707,21 +814,151 @@ def draw_wet_room_elevations(
         c.drawString(x + 10, y + footer - 3 - i * 13, line)
     c.restoreState()
     band = (height - 24 - footer) / len(rows)
+    unplaced: list[str] = []
     for index, row in enumerate(rows):
         base = y + height - 24 - band * (index + 1) + under + max(0.0, (band - top_m * unit - above - under) / 2)
         gap = (width - sum(sizes[s] * unit for s in row)) / len(row)
         cursor = x
         for side in row:
             cell = (cursor + 3, base - under + 2, cursor + sizes[side] * unit + gap - 3, base + top_m * unit + above - 2)
-            _elevation(sheet, c, room, side, cursor + gap / 2, base, unit, top_m, cell)
+            unplaced += _elevation(sheet, c, room, side, cursor + gap / 2, base, unit, top_m, cell)
             cursor += sizes[side] * unit + gap
+    if unplaced:
+        c.setFont(font, TEXT)
+        c.setFillColor(INK_PRIMARY)
+        c.drawString(x + 10, y + footer - 3 - (len(lines) + 1) * 13, f"รหัสที่ไม่มีที่ว่างในรูป: {', '.join(unplaced)}")
     return scale
+
+
+def _put(labels: _Labels, soft: list[Rect], x: float, y: float, text: str, half: float = 4.0) -> None:
+    """Place a code clear of the devices and pipes as well, and accept covering one only when nothing else is free."""
+    held = labels.taken
+    labels.taken = [*held, *soft]
+    try:
+        labels.put(x, y, text, half)
+        held.append(labels.taken[-1])
+    except ValueError:
+        if not soft:
+            raise
+        labels.taken = held
+        labels.put(x, y, text, half)
+    finally:
+        labels.taken = held
+
+
+def _along(labels: _Labels, soft: list[Rect], x: float, low: float, high: float, half: float, text: str) -> bool:
+    """Write a code upward beside a vertical pipe."""
+    c, font = labels.c, get_pdf_font_name(bold=True)
+    long = c.stringWidth(text, font, TEXT)
+    start = high - long - 4
+    while start >= low + 2:
+        for left in (x + half + 1, x - half - 12):
+            area = (left, start - 1, left + 11, start + long + 1)
+            if (area[0] >= labels.bounds[0] and area[2] <= labels.bounds[2] and not any(
+                    area[0] < q[2] and q[0] < area[2] and area[1] < q[3] and q[1] < area[3] for q in (*labels.taken, *soft))):
+                labels.taken.append(area)
+                c.saveState()
+                c.setFillColor(INK_PRIMARY)
+                c.setFont(font, TEXT)
+                c.translate(left + 9, start)
+                c.rotate(90)
+                c.drawString(0, 0, text)
+                c.restoreState()
+                return True
+        start -= 6
+    return False
+
+
+def _wall_items(
+    sheet: Any, c: pdf_canvas.Canvas, room: dict[str, Any], side: str, left: float, base: float, unit: float,
+) -> list[Rect]:
+    """Draw the devices of one wall, then the pipes that stand in front of it, and return their outlines."""
+    areas: list[Rect] = []
+    c.saveState()
+    for device in room["devices"]:
+        if device["side"] != side or device["height_m"] is None:
+            continue
+        x, y = left + device["along_m"] * unit, base + device["height_m"] * unit
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setFillColor(HexColor("#DCE8F5"))
+        c.setLineWidth(0.9)
+        if device["size_m"] is None:
+            c.circle(x, y, 5, fill=1, stroke=1)
+            c.line(x - 8, y, x + 8, y)
+            c.line(x, y - 8, x, y + 8)
+            areas.append((x - 8, y - 8, x + 8, y + 8))
+            continue
+        wide, tall = (value * unit for value in device["size_m"])
+        c.rect(x - wide / 2, y - tall / 2, wide, tall, fill=1, stroke=1)
+        if device["type"] == "ventilation_fan":
+            c.circle(x, y, min(wide, tall) * 0.4, fill=0, stroke=1)
+        elif device["type"] == "receptacle":
+            for shift in (-0.18, 0.18):
+                c.circle(x + shift * wide, y, 0.8, fill=1, stroke=1)
+        else:
+            c.line(x, y - tall * 0.25, x, y + tall * 0.25)
+        areas.append((x - wide / 2, y - tall / 2, x + wide / 2, y + tall / 2))
+    for pipe in room["pipes"]:
+        if pipe["side"] != side:
+            continue
+        t0, z0, t1, z1 = pipe["line_m"]
+        ends = (left + t0 * unit, base + z0 * unit, left + t1 * unit, base + z1 * unit)
+        half = max(pipe["outside_m"] * unit, 1.6) / 2
+        c.setStrokeColor(sheet._system_color(pipe["system"]))
+        if pipe["hidden"]:
+            c.setLineWidth(0.8)
+            c.setDash(4, 2)
+        else:
+            c.setLineWidth(half * 2)
+            c.setDash()
+        c.line(*ends)
+        areas.append((min(ends[0], ends[2]) - half, min(ends[1], ends[3]) - half,
+                      max(ends[0], ends[2]) + half, max(ends[1], ends[3]) + half))
+    c.restoreState()
+    return areas
+
+
+def _wall_codes(
+    labels: _Labels, soft: list[Rect], bodies: list[Rect], room: dict[str, Any], side: str, left: float, base: float,
+    unit: float, written: set[str],
+) -> list[str]:
+    """Write the code of every device and pipe of one wall. Return the codes that found no place."""
+    missing = []
+    for device in room["devices"]:
+        if device["side"] != side or device["height_m"] is None:
+            continue
+        text = f"{device['label']} +{device['height_m'] * MM_PER_M:.0f}"
+        try:
+            _put(labels, soft, left + device["along_m"] * unit, base + device["height_m"] * unit, text,
+                 (device["size_m"][1] if device["size_m"] else 0.1) * unit / 2)
+        except ValueError:
+            missing.append(text)
+    right = left + _length(room["clear_m"], side) * unit
+    edges = [(x - 1, base, x + 1, base + room["top_m"] * unit) for x in (left, right)]
+    for mark in dict.fromkeys(p["mark"] for p in room["pipes"] if p["side"] == side):
+        lines = sorted((p for p in room["pipes"] if p["side"] == side and p["mark"] == mark),
+                       key=lambda p: (not p["upright"], -math.dist(p["line_m"][:2], p["line_m"][2:])))
+        done = False
+        for pipe in (p for p in lines if p["upright"]):
+            x = left + pipe["line_m"][0] * unit
+            low, high = sorted((base + pipe["line_m"][1] * unit, base + pipe["line_m"][3] * unit))
+            half = max(pipe["outside_m"] * unit, 1.6) / 2
+            done = done or any(_along(labels, [*soft, *area], x, low, high, half, mark)
+                               for area in ([*bodies, *edges], edges))
+        # A pipe with a connection on this wall already has its code there.
+        if not done and mark not in written:
+            t0, z0, t1, z1 = lines[0]["line_m"]
+            try:
+                _put(labels, soft, left + (t0 + t1) / 2 * unit, base + (z0 + z1) / 2 * unit, mark)
+            except ValueError:
+                missing.append(mark)
+    return missing
 
 
 def _elevation(
     sheet: Any, c: pdf_canvas.Canvas, room: dict[str, Any], side: str, left: float, base: float, unit: float,
     top_m: float, cell: Rect,
-) -> None:
+) -> list[str]:
     clear, size = room["clear_m"], _length(room["clear_m"], side)
     right = left + size * unit
     ceiling = (room["ceiling_m"] or {}).get(side)
@@ -768,6 +1005,13 @@ def _elevation(
         left_levels |= {opening["bottom_m"], opening["top_m"]}
         stations += [opening["t0"], opening["t1"]]
 
+    items: list[Rect] = []
+    if "devices" in room:
+        items = _wall_items(sheet, c, room, side, left, base, unit)
+        half = c.stringWidth(WALL_NAMES[side], get_pdf_font_name(bold=True), 11.0) / 2 + 2
+        middle, title_y = (left + right) / 2, base + top_m * unit + 14
+        labels.taken.append((middle - half, title_y - 4, middle + half, title_y + 13))
+    bodies: list[Rect] = []
     drawn = [row for row in room["fixtures"] if _shown(clear, side, row)]
     # Draw the farthest from the viewer first.
     drawn.sort(key=lambda r: min(_on_wall(clear, side, *p)[1] for p in (r["body_m"][:2], r["body_m"][2:])))
@@ -783,6 +1027,8 @@ def _elevation(
             if row["kind"] == "shower":
                 stations += [t0, t1]
             else:
+                bodies.append((left + t0 * unit, base + low_mm / MM_PER_M * unit,
+                               left + t1 * unit, base + high_mm / MM_PER_M * unit))
                 right_levels |= {low_mm / MM_PER_M, high_mm / MM_PER_M}
         c.setDash()
         t0, t1 = sorted(_on_wall(clear, side, *p)[0] for p in (row["body_m"][:2], row["body_m"][2:]))
@@ -811,9 +1057,11 @@ def _elevation(
             end = edge + direction * 39
             labels.taken.append((min(edge, end) - 2, y - 7, max(edge, end) + 2, last_y + 11))
     for px, py, text in spots:
-        labels.put(px, py, text)
+        _put(labels, items, px, py, text)
     for px, py, text in tags:
-        labels.put(px, py, text, 1.0)
+        _put(labels, items, px, py, text, 1.0)
+    missing = _wall_codes(labels, items, bodies, room, side, left, base, unit,
+                          {p["pipe"] for p in ports if p["pipe"]}) if items else []
     _levels(c, left, base, unit, left_levels, left=True)
     _levels(c, right, base, unit, right_levels, left=False)
     _chain(c, base - 34, [(left + s * unit, s) for s in _stations(stations, size)])
@@ -821,6 +1069,7 @@ def _elevation(
     c.setFillColor(ACCENT_NAVY)
     c.drawCentredString((left + right) / 2, base + top_m * unit + 14, WALL_NAMES[side])
     c.restoreState()
+    return missing
 
 
 def _shown(clear: Rect, side: str, row: dict[str, Any]) -> bool:
