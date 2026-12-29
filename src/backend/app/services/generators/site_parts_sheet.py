@@ -20,7 +20,7 @@ from app.services.generators.pdf_design_system import ACCENT_NAVY, INK_PRIMARY, 
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.site_works_sheet import MISSING, TEXT, _draw_pipes, _half, _Labels, treatment_lines
 from app.services.sanitary_site_parts import BYPASS, TANK_VENT, checked_parts
-from app.services.soakaway import soakaway_line
+from app.services.soakaway import BOUNDARY_GAP_M, BOUNDARY_RULE, soakaway_line
 
 PART_NAMES = {"bypass": "บายพาสปั๊ม", "tank_vent": "ท่ออากาศถังบำบัด"}
 SHOWN = {"cleanout", "bypass_tee", "tank_vent", "treatment_tank", "soakaway_pit", "pump", "storage_tank"}
@@ -56,7 +56,7 @@ def part_notes(works: dict[str, Any]) -> list[str]:
     assert parts is not None
     lines = [f"{name} {count} จุด: {', '.join(tags)}" for name, count, tags in trap_groups(parts)]
     if text := soakaway_line(works):
-        lines.append(text)
+        lines += [text, *(works["soakaway"].get("open") or [])]
     lines += [f"ยังไม่ได้ร่าง{PART_NAMES[key]}: {reason}" for key, reason in sorted(parts["missing"].items())]
     if loose := [row["id"] for row in parts["cleanouts"] if not row["place_checked"]]:
         lines.append(f"ทวนที่ตั้งฝา {', '.join(loose)} ใกล้ผนังหรือสุขภัณฑ์")
@@ -64,6 +64,10 @@ def part_notes(works: dict[str, Any]) -> list[str]:
         legal = works["treatment"].get("legal_minimum_l")
         lines.append(f"ถังบำบัดขั้นต่ำตามประกาศกระทรวงมหาดไทย 2567 {legal:g} ลิตร สำหรับ {works['treatment']['occupants']:g} คน"
                      if legal else "ถังบำบัดยังไม่ได้เทียบขั้นต่ำตามประกาศกระทรวงมหาดไทย 2567")
+        gap = works["treatment"]["boundary_gap_m"]
+        if gap < BOUNDARY_GAP_M:
+            lines.append(f"ถังบำบัดห่างแนวเขต {gap:.2f} ม. น้อยกว่า {BOUNDARY_GAP_M:g} ม. ศาลฎีกา 1607/2518 นับถังส้วมเป็นหลุมรับน้ำโสโครก"
+                         f"ตาม{BOUNDARY_RULE} ต้องยืนยันตำแหน่งก่อนก่อสร้าง")
     return [*lines, *(works.get("valves") or []), *(f"รอ: {text}" for text in (*parts["holds"], *works["holds"]))]
 
 

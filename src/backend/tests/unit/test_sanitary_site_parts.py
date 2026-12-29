@@ -24,12 +24,12 @@ from app.services.generators.site_works_sheet import (
 )
 from app.services.sanitary_site_parts import checked_parts, frozen_choice, part_lines
 from app.services.sanitary_site_works import design_site_works, drafted_site_works, feed_head
+from app.services.soakaway import design_rate
 from tests.unit.test_sanitary_site_works import _samples, _source
 
 CHOICE = {"version": 1, "public_drain": None, "sealed_floor_drain": False}
-# Test inputs only. They are not design values for any soil.
-SOIL = {"public_drain": "none", "infiltration_l_m2_day": 100.0, "groundwater_depth_m": 4.0,
-        "house_gap_m": 1.0, "boundary_gap_m": 1.0}
+# Test inputs only. The gap to the house is below the code value on purpose, so that pits fit this small lot.
+SOIL = {"public_drain": "none", "percolation_min": 4.0, "groundwater_depth_m": 4.0, "house_gap_m": 1.0}
 
 
 def _works(hand="drawn", **choice):
@@ -205,7 +205,7 @@ def test_the_soakaway_waits_for_its_inputs():
     assert _works()[1]["soakaway"]["status"] == "HOLD"
     assert _works(public_drain="available")[1]["soakaway"]["status"] == "NOT_NEEDED"
     row = _works(public_drain="none")[1]
-    assert row["soakaway"]["status"] == "HOLD" and len(row["soakaway"]["missing"]) == 4
+    assert row["soakaway"]["status"] == "HOLD" and len(row["soakaway"]["missing"]) == 2
     out = next(n for n in row["nodes"] if n["id"] == "OUT-01")
     assert "รอบ่อซึม" in out["name"] and not any(n["kind"] == "soakaway_pit" for n in row["nodes"])
 
@@ -216,7 +216,7 @@ def test_pits_hold_the_daily_flow_and_keep_every_gap(hand):
     row = works["soakaway"]
     assert row["status"] == "PRELIMINARY", row
     pits = [n for n in works["nodes"] if n["kind"] == "soakaway_pit"]
-    assert len(pits) == row["pits"] and row["area_m2"] >= row["needed_area_m2"] == 8.0
+    assert len(pits) == row["pits"] and row["area_m2"] >= row["needed_area_m2"] == 7.84
     xs, ys = [r["x_m"] for r in rows], [r["y_m"] for r in rows]
     corners = [w[k] for w in house["walls"] for k in ("start_m", "end_m")]
     x0, x1 = min(p[0] for p in corners), max(p[0] for p in corners)
@@ -224,10 +224,10 @@ def test_pits_hold_the_daily_flow_and_keep_every_gap(hand):
     area = 0.0
     for pit in pits:
         x, y = pit["x_m"], pit["y_m"]
-        assert min(x - min(xs), max(xs) - x, y - min(ys), max(ys) - y) >= 1.5 - 1e-3
+        assert min(x - min(xs), max(xs) - x, y - min(ys), max(ys) - y) >= 2.5 - 1e-3
         assert math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) >= 1.5 - 1e-3
-        assert pit["bottom_m"] >= -3.0 and pit["level_m"] > pit["bottom_m"]
-        area += math.pi * (min(pit["level_m"], -0.5) - pit["bottom_m"])
+        assert pit["bottom_m"] >= -3.0 and pit["level_m"] - pit["bottom_m"] >= 1.0 - 1e-3
+        area += math.pi * (min(pit["level_m"] - 0.15, -0.5) - pit["bottom_m"])
     assert area == pytest.approx(row["area_m2"], abs=0.02)
     drains = [p for p in works["pipes"] if p["system"] == "drain"]
     assert [p["from"] for p in drains] == ["ST-01", *(p["to"] for p in drains[:-1])]
@@ -240,16 +240,40 @@ def test_pits_hold_the_daily_flow_and_keep_every_gap(hand):
 
 
 def test_a_lot_without_room_states_the_shortage():
-    row = _works(**{**SOIL, "infiltration_l_m2_day": 2.0})[1]
-    assert row["soakaway"]["status"] == "NOT_FEASIBLE" and "ต้องการพื้นที่ซึม 400.0" in row["soakaway"]["reason"]
+    row = _works(**{**SOIL, "soil": "clay_loam"})[1]
+    assert row["soakaway"]["status"] == "NOT_FEASIBLE" and "ต้องการพื้นที่ซึม 100.0" in row["soakaway"]["reason"]
     assert any(n["id"] == "OUT-01" for n in row["nodes"])
     shallow = _works(**{**SOIL, "groundwater_depth_m": 1.2})[1]
     assert shallow["soakaway"]["status"] == "NOT_FEASIBLE"
+    # Without an answer the gap to the house is the 6 m of the code, and no yard of this lot is that deep.
+    standard = _works(**{key: value for key, value in SOIL.items() if key != "house_gap_m"})[1]["soakaway"]
+    assert standard["status"] == "NOT_FEASIBLE" and standard["house_gap_m"] == 6.0 and "ห่างบ้าน 6 ม." in standard["reason"]
+
+
+@pytest.mark.parametrize(("answer", "words"), [
+    ({"percolation_min": 31.0}, "ช้ากว่า 30 นาที"), ({"soil": "clay"}, "ดินเหนียวใช้บ่อซึมไม่ได้"),
+    ({"well_gap_m": 29.0}, "บ่อน้ำดื่ม 29 ม."), ({"water_gap_m": 9.0}, "แหล่งน้ำสาธารณะ 9 ม.")])
+def test_a_rule_that_fails_refuses_the_pit(answer, words):
+    row = _works(**{**SOIL, **answer})[1]
+    assert row["soakaway"]["status"] == "NOT_FEASIBLE" and words in row["soakaway"]["reason"]
+    assert not any(n["kind"] == "soakaway_pit" for n in row["nodes"])
+
+
+@pytest.mark.parametrize(("minutes", "rate"), [
+    (1, 204), (2, 143), (3, 118), (4, 102), (5, 90), (10, 65), (15, 52), (30, 37)])
+def test_the_rate_follows_the_table_of_the_code(minutes, rate):
+    assert design_rate(None, minutes)[0] == pytest.approx(rate, abs=1.5)
+
+
+def test_the_lower_rate_governs_and_soil_alone_asks_for_a_test():
+    assert design_rate("sandy_loam", 4.0)[0] == 24.0 and design_rate("coarse_sand", 30.0)[0] < 38
+    assert design_rate("fine_sand", None)[0] == 33.0 and "ต้องทดสอบ" in design_rate("fine_sand", None)[1]
+    assert design_rate(None, None) == (None, "")
 
 
 def test_the_brief_answers_are_frozen_once():
     paths = [path for path in FIELDS if FIELDS[path][0] == "ระบายน้ำทิ้ง"]
-    assert len(paths) == 5
+    assert len(paths) == 7
     assert _valid("catalog.public_drain", "none") and not _valid("catalog.public_drain", "maybe")
     assert _valid("catalog.groundwater_depth_m", 2.5) and not _valid("catalog.groundwater_depth_m", -1)
     fields = {"catalog.public_drain": {"value": "none"}, "catalog.groundwater_depth_m": {"value": 2.5},

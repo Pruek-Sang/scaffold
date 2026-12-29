@@ -1,7 +1,7 @@
 """Soakaway pits after the treatment tank, for a lot without a public drain.
 
-No infiltration rate, groundwater level or setback is assumed. Until the owner supplies them, the
-drainage keeps its open end with the list of missing inputs. A pit never replaces the treatment tank.
+Soil and groundwater are never assumed. Until the owner supplies them, the drainage keeps its open end
+with the list of missing inputs. A pit never replaces the treatment tank.
 """
 from __future__ import annotations
 
@@ -16,24 +16,57 @@ if TYPE_CHECKING:
 
 PUBLIC_DRAIN_FIELD = "catalog.public_drain"
 PUBLIC_DRAIN_CHOICES = [("available", "มี"), ("none", "ไม่มี ใช้บ่อซึม")]
+SOIL_FIELD = "catalog.soakaway_soil"
 INPUT_FIELDS = {
-    "infiltration_l_m2_day": "catalog.soil_infiltration_l_m2_day", "groundwater_depth_m": "catalog.groundwater_depth_m",
-    "house_gap_m": "catalog.soakaway_house_gap_m", "boundary_gap_m": "catalog.soakaway_boundary_gap_m",
+    "soil": SOIL_FIELD, "percolation_min": "catalog.percolation_min_per_25mm",
+    "groundwater_depth_m": "catalog.groundwater_depth_m", "house_gap_m": "catalog.soakaway_house_gap_m",
+    "well_gap_m": "catalog.soakaway_well_gap_m", "water_gap_m": "catalog.soakaway_public_water_gap_m",
 }
-INPUT_NAMES = {
-    "infiltration_l_m2_day": "อัตราซึมออกแบบจากผลทดสอบดิน (ลิตร/ตร.ม./วัน)",
-    "groundwater_depth_m": "ความลึกน้ำใต้ดินสูงสุดจากผิวดิน (ม.)",
-    "house_gap_m": "ระยะห่างจากฐานรากบ้าน (ม.)", "boundary_gap_m": "ระยะห่างจากแนวเขต (ม.)",
+# Wastewater infiltration by soil in L/m2/day. CAWST Technical Brief, July 2015, page 16, after Harvey et al. 2002.
+SOIL_SOURCE = ("CAWST Technical Brief 2015 หน้า 16", "https://www.fsmtoolbox.com/assets/pdf/"
+               "37.Sanitation_Technical_Brief_Soak_Pit_and_Infiltration_Trench_Design_2015-07_en.pdf")
+SOILS: dict[str, tuple[str, float | None]] = {
+    "coarse_sand": ("กรวด ทรายหยาบ ทรายกลาง", 50.0), "fine_sand": ("ทรายละเอียด ทรายปนดินร่วน", 33.0),
+    "sandy_loam": ("ดินร่วนปนทราย", 24.0), "silt_loam": ("ดินร่วนปนทรายแป้ง", 18.0),
+    "clay_loam": ("ดินร่วนเหนียว", 8.0), "clay": ("ดินเหนียว", None),
 }
+SOIL_CHOICES = [(key, name) for key, (name, _) in SOILS.items()]
+# IS 2470 (Part 2):1985: figure 1 and table 2 for the rate, clause 5.2.1 for the pit, clause 5.3 for the house gap.
+CODE = ("IS 2470 (Part 2):1985", "https://law.resource.org/pub/in/bis/S03/is.2470.2.1985.pdf")
+SLOWEST_MIN = 30.0
+HOUSE_GAP_M = 6.0
+INLET_LOSS_M = 0.15
+LEAST_DEPTH_M = 1.0
+# Civil and Commercial Code section 1342: no sewage pit may be dug within 2 m of the boundary.
+BOUNDARY_GAP_M = 2.0
+BOUNDARY_RULE = "ป.พ.พ. มาตรา 1342"
+# Ministerial Regulation 39 (B.E. 2537) clause 10.
+WATER_GAP_M = 10.0
+WATER_RULE = "กฎกระทรวงฉบับที่ 39 ข้อ 10"
 # Public Health Ministry notice B.E. 2561: pit at least 1 m above groundwater, outlet at least 0.5 m deep, 30 m from wells.
 RULE = "https://download.asa.or.th/03media/04law/pha/ma61.pdf"
 ABOVE_GROUNDWATER_M = 1.0
 OUTLET_DEPTH_M = 0.5
 WELL_GAP_M = 30.0
-PIT_M = 1.0  # Assumed ring size.
+PIT_M = 1.0  # Assumed ring size. The code asks for at least 0.9 m.
 DEEPEST_M = 2.5  # Assumed limit of hand-dug rings.
-SHALLOWEST_SEEP_M = 0.3
 MOST_PITS = 12
+
+
+def design_rate(soil: str | None, percolation_min: float | None) -> tuple[float | None, str]:
+    """Design rate in L/m2/day with its basis. The lower one governs when both answers are given."""
+    rates: list[tuple[float, str]] = []
+    if percolation_min is not None:
+        if percolation_min > SLOWEST_MIN:
+            return None, f"ผลทดสอบ {percolation_min:g} นาทีต่อ 25 มม. ช้ากว่า {SLOWEST_MIN:g} นาที ใช้บ่อซึมไม่ได้ตาม {CODE[0]}"
+        rates.append((204.0 / math.sqrt(max(percolation_min, 1.0)),
+                      f"ผลทดสอบ {percolation_min:g} นาทีต่อ 25 มม. ตาม {CODE[0]}"))
+    if soil is not None:
+        name, rate = SOILS[soil]
+        if rate is None:
+            return None, f"{name}ใช้บ่อซึมไม่ได้ตาม {SOIL_SOURCE[0]}"
+        rates.append((rate, f"{name}ตาม {SOIL_SOURCE[0]}" + ("" if rates else " ต้องทดสอบการซึมก่อนก่อสร้าง")))
+    return min(rates) if rates else (None, "")
 
 
 def design_soakaway(site: _Site, works: dict[str, Any], sanitary: dict[str, Any], choice: dict[str, Any]) -> dict[str, Any]:
@@ -41,7 +74,7 @@ def design_soakaway(site: _Site, works: dict[str, Any], sanitary: dict[str, Any]
     from app.services.sanitary_site_works import SiteInputMissing
 
     drain = choice.get("public_drain")
-    base = {"public_drain": drain, "rule": RULE, "well_gap_m": WELL_GAP_M}
+    base: dict[str, Any] = {"public_drain": drain, "rule": RULE, "boundary_gap_m": BOUNDARY_GAP_M}
     if drain == "available":
         return {**base, "status": "NOT_NEEDED", "missing": [], "reason": "ระบุว่ามีท่อระบายสาธารณะ รอยืนยันจุดและระดับรับน้ำ"}
     if drain != "none":
@@ -49,20 +82,46 @@ def design_soakaway(site: _Site, works: dict[str, Any], sanitary: dict[str, Any]
     end = next((n for n in works["nodes"] if n["id"] == "OUT-01"), None)
     if end is not None:
         end["name"] = "ปลายระบาย ไม่มีท่อสาธารณะ รอบ่อซึม"
-    missing = [name for key, name in INPUT_NAMES.items() if choice.get(key) is None]
-    if missing:
+    rate, basis = design_rate(choice.get("soil"), choice.get("percolation_min"))
+    values: dict[str, Any] = {key: choice[key] for key in INPUT_FIELDS if choice.get(key) is not None}
+    values.setdefault("house_gap_m", HOUSE_GAP_M)
+    base |= {**values, "rate_basis": basis, "open": _open_checks(choice)}
+    refused = [basis] if basis and rate is None else []
+    for key, least, name, rule in (("well_gap_m", WELL_GAP_M, "บ่อน้ำดื่ม", "ประกาศกระทรวงสาธารณสุข 2561"),
+                                   ("water_gap_m", WATER_GAP_M, "แหล่งน้ำสาธารณะ", WATER_RULE)):
+        if choice.get(key) is not None and choice[key] < least:
+            refused.append(f"ห่าง{name} {choice[key]:g} ม. ต่ำกว่า {least:g} ม. ตาม{rule}")
+    if refused:
+        return {**base, "status": "NOT_FEASIBLE", "missing": [], "reason": " · ".join(refused)}
+    missing = [*([] if rate else ["ชนิดดินหรือผลทดสอบการซึม (นาทีต่อ 25 มม.)"]),
+               *([] if "groundwater_depth_m" in values else ["ความลึกน้ำใต้ดินสูงสุดจากผิวดิน (ม.)"])]
+    if rate is None or missing:
         return {**base, "status": "HOLD", "missing": missing, "reason": "ขาดค่าออกแบบบ่อซึม: " + ", ".join(missing)}
-    values = {key: float(choice[key]) for key in INPUT_NAMES}
+    base["infiltration_l_m2_day"] = values["infiltration_l_m2_day"] = round(rate, 1)
     flow = sanitary.get("daily_demand_l")
     if end is None or not flow:
         return {**base, "status": "HOLD", "missing": [], "reason": "ยังไม่มีแนวน้ำออกจากถังบำบัดหรือปริมาณน้ำต่อวัน"}
     try:
         return {**base, "missing": [], **_place(site, works, values, float(flow))}
     except SiteInputMissing as reason:
-        return {**base, "status": "NOT_FEASIBLE", "missing": [], "reason": str(reason), "flow_l_day": float(flow), **values}
+        return {**base, "status": "NOT_FEASIBLE", "missing": [], "reason": str(reason), "flow_l_day": float(flow)}
 
 
-def _place(site: _Site, works: dict[str, Any], values: dict[str, float], flow: float) -> dict[str, Any]:
+def _open_checks(choice: dict[str, Any]) -> list[str]:
+    """What the drawing still asks for, with the rule behind it."""
+    gap = choice.get("house_gap_m")
+    return [
+        *([f"บ่อซึมห่างบ้าน {gap:g} ม. ต่ำกว่า {HOUSE_GAP_M:g} ม. ตาม {CODE[0]} วิศวกรโครงสร้างต้องยืนยัน"]
+          if gap is not None and gap < HOUSE_GAP_M else []),
+        *([] if choice.get("percolation_min") is not None
+          else ["ทดสอบการซึมที่ระดับบ่อ: แช่หลุม 24 ชม. แล้วจับเวลาที่น้ำลด 25 มม."]),
+        *([] if choice.get("well_gap_m") is not None else [f"ยืนยันว่าบ่อซึมห่างบ่อน้ำดื่มอย่างน้อย {WELL_GAP_M:g} ม."]),
+        *([] if choice.get("water_gap_m") is not None
+          else [f"ยืนยันว่าบ่อซึมห่างแหล่งน้ำสาธารณะอย่างน้อย {WATER_GAP_M:g} ม."]),
+    ]
+
+
+def _place(site: _Site, works: dict[str, Any], values: dict[str, Any], flow: float) -> dict[str, Any]:
     from app.services.sanitary_route_design import _slope
     from app.services.sanitary_site_works import DRAIN_SLOPE, WATER_ABOVE_DRAIN_M, SiteInputMissing, _pipe
 
@@ -79,7 +138,7 @@ def _place(site: _Site, works: dict[str, Any], values: dict[str, float], flow: f
     half = PIT_M / 2
     water = [(LineString([lot.local(*a[:2]), lot.local(*b[:2])]), min(a[2], b[2]))
              for p in works["pipes"] if p["system"] == "supply" for a, b in pairwise(p["points"]) if a[:2] != b[:2]]
-    edge = values["boundary_gap_m"] + half
+    edge = BOUNDARY_GAP_M + half
     spots = [(s, v) for s in _grid(edge, lot.width - edge) for v in _grid(edge, lot.depth - edge)
              if Point(s, v).distance(site.house) >= values["house_gap_m"] + half
              and all(Point(s, v).distance(shape) >= half + 0.3 for shape in bodies)
@@ -95,9 +154,9 @@ def _place(site: _Site, works: dict[str, Any], values: dict[str, float], flow: f
                 continue
             level = round(z - math.dist(here, spot) * fall, 4)
             leg = LineString([here, spot])
-            depth = min(level, -OUTLET_DEPTH_M) - bottom
+            depth = min(level - INLET_LOSS_M, -OUTLET_DEPTH_M) - bottom
             points = lot.world([(*here, z), (*spot, level)])
-            if depth < SHALLOWEST_SEEP_M or any(leg.distance(shape) < 0.15 for shape in bodies):
+            if level - bottom < LEAST_DEPTH_M or any(leg.distance(shape) < 0.15 for shape in bodies):
                 continue
             if any(leg.distance(line) < WATER_ABOVE_DRAIN_M and low < z + WATER_ABOVE_DRAIN_M for line, low in water):
                 continue
@@ -109,7 +168,8 @@ def _place(site: _Site, works: dict[str, Any], values: dict[str, float], flow: f
         if found is None or len(placed) >= MOST_PITS:
             raise SiteInputMissing(
                 f"ต้องการพื้นที่ซึม {area:.1f} ตร.ม. วางได้ {seep:.1f} ตร.ม. จาก {len(placed)} บ่อ "
-                "ในแปลงนี้ตามระยะห่างและระดับน้ำใต้ดินที่ระบุ")
+                f"ในแปลงนี้ เมื่อห่างบ้าน {values['house_gap_m']:g} ม. ห่างแนวเขต {BOUNDARY_GAP_M:g} ม. "
+                f"และน้ำใต้ดินลึก {values['groundwater_depth_m']:g} ม.")
         here, z, points, depth = found
         placed.append((here, z, points))
         seep += math.pi * PIT_M * depth  # Side walls only. The base clogs first.
@@ -127,7 +187,7 @@ def _place(site: _Site, works: dict[str, Any], values: dict[str, float], flow: f
     site.drains += [(LineString([lot.local(*a[:2]), lot.local(*b[:2])]), max(a[2], b[2])) for _, _, (a, b) in placed]
     return {"status": "PRELIMINARY", "reason": "ขนาดร่างจากค่าที่ระบุ วิศวกรต้องตรวจผลทดสอบการซึม",
             "flow_l_day": flow, "needed_area_m2": round(area, 2), "area_m2": round(seep, 2), "pits": len(placed),
-            "pit_m": PIT_M, "bottom_m": round(bottom, 3), **values}
+            "pit_m": PIT_M, "bottom_m": round(bottom, 3)}
 
 
 def _grid(low: float, high: float) -> list[float]:
@@ -144,6 +204,7 @@ def soakaway_line(works: dict[str, Any]) -> str | None:
         return None
     if row["status"] == "PRELIMINARY":
         return (f"บ่อซึมร่าง {row['pits']} บ่อ Ø{row['pit_m']:g} ม. ก้น {row['bottom_m']:+.2f} ม. พื้นที่ซึม {row['area_m2']:.1f} "
-                f"จากที่ต้องการ {row['needed_area_m2']:.1f} ตร.ม. ต้องห่างบ่อน้ำดื่ม {row['well_gap_m']:g} ม.")
+                f"จากที่ต้องการ {row['needed_area_m2']:.1f} ตร.ม. อัตราซึม {row['infiltration_l_m2_day']:g} ลิตร/ตร.ม./วัน "
+                f"จาก{row['rate_basis']}")
     name = {"NOT_NEEDED": "ไม่ใช้บ่อซึม", "NOT_FEASIBLE": "วางบ่อซึมไม่ได้"}.get(row["status"], "บ่อซึม HOLD")
     return f"{name} · {row['reason']}"
