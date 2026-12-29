@@ -1508,7 +1508,10 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             if light_ref.get("category") == "ceilings":
                 from shapely.geometry import Point, Polygon
 
-                matches = [c for c in scene["ceilings"] if c["id"] == light_ref["element_id"]
+                # A beam can cut one ceiling into numbered parts. Their order comes from the geometry library,
+                # so the part is found by position and only its number may differ from the saved one.
+                matches = [c for c in scene["ceilings"]
+                           if c["id"].split(":")[0] == light_ref["element_id"].split(":")[0]
                            and c["floor_id"] == sid and c["room_id"] == item["room_id"]
                            and c.get("finish_id", c["id"]) == light_ref["finish_id"]
                            and c.get("part") != "return" and Polygon(c["exterior_m"], c["holes_m"]).covers(
@@ -1518,6 +1521,7 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
                     storey_elev_by_id[sid] + height, abs_tol=1e-6,
                 ):
                     raise ValueError(f"Light finish mismatch {key}")
+                light_ref = {**light_ref, "element_id": matches[0]["id"]}
         if light_body is not None:
             from app.services.bim_lapin.pipe_axis_review import _structural_prisms
             from app.services.calculators.clearance_geometry import _surface_light_obstacle

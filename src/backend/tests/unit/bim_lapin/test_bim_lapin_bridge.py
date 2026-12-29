@@ -129,6 +129,28 @@ def test_lapin_ceiling_finish_geometry_uses_room_surfaces_on_both_storeys() -> N
     assert ifc.count("'SCAFFOLD_CeilingFinish'") == 2
     assert all(room["id"] in ifc for room in chosen)
     assert all("ceiling_finish" not in room for room in geom["rooms"])
+    # A beam cuts a ceiling into numbered parts. A light keeps its board when a later library numbers them differently.
+    board, upper = scene["ceilings"][1], scene["storeys"][1]
+    (x0, y0), (x1, y1) = (min(map(tuple, board["exterior_m"])), max(map(tuple, board["exterior_m"])))
+    middle = (x0 + x1) / 2
+    halves = [{**board, "id": key, "finish_id": board["id"], "part": "main",
+               "exterior_m": [[a, y0], [c, y0], [c, y1], [a, y1]]}
+              for key, a, c in ((board["id"], x0, middle), (f"{board['id']}:1", middle, x1))]
+    light = {"id": "L-1", "label": "L-1", "type": "light", "mounting": "ceiling", "circuit_id": "C-01",
+             "floor_id": board["floor_id"], "room_id": board["room_id"], "source_status": "derived_preliminary",
+             "x_m": (middle + x1) / 2, "y_m": (y0 + y1) / 2, "mounting_height_m": 2.45}
+    source = {"basis": "scaffold.light_coordination/1", "category": "ceilings", "floor_id": board["floor_id"],
+              "floor_z_m": upper["elevation_m"], "finish_id": board["id"], "element_id": board["id"]}
+
+    def with_light(ref=(), **changed):
+        return render_ifc4_step({**scene, "ceilings": [scene["ceilings"][0], *halves], "electrical_devices": [
+            {**light, "mounting_height_source": {**source, **dict(ref)}, **changed}]})
+
+    assert f"'LightHostId',$,IFCTEXT('{board['id']}:1')" in with_light()
+    assert f"'LightHostId',$,IFCTEXT('{board['id']}')" in with_light(x_m=(x0 + middle) / 2)
+    for ref, changed in (({}, {"mounting_height_m": 2.4}), ({}, {"x_m": x1 + 1}), ({"element_id": "other"}, {})):
+        with pytest.raises(ValueError, match="Light finish mismatch"):
+            with_light(ref, **changed)
 
 
 # ── Preserved Original Baseline Contracts ─────────────────────────────────
