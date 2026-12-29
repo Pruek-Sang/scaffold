@@ -3,6 +3,7 @@
 The kitchen counter of a new Run is frozen before the outlets are placed. An outlet at the usual low
 level behind that counter cannot be reached, so its draft level goes above the counter unless a window
 is there. Bathroom outlets go to the level of the switches, away from floor water.
+An outlet of a utility room that its counter hides under a window moves to the side wall above the counter.
 Other furniture is a presentation layout. Devices behind it are named and never moved.
 """
 from __future__ import annotations
@@ -18,6 +19,9 @@ ABOVE_COUNTER_M = 0.25  # Draft gap from the counter top to the box centre, pend
 WINDOW_GAP_M = 0.12
 WET_ROOM_LEVEL_M = 1.20  # Usual draft level in a bathroom, pending the zones and enclosure from the electrical engineer.
 REACH_M = 0.40
+SIDE_WALL_STEP_M = 0.05
+DEVICE_GAP_M = 0.40  # Between box centres in plan, as for the switches.
+WET_NEIGHBOURS = frozenset({"bathroom", "toilet", "wc", "restroom"})
 WALL_TYPES = frozenset({"receptacle", "outlet", "switch"})
 
 
@@ -92,6 +96,74 @@ def with_wet_room_outlets(
             "wet_room_review": {**source, "result": "RAISED"}})
 
     updated = tuple(lift(d) for d in model.placements)
+    return replace(model, placements=updated, model_hash=_model_hash(updated))
+
+
+def with_utility_outlets(
+    model: ElectricalPlacementModel, geometry: Mapping[str, Any], rooms: Sequence[Mapping[str, Any]],
+    columns: Mapping[str, Sequence[tuple[float, float]]], reserved_host: dict[str, Any] | None = None,
+) -> ElectricalPlacementModel:
+    """Make the outlets behind a utility room counter reachable. Keep every circuit and quantity.
+
+    The level rises above the counter. Where a window is there, the outlet moves to the clear wall beside the
+    counter, away from a bathroom wall if both sides are clear. Without such a wall it stays and is named.
+    """
+    from app.services.calculators.utility_room import utility_rooms
+    from app.services.electrical_placement_model import _room_door_sweeps, _room_polygon, _wall_device_candidates
+
+    rows = [{"id": str(d.id), "label": d.label, "device_type": d.device_type, "room_id": d.room_id,
+             "x_mm": 1000 * d.x_m, "y_mm": 1000 * d.y_m,
+             "mounting_height_mm": None if (level := d.properties.get("mounting_height_m")) is None else 1000 * level}
+            for d in model.placements if d.room_id is not None]
+    details = [(room, hidden) for room in utility_rooms(dict(geometry), rows, []) if (hidden := {
+        d["id"] for d in room["devices"] if d["behind_counter"] and d["kind"] == "receptacle"})]
+    if not details:
+        return model
+    walls = list(geometry.get("walls") or [])
+    openings = list(geometry.get("openings") or [])
+    hosts = {str(wall["id"]): wall for wall in walls}
+    kinds = {str(room["id"]): str(room.get("room_type")) for room in geometry.get("rooms") or []}
+    payload = {str(room["id"]): room for room in rooms}
+    sweeps = _room_door_sweeps(walls, openings)
+    placed = {str(d.id): d for d in model.placements}
+
+    def beside_wet_room(host_id: str) -> bool:
+        neighbour = hosts.get(str(hosts[host_id].get("adjacent_wall_segment_id"))) or {}
+        return kinds.get(str(neighbour.get("room_id"))) in WET_NEIGHBOURS
+
+    for room, hidden in details:
+        key, floor_id = room["room_id"], str(payload[room["room_id"]]["floor_id"])
+        top = max(c["height_mm"] for c in room["counters"]) / 1000
+        front = min(c["box_mm"][1] for c in room["counters"]) / 1000
+        level = round(top + ABOVE_COUNTER_M, 3)
+        for device_id in sorted(hidden, key=lambda i: (placed[i].label, i)):
+            device = placed[device_id]
+            source = {"basis": "above_utility_counter/1", "counter_top_m": top, "gap_m": ABOVE_COUNTER_M,
+                      "low_level_m": device.properties["mounting_height_m"]}
+            raised = {"mounting_height_m": level, "mounting_height_status": "derived_preliminary"}
+            if not _window_in_front((device.x_m, device.y_m), level, floor_id, hosts, openings):
+                placed[device_id] = replace(device, properties={
+                    **device.properties, **raised, "counter_review": {**source, "result": "RAISED"}})
+                continue
+            others = [(d.x_m, d.y_m) for i, d in placed.items() if d.room_id == key and i != device_id
+                      and d.mounting == "wall"]
+            options = [(point, host) for point, host in _wall_device_candidates(
+                key, _room_polygon(dict(payload[key])), [w for w in walls if str(w.get("room_id")) == key], hosts,
+                openings, columns.get(floor_id, ()), level, sample_spacing_m=SIDE_WALL_STEP_M,
+                reserved_host=reserved_host, door_sweeps=sweeps.get(key, ()),
+            ) if point[1] >= front and abs(host["wall_inward_normal_xy"][0]) > 0.5
+                and all(math.dist(point, other) >= DEVICE_GAP_M for other in others)]
+            if not options:
+                placed[device_id] = replace(device, properties={
+                    **device.properties, "counter_review": {**source, "result": "WINDOW_ABOVE"}})
+                continue
+            point, host = min(options, key=lambda o: (
+                beside_wet_room(o[1]["host_wall_segment_id"]), round(math.dist(o[0], (device.x_m, device.y_m)), 3), o[0]))
+            placed[device_id] = replace(device, x_m=point[0], y_m=point[1], properties={
+                **device.properties, **host, **raised, "counter_review": {
+                    **source, "result": "MOVED_TO_SIDE_WALL", "from_xy_m": [device.x_m, device.y_m],
+                    "from_wall_segment_id": device.properties.get("host_wall_segment_id")}})
+    updated = tuple(placed[str(d.id)] for d in model.placements)
     return replace(model, placements=updated, model_hash=_model_hash(updated))
 
 
