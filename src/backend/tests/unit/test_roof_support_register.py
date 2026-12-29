@@ -443,7 +443,8 @@ def _check_c200_quote_lengths_and_gauges() -> None:
     assert all(r[7] == "รอใบเสนอราคา" for r in rows)
     book = openpyxl.Workbook()
     sheet = book.active
-    sheet["K7"] = "งบต่อหน่วย"
+    sheet["K7"] = "งบต่อหน่วย (บาท)"
+    sheet["L7"] = "งบรายการ (บาท)"
     sheet["I10"] = "=SUM(I8:I9)"
     append_c200_comparison(sheet, rows)
     stream = io.BytesIO()
