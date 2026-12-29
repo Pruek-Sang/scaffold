@@ -250,6 +250,11 @@ def unbilled_price_snapshot(edition: int = 3) -> dict[str, Any]:
     if edition == 2:
         return book
     book["auto_comparable"] = True
+    # Editions 1 and 2 remain unchanged. The terrace rate already includes tax.
+    book["rates"]["unbilled.terrace_seal"].update(
+        vat_basis="VAT_INCLUDED",
+        note="ASSUMED กันซึมใต้กระเบื้อง ราคาอ้างอิงรวม VAT แล้ว สมมติค่าแรง 30% ของวัสดุรวม VAT ตามฐานเดียวกัน",
+    )
     obec = "https://pattani2.go.th/web/download/1465/1794987528.pdf#page="
     book["accessories"] = {
         "unbilled.roof_ridge_cap": {

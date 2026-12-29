@@ -147,6 +147,21 @@ def test_comparison_never_applies_a_rate_in_an_incompatible_unit(kind, section, 
     assert result is None
 
 
+@pytest.mark.parametrize("edition, included, vat", [(2, 0, 571.43), (3, 8163.23, 0)])
+def test_terrace_tax_is_included_only_for_new_runs(edition, included, vat):
+    data = _data()
+    if edition == 2:
+        data.spec_json.pop("comparable_pricing_version")
+    data.spec_json["unbilled_price_reference"] = unbilled_price_snapshot(edition)
+    scope = [dict(ref="unbilled.terrace_seal", name="Terrace", quantity=36.443, unit="m2", status="REVIEW")]
+    review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=0, prices=[], pending=[], scope=scope)
+    budget = build_budget(data, review)
+    assert budget["subtotal_thb"] == 8163.23
+    assert budget["vat_included_base_thb"] == included
+    assert budget["vat_thb"] == vat
+    verify_budget(data, review, budget)
+
+
 def test_mixed_pipe_price_uses_each_diameter_and_length():
     from app.services.calculators.boq_budget import _unbilled_rate
 

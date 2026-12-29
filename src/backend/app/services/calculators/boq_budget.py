@@ -188,6 +188,8 @@ def _unbilled_rate(
         return dict(shared, code=item["code"], source=item["source"], url=item["url"], note=item["note"],
                     material=Decimal(item["material"]), labor=Decimal(item["labor"])), item["note"]
     item = book["rates"][ref]
+    if book.get("auto_comparable") and "vat_basis" in item:
+        shared["vat_basis"] = item["vat_basis"]
     return dict(shared, code=item["code"], source=item["source"], url=item["url"], note=item["note"],
                 material=Decimal(item["material"]), labor=Decimal(item["labor"])), item["note"]
 
