@@ -27,7 +27,8 @@ from app.services.calculators.roof_support_register import (
 from app.services.generators.roof_frame_views import AZIMUTHS, frame_sets, project
 from app.services.generators.roof_structure_tables import other_column_heads, structure_notes
 from app.services.generators.roof_support_sheets import (
-    DESIGN_SHEET, OPEN_TEXT, ROLES, SHEET_NAME, c200_quote_rows, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
+    DESIGN_SHEET, OPEN_TEXT, ROLES, SHEET_NAME, append_c200_comparison, c200_quote_rows,
+    draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
 )
 from tests.unit.civil.test_civil_v2_benchmarks import (
     _asymmetric_one_storey_gable_with_canopy, _l_shaped_hip_two_storey_house,
@@ -440,6 +441,25 @@ def _check_c200_quote_lengths_and_gauges() -> None:
     assert rows[1][3:6] == (2, 5596, 11.192)
     assert ["ชิ้นยาวเต็ม" in r[6] for r in rows] == [True, False, False, True]
     assert all(r[7] == "รอใบเสนอราคา" for r in rows)
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet["K7"] = "งบต่อหน่วย (บาท)"
+    sheet["L7"] = "งบรายการ (บาท)"
+    sheet["I10"] = "=SUM(I8:I9)"
+    append_c200_comparison(sheet, rows)
+    stream = io.BytesIO()
+    book.save(stream)
+    stream.seek(0)
+    saved = openpyxl.load_workbook(stream).active
+    assert saved["I10"].value == "=SUM(I8:I9)"
+    assert "wongguru.com/content/7325/" in saved["B13"].hyperlink.target
+    assert "RB-S01" in saved["B14"].value and "ห้ามสมมติรอยต่อ" in saved["B14"].value
+    assert "EB-01" in saved["B15"].value and "ค่าตัด" in saved["B15"].value
+    assert "3,002.82" in saved["J14"].value and "2,333.86" in saved["J15"].value
+    assert "$L$17" in str(saved.print_area)
+    for row in list(saved.values)[13:]:
+        assert all(row[i] is None for i in (4, 5, 6, 7, 8, 10, 11))
+        assert "รอใบเสนอราคา" in row[9]
 
 
 def test_workbook_sheet_lists_quantities_apart_from_prices(houses: dict[str, dict[str, Any]]) -> None:

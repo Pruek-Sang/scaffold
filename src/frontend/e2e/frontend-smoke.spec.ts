@@ -1374,6 +1374,46 @@ test.describe("SCAFFOLD frontend smoke", () => {
     }
   });
 
+  for (const missing of [0, 2]) {
+    test(`Q28 shows the budget heading for ${missing} unmatched rates`, async ({ page }, info) => {
+      await mockScaffoldApi(page);
+      const unmatched = missing ? ["door.1", "door.2"] : [];
+      await page.route(/\/api\/v1\/design-runs\/run-e2e\/boq\?include_review=true$/, (route) =>
+        fulfillJson(route, {
+          review: {
+            run: "run-e2e", status: "PRELIMINARY", edition: "ab".repeat(32),
+            prices: [], pending: [], scope: [], priced_count: 0, pending_count: 0,
+            scope_open_count: 0, subtotal_thb: 0, included_thb: 0, vat_thb: 0, priced_total_thb: 0,
+            boq_budget: {
+              run: "run-e2e", payable: false, status: missing ? "INCOMPLETE" : "PROVISIONAL",
+              unmatched, subtotal_thb: 415, project_total_thb: 0, vat_thb: 29.05, budget_total_thb: 444.05,
+              items: [{
+                ref: "ceiling.1", code: "ARCH-CEIL-GYP9", name: "ฝ้า 9 มม.", quantity: 1, unit: "m2",
+                unit_price_thb: 415, total_price_thb: 415, source: "Q28", version: "Q28",
+                basis: "พื้นที่ฝ้าสุทธิ", vat_basis: "VAT_EXCLUDED",
+              }],
+            },
+          },
+        }),
+      );
+      await page.goto(`/projects/${projectId}/documents?theme=day`);
+      await page.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }).click();
+      const budget = page.getByRole("region", { name: "งบประมาณเบื้องต้น", exact: true });
+      const expected = missing
+        ? "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี · INCOMPLETE"
+        : "งบประมาณเบื้องต้นรวมภาษี · PROVISIONAL";
+      await expect(budget.getByText(expected, { exact: true })).toBeVisible();
+      if (missing) {
+        await expect(budget.getByRole("alert")).toHaveText("ยังขาดราคา 2 รายการ · แสดงยอดบางส่วน");
+        await expect(budget.getByText(/PROVISIONAL/)).toHaveCount(0);
+      } else {
+        await expect(budget.getByRole("alert")).toHaveCount(0);
+      }
+      const name = `q28-budget-missing-${missing}.png`;
+      await budget.screenshot({ path: process.env.CI ? `../../_cb_live_report/${name}` : info.outputPath(name) });
+    });
+  }
+
   test("keeps an older model pinned between canvas and documents despite a newer schedule", async ({ page }) => {
     const calls = await mockScaffoldApi(page);
     const root = `/projects/${projectId}`;
