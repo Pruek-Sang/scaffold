@@ -90,7 +90,34 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    if takeoff := _viewer_takeoff(by_discipline):
+        scene["takeoff"] = takeoff
     return scene, project_code
+
+
+def _viewer_takeoff(by_discipline: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """Quantities of the frozen takeoff for the 3D labels. No price leaves this function."""
+    civil = (by_discipline.get("civil") or {}).get("civil_v2")
+    register = (civil if isinstance(civil, dict) else {}).get("rebar_takeoff") or {}
+    members = [{
+        "id": str(row["member_id"]), "category": str(row["category"]), "floor_number": row.get("floor_number"),
+        "footing_code": row.get("footing_code"), "concrete_m3": float(row["net_volume_m3"]),
+        "formwork_m2": float(row.get("formwork_m2") or 0),
+    } for row in register.get("concrete_rows") or []]
+    steel: dict[str, float] = {}
+    for row in register.get("rebar_rows") or []:
+        # Bar rows of beams and columns do not name a storey, so they stay totals of their category.
+        steel[str(row["category"])] = steel.get(str(row["category"]), 0.0) + float(row["weight_kg"])
+    lines = [{
+        "id": item.get("quantity_evidence_id"), "section": item.get("section"),
+        "quantity": float(item["quantity"]), "unit": str(item["unit"]),
+    } for item in (by_discipline.get("boq") or {}).get("items") or []
+        if isinstance(item, dict) and item.get("quantity") is not None and item.get("unit")
+        # The member register already holds the concrete, bars and formwork of these lines.
+        and not (members and item.get("discipline") == "civil")]
+    if not (members or steel or lines):
+        return None
+    return {"members": members, "steel_kg": {key: round(value, 2) for key, value in steel.items()}, "lines": lines}
 
 
 def _part_marks(scene: dict[str, Any]) -> dict[str, dict[str, str]]:
@@ -160,7 +187,9 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
             "project_id": str(project_id),
             **({"parking_side": scene["parking_side"]} if "parking_side" in scene else {}),
             **({"archetype_id": scene["archetype_id"]} if "archetype_id" in scene else {}),
-            **{key: scene[key] for key in ("pipe_axis_study", "pipe_route_review") if key in scene},
+            **{key: scene[key] for key in (
+                "pipe_axis_study", "pipe_route_review", "beams", "piles", "ceilings", "takeoff",
+            ) if key in scene},
             "surfaces": surfaces,
             "element_ranges": element_ranges,
             "part_marks": _part_marks(scene),

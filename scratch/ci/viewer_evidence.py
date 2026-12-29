@@ -21,6 +21,10 @@ def required_shots(case: str) -> set[str]:
              "site", "conduits", "communication"}
     if case.startswith("hip"):
         shots.add("plan-2d-floor-2")
+    if not ("swap" in case or "back" in case):
+        # The exploded view is one mechanism for every version, so the first design shows it.
+        shots |= {"explode-floor", "explode-50", "explode-element", "explode-systems", "explode-xray",
+                  "explode-390", "explode-saved"}
     return shots
 
 

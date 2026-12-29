@@ -212,6 +212,57 @@ def test_viewer_does_not_publish_unrelated_snapshot_or_invent_axes():
     assert data["layers"]["xy"][0]["points"][0][2] is None
 
 
+def test_viewer_sends_structure_and_quantities_without_prices_or_double_counting():
+    import json
+
+    from app.api.bim_lapin import _viewer_takeoff
+
+    calculated = {
+        "civil": {"civil_v2": {"rebar_takeoff": {
+            "concrete_rows": [
+                {"member_id": "F1", "category": "footing", "net_volume_m3": 0.5, "formwork_m2": 2.0},
+                {"member_id": "B1", "category": "grade_beam", "floor_number": 1,
+                 "net_volume_m3": 0.25, "formwork_m2": 1.5},
+            ],
+            "rebar_rows": [
+                {"member_id": "B1", "category": "grade_beam", "weight_kg": 10.11},
+                {"member_id": "B1", "category": "grade_beam", "weight_kg": 2.2},
+            ],
+        }}},
+        "boq": {"items": [
+            {"section": "grade_beam_concrete", "discipline": "civil", "quantity": 0.25, "unit": "m3"},
+            {"section": "masonry", "discipline": "architecture", "quantity": 12, "unit": "m2",
+             "quantity_evidence_id": "boq.masonry.f1", "unit_price_thb": 990, "description": "private"},
+        ]},
+    }
+    takeoff = _viewer_takeoff(calculated)
+    assert _viewer_takeoff({}) is None and _viewer_takeoff({"boq": {"items": []}}) is None
+    scene = {
+        "schema": "scaffold.bim_3d_scene/1", "units": "m", "coordinate_system": "WCS",
+        "lineage": {"design_run_id": "r"}, "storeys": [], "walls": [],
+        "foundations": [], "pedestals": [], "lintels": [],
+        "slabs": [{"exterior_m": [[0, 0], [1, 0], [1, 1], [0, 1]], "thickness_m": 0.1, "z_top_m": 0}],
+        "sanitary": {"missing_z": 0, "pipes": []},
+        "beams": [{"id": "b", "code": "B1"}], "piles": [], "ceilings": [{"id": "c"}],
+        "roof_tie_beams": [{"id": "derived"}], "takeoff": takeoff,
+    }
+    body = bytes(_viewer_response(scene, UUID(int=2)).body)
+    data = json.loads(body)
+    assert [data[key] for key in ("beams", "piles", "ceilings")] == [scene[k] for k in ("beams", "piles", "ceilings")]
+    assert "roof_tie_beams" not in data and b"private" not in body and b"990" not in body
+    assert data["takeoff"] == {
+        "members": [
+            {"id": "F1", "category": "footing", "floor_number": None, "footing_code": None,
+             "concrete_m3": 0.5, "formwork_m2": 2.0},
+            {"id": "B1", "category": "grade_beam", "floor_number": 1, "footing_code": None,
+             "concrete_m3": 0.25, "formwork_m2": 1.5},
+        ],
+        "steel_kg": {"grade_beam": 12.31},
+        # The civil line repeats the member register, so it is left out.
+        "lines": [{"id": "boq.masonry.f1", "section": "masonry", "quantity": 12.0, "unit": "m2"}],
+    }
+
+
 def test_plan_view_sends_systems_and_structure_without_surfaces_or_snapshot():
     import json
 

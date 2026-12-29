@@ -17,6 +17,13 @@ import {
   buildModel,
   disposeModel,
 } from "../src/components/Viewer3D/model";
+import {
+  applyExplode,
+  buildExploded,
+  disposeExploded,
+  partGroups,
+  systemGroups,
+} from "../src/components/Viewer3D/explode";
 import type { Scene } from "../src/components/Viewer3D/scene";
 import type { CanvasDataDTO } from "../src/services/scaffoldApi";
 
@@ -839,6 +846,201 @@ if (input && output) {
         });
         disposeModel(model);
       }
+      // The exploded view: apart and back, by storey, element and system.
+      const exploded: Record<string, unknown> = {};
+      if (!/swap|back/.test(hand)) {
+        const source = scene as Scene;
+        const cost = async () => ({
+          draws: Number(await surface.getAttribute("data-draws")),
+          geometries: Number(await surface.getAttribute("data-geometries")),
+        });
+        await dialog.locator('[data-mode="up"]').click();
+        await preset.selectOption("overview");
+        await settle("overview");
+        const { hash: assembled } = await stableFrame();
+        exploded.before = await cost();
+        const toggle = dialog.getByRole("button", { name: "แยกชิ้นงาน" });
+        await toggle.click();
+        const panel = dialog.getByRole("complementary", { name: "แยกชิ้นงาน" });
+        const slider = panel.getByRole("slider", { name: "ระยะแยก" });
+        const boxes = () =>
+          dialog.locator(".bim-labels g rect").evaluateAll((rects) =>
+            rects.map((r) => {
+              const { left, right, top, bottom } = r.getBoundingClientRect();
+              return { left, right, top, bottom };
+            }),
+          );
+        const checkLabels = async () => {
+          const rects = await boxes();
+          expect(rects.length).toBeGreaterThan(4);
+          for (const [i, a] of rects.entries())
+            for (const b of rects.slice(i + 1))
+              expect(
+                a.right <= b.left ||
+                  b.right <= a.left ||
+                  a.bottom <= b.top ||
+                  b.bottom <= a.top,
+              ).toBe(true);
+        };
+        await capture("explode-floor", "overview");
+        await checkLabels();
+        exploded.floor = await cost();
+        await slider.fill("0");
+        await expect(surface).toHaveAttribute("data-explode", "floor:0");
+        const { hash: together } = await stableFrame();
+        await slider.fill("50");
+        await capture("explode-50", "overview");
+        await slider.fill("100");
+        await stableFrame(shots["explode-floor"]);
+        await panel.getByRole("button", { name: "ประกอบกลับ" }).click();
+        await stableFrame(together);
+        await slider.fill("100");
+        await panel.locator('[data-explode-mode="element"]').click();
+        await capture("explode-element", "overview");
+        await checkLabels();
+        // Click a real pixel of a moved part, then read the same part in the list.
+        const measured = buildModel(source);
+        const copy = buildExploded(source, measured);
+        applyExplode(copy, {
+          mode: "element",
+          amount: 1,
+          groups: new Set(partGroups.filter((g) => !systemGroups.includes(g))),
+          floor: "",
+          wall: "up",
+          section: false,
+          cut: 0,
+          neutral: false,
+        });
+        copy.root.updateMatrixWorld(true);
+        const shown = copy.meshes.filter((m) => m.visible);
+        const pose = cameras["explode-element"] as Pose;
+        const [w, h] = pose.viewport;
+        const eye = lens(pose);
+        const ray = new Raycaster();
+        const target = copy.parts
+          .filter((p) => p.group === "column" || p.group === "wall")
+          .flatMap((p) =>
+            p.pieces.map(({ mesh, start, count }) => {
+              const a = mesh.geometry.getAttribute("position").array;
+              const at = (start + Math.floor(count / 2)) * 9;
+              const spot = [0, 1, 2].reduce(
+                (sum, i) => sum.add(new Vector3().fromArray(a, at + i * 3)),
+                new Vector3(),
+              );
+              spot.divideScalar(3).add(mesh.position).project(eye);
+              return { id: p.id, spot };
+            }),
+          )
+          .find(({ id, spot }) => {
+            const x = ((1 + spot.x) * w) / 2;
+            const y = ((1 - spot.y) * h) / 2;
+            if (x < 8 || y < 90 || x > w - 8 || y > h - 8) return false;
+            return [
+              [0, 0],
+              [-2, 0],
+              [2, 0],
+              [0, -2],
+              [0, 2],
+            ].every(([a, b]) => {
+              ray.setFromCamera(
+                new Vector2((2 * (x + a!)) / w - 1, 1 - (2 * (y + b!)) / h),
+                eye,
+              );
+              const face = ray.intersectObjects(shown, false)[0];
+              const { elementRanges } = (face?.object.userData ?? {
+                elementRanges: [],
+              }) as (typeof shown)[number]["userData"];
+              return elementRanges.some(
+                (r) =>
+                  r.id === id &&
+                  face!.faceIndex! >= r.start &&
+                  face!.faceIndex! < r.start + r.count,
+              );
+            });
+          });
+        expect(target).toBeDefined();
+        const codes = panel.getByRole("combobox", { name: "รหัสชิ้นงาน" });
+        const chosen = dialog.locator(".bim-note");
+        await surface.click({
+          position: {
+            x: ((1 + target!.spot.x) * w) / 2,
+            y: ((1 - target!.spot.y) * h) / 2,
+          },
+        });
+        await expect(chosen).toHaveAttribute("data-element", target!.id);
+        await expect(codes).toHaveValue(target!.id);
+        // And from the list to the model.
+        const pad = source.foundations[0]!;
+        await panel
+          .getByRole("combobox", { name: "หมวดของชิ้นงาน" })
+          .selectOption("base");
+        await codes.selectOption(pad.id);
+        await expect(chosen).toHaveAttribute("data-element", pad.id);
+        await expect(chosen).toContainText("ฐานราก " + pad.code);
+        await expect(chosen).toContainText("ลบ.ม.");
+        await stableFrame();
+        await codes.selectOption("");
+        await stableFrame(shots["explode-element"]);
+        exploded.picked = [target!.id, pad.id];
+        exploded.parts = copy.parts.length;
+        disposeExploded(copy);
+        disposeModel(measured);
+        if (source.storeys.length > 1) {
+          const only = panel.getByRole("combobox", { name: "ชั้นที่แสดง" });
+          await only.selectOption(source.storeys[0]!.id);
+          await capture("explode-one-floor", "overview");
+          await only.selectOption("");
+          await stableFrame(shots["explode-element"]);
+        }
+        await panel.locator('[data-explode-mode="systems"]').click();
+        await capture("explode-systems", "overview");
+        exploded.systems = await cost();
+        // Every segment of every route would be more than a thousand calls.
+        expect((exploded.systems as { draws: number }).draws).toBeLessThan(200);
+        await expect(panel.getByTestId("explode-quantities")).toContainText(
+          /ก่ออิฐ [\d,.]+ ตร\.ม\./,
+        );
+        const saving = page.waitForEvent("download");
+        await panel.getByRole("button", { name: "บันทึกภาพ" }).click();
+        const saved = await saving;
+        expect(saved.suggestedFilename()).toContain(run);
+        const picture = join(output, hand + "-explode-saved.png");
+        await saved.saveAs(picture);
+        shots["explode-saved"] = createHash("sha256")
+          .update(await readFile(picture))
+          .digest("hex");
+        await panel.getByRole("button", { name: "ผนัง X-Ray" }).click();
+        await capture("explode-xray", "overview");
+        await panel.getByRole("button", { name: "ผนัง เต็ม" }).click();
+        await panel.locator('[data-explode-mode="floor"]').click();
+        await stableFrame(shots["explode-floor"]);
+        // A phone: the tools fold away, and nothing is wider than the screen.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect
+          .poll(async () => (await settle("overview")).viewport[0])
+          .toBeLessThan(390);
+        const small = (await settle("overview")).viewport[1] as number;
+        await dialog.getByRole("button", { name: "แผงเครื่องมือ" }).click();
+        await expect(panel).toBeHidden();
+        await expect
+          .poll(async () => (await settle("overview")).viewport[1])
+          .toBeGreaterThan(small);
+        await capture("explode-390", "overview");
+        await checkLabels();
+        expect(
+          await dialog.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(0);
+        await dialog.getByRole("button", { name: "แผงเครื่องมือ" }).click();
+        await expect(panel).toBeVisible();
+        await page.setViewportSize({ width: 1536, height: 860 });
+        await stableFrame(shots["explode-floor"]);
+        // Closing brings back the same house and leaves no copy behind.
+        await toggle.click();
+        await settle("overview");
+        await stableFrame(assembled);
+        exploded.after = await cost();
+        expect(exploded.after).toEqual(exploded.before);
+      }
       expect(new Set(Object.values(shots)).size).toBe(
         Object.keys(shots).length,
       );
@@ -899,6 +1101,7 @@ if (input && output) {
             hand,
             picks,
             structure,
+            exploded,
             restored,
             cameras,
             response_sha256: createHash("sha256").update(file).digest("hex"),

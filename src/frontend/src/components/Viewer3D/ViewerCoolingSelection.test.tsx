@@ -249,6 +249,65 @@ function house() {
   );
 }
 
+it("pulls the house apart, picks a moved part and puts everything back", async () => {
+  const slow = { timeout: 10_000 };
+  render(<Viewer scene={house()} onClose={vi.fn()} />);
+  await waitFor(
+    () =>
+      expect(screen.getByTestId("bim-stage")).toHaveAttribute(
+        "data-frame",
+        "ready",
+      ),
+    slow,
+  );
+  const toggle = screen.getByRole("button", { name: "แยกชิ้นงาน" });
+  fireEvent.click(toggle);
+  const parts = () => drawn.scene.getObjectByName("exploded");
+  await waitFor(() => expect(parts()).toBeDefined(), slow);
+  // The wall would cover the unit, and systems start switched off by storey.
+  for (const group of ["wall", "cooling"])
+    fireEvent.click(document.querySelector(`[data-part-group="${group}"]`)!);
+  fireEvent.click(screen.getByRole("button", { name: "ตามองค์ประกอบ" }));
+  for (const group of ["wall", "cooling"])
+    fireEvent.click(document.querySelector(`[data-part-group="${group}"]`)!);
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "มุมกล้องของภาพแยกชิ้น" }),
+    { target: { value: "right" } },
+  );
+  const cooling = () =>
+    parts()!.children.find(
+      (m) => m.userData.group === "cooling" && m.userData.floor === ground,
+    )!;
+  const slider = screen.getByRole("slider", { name: "ระยะแยก" });
+  const codes = () => screen.getByRole("combobox", { name: "รหัสชิ้นงาน" });
+  for (const percent of [100, 0]) {
+    fireEvent.change(slider, { target: { value: String(percent) } });
+    await waitFor(() => {
+      expect(cooling().visible).toBe(true);
+      expect(cooling().position.length() > 0).toBe(percent > 0);
+      expect(
+        JSON.parse(document.querySelector("canvas")!.dataset.camera!).view,
+      ).toBe("right");
+    }, slow);
+    const { x, y, z } = cooling().position;
+    press([unit[0] + x, unit[1] + y, unit[2] + z]);
+    expect(badge()).toHaveAttribute("data-element", "CU-04");
+    expect(codes()).toHaveValue("CU-04");
+    // From the list to the model, then an empty click ends the selection.
+    fireEvent.change(codes(), { target: { value: "CU-01" } });
+    expect(badge()).toHaveAttribute("data-element", "CU-01");
+    await waitFor(
+      () => expect(drawn.scene.getObjectByName("highlight")).toBeDefined(),
+      slow,
+    );
+    press(null);
+    expect(badge()).not.toHaveAttribute("data-element");
+  }
+  fireEvent.click(toggle);
+  await waitFor(() => expect(parts()).toBeUndefined(), slow);
+  expect(document.querySelector(".bim-labels")).toBeNull();
+}, 30_000);
+
 const unit: XYZ = [12.722, 7, 0.309];
 const riser: XYZ = [12.5, 7, 3];
 

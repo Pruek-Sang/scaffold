@@ -48,7 +48,9 @@ export function resolvePickedElement(hit: {
     : null;
 }
 
-const colors: Record<string, string> = {
+export const colors: Record<string, string> = {
+  beam: "#8fa3b0",
+  ceiling: "#f1eee6",
   slab_interior: "#d6ccba",
   slab_carport: "#c2bdb4",
   concrete: "#d4cbb9",
@@ -453,7 +455,7 @@ export type Options = {
   communication?: boolean;
   focusRoute?: string;
 };
-const clayColors: Record<string, string> = {
+export const clayColors: Record<string, string> = {
   wall_ext: "#ebe9e2",
   wall_int: "#f0eee8",
   col_plastered: "#e7e5de",
