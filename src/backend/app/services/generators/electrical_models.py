@@ -441,6 +441,7 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         grounding=grounding,
         solar=solar,
         service_equipment=service_equipment,
+        surge=electrical.get("surge_protection"),
     )
     if "module_schedule" in panel_layout:
         panel_layout["required_modules"] = _panel_module_demand(panel_layout, panel_basis, devices)
@@ -1018,6 +1019,7 @@ def _build_topology_graph(
     grounding: dict[str, Any],
     solar: dict[str, Any],
     service_equipment: dict[str, dict[str, Any]],
+    surge: dict[str, Any] | None = None,
 ) -> tuple[list[ElectricalDeviceModel], list[ElectricalConnectionModel]]:
     """Build explicit devices, semantic ports, and connections for renderers."""
 
@@ -1141,6 +1143,19 @@ def _build_topology_graph(
     connect("EDGE-NEUTRAL", "PANEL-BUS", "neutral", "NEUTRAL-BUS", "incoming", source_ref=main_ref)
     connect("EDGE-GROUND-BUS", "PANEL-BUS", "ground", "GROUND-BUS", "incoming", source_ref=main_ref)
     connect("EDGE-EARTH", "GROUND-BUS", "outgoing", "EARTH", "incoming", source_ref=main_ref)
+
+    if surge:
+        # The device of the Run on its own breaker. A Run without the record keeps its diagram.
+        surge_ref = {"source_path": "calc_results.electrical.surge_protection", "source_id": surge["model"]}
+        breaker = surge["breaker"]
+        add_device("SPD-BREAKER", "surge_breaker", f"CB SPD {breaker['name']}", source_ref=surge_ref,
+                   attributes={"model": breaker["model"], "poles": breaker["poles"], "breaker_a": breaker["amps"]})
+        add_device("SPD", "surge_protection", f"SPD {surge['name']}", source_ref=surge_ref,
+                   attributes={"model": surge["model"], "type": surge["type"], "in_ka": surge["in_ka"],
+                               "imax_ka": surge["imax_ka"], "uc_v": surge["uc_v"], "up_kv": surge["up_kv"],
+                               "earth_to": "GROUND-BUS"})
+        connect("EDGE-SPD-BUS", "PANEL-BUS", "branch", "SPD-BREAKER", "incoming", source_ref=surge_ref)
+        connect("EDGE-SPD", "SPD-BREAKER", "outgoing", "SPD", "incoming", source_ref=surge_ref)
 
     for circuit in circuits:
         exact_fields = asdict(circuit)

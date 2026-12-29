@@ -110,6 +110,24 @@ def check_surge_device(content: bytes, ifc: str, electrical: dict[str, Any], flo
     return f"SPD {surge['model']} on {panel['label']}"
 
 
+def electrical_space(content: bytes) -> Any:
+    with ZipFile(io.BytesIO(content)) as package:
+        return ezdxf.read(io.StringIO(package.read("E-ELECTRICAL.dxf").decode("utf8"))).modelspace()
+
+
+def check_surge_diagram(space: Any, surge: dict[str, Any]) -> None:
+    """The single line diagram draws the frozen device and its breaker once, joined to the panel bus."""
+    own = [(entity, data(entity)) for entity in space if data(entity).get("sheet_layout") == "E-SLD"]
+    signs = Counter(row["topology_device_id"] for entity, row in own if entity.dxftype() == "INSERT")
+    assert signs["SPD"] == signs["SPD-BREAKER"] == signs["PANEL-BUS"] == 1, signs
+    joints = Counter(row["connection_id"] for _entity, row in own if "connection_id" in row)
+    assert joints["EDGE-SPD-BUS"] >= 1 and joints["EDGE-SPD"] >= 1, joints
+    names = {row["topology_device_id"]: "".join(entity.plain_text().split()) for entity, row in own
+             if entity.dxftype() == "MTEXT" and "topology_device_id" in row}
+    assert "".join(surge["name"].split()) in names["SPD"], names["SPD"]
+    assert "".join(surge["breaker"]["name"].split()) in names["SPD-BREAKER"], names["SPD-BREAKER"]
+
+
 def check_cad_systems(content: bytes, layers: dict[str, Any], run_id: str) -> str:
     """Every part and line of the 3D view is in one drawing, at the same place and with the same length."""
     with ZipFile(io.BytesIO(content)) as package:

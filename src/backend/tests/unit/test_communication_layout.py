@@ -217,7 +217,8 @@ def test_the_plans_and_the_riser_name_every_point(size, mirror):
     for point in layout["points"]:
         own = 0 if point["floor_id"] == "f1" else 1
         assert (words[own][point["mark"]], words[1 - own][point["mark"]], words[2][point["mark"]]) == (2, 0, 1)
-    assert words[0]["RK-01"] == 2 and words[2]["RK-01"] == 1
+    # The upper plan names the rack where its conduits come up, and once in the notes.
+    assert (words[0]["RK-01"], words[1]["RK-01"], words[2]["RK-01"]) == (2, 2, 1)
 
 
 def test_an_earlier_run_has_no_page_and_no_price():

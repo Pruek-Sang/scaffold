@@ -1,12 +1,21 @@
 """The preliminary surge protection: one choice for each service, its place in the drawn panel, and its price."""
 from __future__ import annotations
 
+import pymupdf
 import pytest
 
 from app.services.calculators import din_panel
 from app.services.calculators.boq_budget import _equipment_lines
 from app.services.calculators.public_price_reference import equipment_price_snapshot
 from app.services.electrical_choices import SPD, SPD_PRICES, surge_protection
+from app.services.generators.cad_quality import _check_electrical_sld_bytes
+from app.services.generators.dxf_architectural_views import draw_electrical_sld_view
+from app.services.generators.dxf_generator import CompositeAssembler
+from app.services.generators.electrical_models import build_electrical_models
+from app.services.generators.electrical_sld_presentation import fit_sld_symbols_to_paper
+from app.services.generators.sld_generator import SLDGenerator
+from tests.helpers.cad_system_readback import check_surge_diagram
+from tests.unit.test_sld_reference_layout import _project
 
 
 @pytest.fixture(autouse=True)
@@ -66,3 +75,33 @@ def test_the_choices_of_a_run_do_not_change_with_the_table():
     assert surge is not None
     surge["breaker"]["amps"] = 1
     assert SPD[1]["breaker"]["amps"] == 40
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("solar", [{}, {"intent": "ready", "pv_kw": 7.42, "panel_count": 14}], ids=["plain", "solar"])
+@pytest.mark.parametrize("phases, count", [(1, 13), (3, 23)])
+async def test_the_device_is_on_the_bus_of_both_single_line_diagrams(phases, count, solar):
+    source = _project(phases, count)
+    electrical = source.calc_results["electrical"]
+    electrical["circuits"][2]["type"] = "ventilation_fan"
+    if solar:
+        source.calc_results["solar"] = solar
+    plain, _ = build_electrical_models(source)
+    assert not [d for d in plain.devices if d.device_id.startswith("SPD")]
+    surge = electrical["surge_protection"] = surge_protection({"phase_count": phases})
+    topology, _ = build_electrical_models(source)
+    assert {d.device_id for d in topology.devices} - {d.device_id for d in plain.devices} == {"SPD", "SPD-BREAKER"}
+    with pymupdf.open(stream=(await SLDGenerator().generate(source)).content, filetype="pdf") as document:
+        page = document[0]
+        spans = [(s["text"].strip(), pymupdf.Rect(s["bbox"])) for b in page.get_text("dict")["blocks"]
+                 for line in b.get("lines", []) for s in line["spans"] if s["text"].strip()]
+        own = [(t, r) for t, r in spans if "SPD " in t]
+        assert len(own) == 2 and surge["name"] in own[0][0] + own[1][0], own
+        for text, rect in own:
+            assert not [t for t, r in spans if t != text and (r & rect).get_area() > 0.2 * rect.get_area()], text
+    space = CompositeAssembler()
+    draw_electrical_sld_view(space.msp, topology, offset_x=0.0, offset_y=0.0, audit_tag="audit")
+    fit_sld_symbols_to_paper(list(space.msp), 200.0)
+    checks, errors = _check_electrical_sld_bytes(space.doc, 1, topology.to_payload())
+    assert errors == [] and all(check["pass"] for check in checks)
+    check_surge_diagram(space.msp, surge)

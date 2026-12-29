@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import io
+import math
 from types import SimpleNamespace
 from zipfile import ZipFile
 
+import ezdxf
 import pytest
 
 from app.services import split_ac_layout as mech
@@ -13,6 +15,7 @@ from app.services.electrical_choices import surge_protection
 from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator
 from app.services.generators.system_drawings import build_system_drawings
 from tests.helpers.cad_system_readback import check_surge_device, read_drawing
+from tests.helpers.report_rcp_cad import markers
 from tests.unit.test_communication_layout import RUN, SPEC, _layout, _scene
 from tests.unit.test_sanitary_site_parts import SOIL, _works
 from tests.unit.test_split_ac_layout import _site, _units
@@ -69,7 +72,7 @@ def test_the_panel_keeps_its_surge_device_without_a_network_rack(layout):
     plan, = _network_plans(source, geometry, {})
     assert plan.file_name == "E-NETWORK-F1.dxf"
     assert [item["id"] for item in plan.items] == ["SPD"]
-    assert not plan.lines and len(plan.tables) == 1
+    assert not plan.lines and len(plan.tables) == 1 and plan.riser is None
     assert "model=A9L40501" in plan.items[0]["own"]
     electrical.pop("surge_protection")
     assert _network_plans(source, geometry, {}) == []
@@ -90,6 +93,13 @@ def test_the_network_and_the_cooling_are_drawn_once_on_their_plans(mirror):
         expected = {f"{p['mark']}:CD": p["length_m"] for p in points if p["path"]}
         expected |= {f"{p['mark']}:DROP": p["drop"]["length_m"] for p in points if p.get("drop")}
         assert lines == {key: pytest.approx(length, abs=0.002) for key, length in expected.items()}
+        # The upper sheet marks where the conduits come up from the rack below.
+        space = ezdxf.read(io.StringIO(drawings[f"E-NETWORK-F{number}.dxf"].content.decode("utf8"))).modelspace()
+        rings = [e for e in space.query("CIRCLE") if "SYSTEM_RISER" in markers(e)]
+        assert len(rings) == number - 1
+        assert all(math.dist((e.dxf.center.x, e.dxf.center.y), (layout["rack"]["x_m"] * 1000, layout["rack"]["y_m"] * 1000))
+                   < 1 for e in rings)
+        assert sum(str(e.dxf.text) == "จาก RK-01 ชั้น 1" for e in space.query("TEXT")) == number - 1
     items, lines = read["M-COOLING.dxf"]
     assert items == {u["mark"]: pytest.approx((u["x_m"], u["y_m"], u["z_m"]), abs=0.001) for u in units}
     assert lines == {f"{u['mark']}:{code}": pytest.approx(u[system]["length_m"], abs=0.002)
