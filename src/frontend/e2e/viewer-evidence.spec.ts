@@ -211,6 +211,23 @@ if (input && output) {
       );
       await expect(page.getByTestId("room-swap-panel")).toBeVisible();
       await capturePlan("plan-2d");
+      const systemIds = [
+        "lights",
+        "switches",
+        "outlets",
+        "equipment",
+        "conduits",
+        "communication",
+        "supply",
+        "drain",
+        "soil",
+        "vent",
+        "site",
+        "axes",
+        "columns",
+        "beams",
+        "footings",
+      ];
       // FIND-08: every system of this floor stands on the plan where the run puts it.
       const checkSystems = async (
         floor: string,
@@ -242,6 +259,21 @@ if (input && output) {
             })),
             ...layers.conduits!.map((row) => ({ ...row, layer: "conduits" })),
             ...layers.site_routes!.map((row) => ({ ...row, layer: "site" })),
+            ...layers.communication_routes!.map((row) => ({
+              ...row,
+              layer: "communication",
+            })),
+            // The rack and each point are one spot.
+            ...layers.communication_points!.map((row) => ({
+              id: row.id,
+              layer: "communication",
+              floor_id: row.floor_id,
+              points: [[row.x_m, row.y_m, row.z_m]] as [
+                number,
+                number,
+                number,
+              ][],
+            })),
           ]
             .filter((row) => row.floor_id === floor)
             .map((row) => [`${row.layer}:${row.id}`, row.points] as const),
@@ -254,23 +286,7 @@ if (input && output) {
             (row) => `footings:${row.id}`,
           ),
         ];
-        const ids = [
-          "lights",
-          "switches",
-          "outlets",
-          "equipment",
-          "conduits",
-          "supply",
-          "drain",
-          "soil",
-          "vent",
-          "site",
-          "axes",
-          "columns",
-          "beams",
-          "footings",
-        ];
-        for (const id of ids) await layer(id).check();
+        for (const id of systemIds) await layer(id).check();
         const expected = [...points.keys(), ...routes.keys(), ...others].sort();
         // A pipe of another storey may pass this floor. It shows only as a riser.
         const read = async () =>
@@ -366,6 +382,9 @@ if (input && output) {
         expect(
           await page.evaluate(readAroundSheet, seen.toString("base64")),
         ).toEqual({ stages: 1, canvases: 1, stray: 0 });
+        for (const id of systemIds)
+          if (id !== "communication") await layer(id).uncheck();
+        await capturePlan(`plan-2d-communication-${index + 1}`);
         await layer("fixtures").uncheck();
         await expect(plan).toHaveAttribute("data-rendered-fixture-count", "0");
         await menu.getByRole("button", { name: "ค่าเริ่มต้น" }).click();
