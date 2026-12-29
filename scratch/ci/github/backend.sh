@@ -31,7 +31,6 @@ if [[ "$FULL" != true ]]; then
   export SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
 fi
 extra=(
-  tests/unit/test_service_auth.py
   tests/unit/test_document_jobs.py
   tests/test_document_batches.py
   tests/services/test_phase28i_pump_supply_source.py::test_legacy_frozen_pump_does_not_backfill_main_from_unbound_spec

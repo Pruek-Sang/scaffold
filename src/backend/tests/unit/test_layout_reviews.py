@@ -659,3 +659,36 @@ async def test_failed_scene_read_does_not_hide_a_failed_gate(monkeypatch):
     assert rows[0]["status"] == "FAIL"
     assert all(row["status"] == "PASS" for row in rows[1:])
     assert not gates.can_promote(rows, preliminary=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("latest, problems", [
+    ("complete", []), ("failed-again", ["A3 was not issued"]), ("one-document", None),
+], ids=["complete", "failed-again", "one-document"])
+async def test_document_gate_reads_only_the_newest_batch(monkeypatch, latest, problems):
+    """A file of an earlier batch never stands in for one that the newest batch did not issue."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services import layout_gates, package_bundles
+    from app.services.exports import DOCUMENT_GENERATORS
+
+    codes = set(DOCUMENT_GENERATORS)
+    newest = {"complete": codes, "failed-again": codes - {"A3"}, "one-document": {"C3"}}[latest]
+    batch = SimpleNamespace(batch_id=uuid4(), status="failed" if latest == "failed-again" else "completed")
+
+    async def index(_db, _run, *, batch_id=None):
+        # Without a batch the reader would also see every earlier file.
+        return dict.fromkeys(newest if batch_id == batch.batch_id else codes)
+
+    async def get(*_args, **_kwargs):
+        return batch
+
+    monkeypatch.setattr(package_bundles, "_load_export_index", index)
+    found = await layout_gates._CHECKERS["DOCUMENTS"](
+        SimpleNamespace(get=get), SimpleNamespace(run=SimpleNamespace(id=uuid4())))
+    if problems is None:
+        problems = [f"{code} was not issued" for code in DOCUMENT_GENERATORS
+                    if code not in newest | layout_gates.RECORD_ONLY_DOCUMENTS]
+        assert problems
+    assert found == problems

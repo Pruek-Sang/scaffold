@@ -6,7 +6,9 @@ import asyncio
 import os
 import subprocess
 import sys
+import uuid
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -239,3 +241,76 @@ async def test_a_stopped_batch_of_an_older_server_starts_again(batch, test_sessi
     next_id, claimed = await SERVICE.claim_batch(test_session, batch.run)
     assert claimed and next_id != batch.id
     assert set((await _state(test_session, batch))[1]) == set(DOCUMENT_GENERATORS)
+
+
+async def _make_all(session, batch) -> object:
+    batch_id, claimed = await SERVICE.claim_batch(session, batch.run)
+    await document_jobs.run("export", batch_id)
+    return batch_id, claimed
+
+
+async def _gate(session, batch) -> list[str]:
+    from app.services import layout_gates
+
+    found = await layout_gates._CHECKERS["DOCUMENTS"](session, SimpleNamespace(run=SimpleNamespace(id=batch.run)))
+    await session.rollback()
+    return found
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_file_never_passes_the_document_gate(batch, test_session, monkeypatch):
+    await _make_all(test_session, batch)
+    assert await _gate(test_session, batch) == []
+    render = exports._render_export
+
+    def broken(source, code, export_id):
+        if code == "A3":
+            raise RuntimeError("no door schedule source")
+        return render(source, code, export_id)
+
+    # The newest A3 failed. The run still has the earlier file.
+    monkeypatch.setattr(exports, "_render_export", broken)
+    await _make_all(test_session, batch)
+    assert (await _files(test_session, batch))["A3"] == 1
+    assert await _gate(test_session, batch) == ["A3 was not issued"]
+    # A batch of one document says nothing about the others, whose files are older than it.
+    monkeypatch.setattr(exports, "_render_export", render)
+    one, claimed = await SERVICE.claim_batch(test_session, batch.run, ["A3"])
+    assert claimed
+    await document_jobs.run("export", one)
+    found = await _gate(test_session, batch)
+    assert "A3 was not issued" not in found and "C3 was not issued" in found
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken_code", [None, "A3"], ids=["issued", "failed"])
+async def test_a_reader_cannot_replace_the_batch_under_review(broken_code, batch, test_session, monkeypatch):
+    from app.models.layout_draft import LayoutDraft
+    from app.models.run_results import DesignRun
+
+    render = exports._render_export
+
+    def partly(source, code, export_id):
+        if code == broken_code:
+            raise RuntimeError("no door schedule source")
+        return render(source, code, export_id)
+
+    run = await test_session.get(DesignRun, batch.run)
+    draft = LayoutDraft(
+        project_id=run.project_id, source_spec_id=run.spec_id, spec_id=run.spec_id, source_run_id=batch.run,
+        design_run_id=batch.run, draft_id=uuid.uuid4(), source_fingerprint="0" * 64, source_state_sha256="0" * 64,
+        geometry={}, status="checking", lease_expires_at=datetime.now(UTC) + timedelta(minutes=5))
+    test_session.add(draft)
+    await test_session.commit()
+    monkeypatch.setattr(exports, "_render_export", partly)
+    reviewed, _ = await _make_all(test_session, batch)
+    expected = [f"{broken_code} was not issued"] if broken_code else []
+    monkeypatch.setattr(exports, "_render_export", render)
+    for codes in (["A3"], None):
+        assert await SERVICE.claim_batch(test_session, batch.run, codes) == (reviewed, False)
+        assert await _gate(test_session, batch) == expected
+    # After the check a reader may make the document again.
+    draft.status = "held"
+    await test_session.commit()
+    again, claimed = await SERVICE.claim_batch(test_session, batch.run, ["A3"])
+    assert claimed and again != reviewed

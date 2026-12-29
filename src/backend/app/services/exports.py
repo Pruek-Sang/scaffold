@@ -44,6 +44,7 @@ from sqlalchemy.orm import load_only, selectinload
 
 from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.spec_version import verified_spec_version
 from app.services.worker_lease import WORKER_LEASE, renewed
@@ -2124,6 +2125,11 @@ class ExportService:
         if found is None:
             raise RuntimeError("Export batch claim returned no attempt")
         row, live = found
+        if row.status in {"completed", "failed"} and await self._is_under_review(db, run_id):
+            # The check of a draft reads this batch. A new one would hide its files, or its failures.
+            batch_id = row.batch_id
+            await db.rollback()
+            return batch_id, False
         # An older server leaves no list of pending documents, so its stopped batch starts again.
         if row.status != "processing" or not (live or row.pending_codes):
             for name, value in fresh.items():
@@ -2141,6 +2147,12 @@ class ExportService:
             row.attempts, row.worker_id, row.expires_at = 0, None, func.now() + _EXPORT_LEASE
         await db.commit()
         return batch_id, not live
+
+    async def _is_under_review(self, db: AsyncSession, run_id: uuid.UUID) -> bool:
+        """Tell whether a draft is being checked against the finished batch of its run."""
+        checked = await db.scalar(select(LayoutDraft.id).where(
+            LayoutDraft.design_run_id == run_id, LayoutDraft.status == "checking").limit(1))
+        return checked is not None and await self.batch_covers_run(db, run_id)
 
     async def open_batch(self, db: AsyncSession, batch_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID] | None:
         """Become the only worker of a waiting batch. Return its run and the new worker, or None."""
