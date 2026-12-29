@@ -169,7 +169,7 @@ class PumpCalcGenerator(BaseGenerator):
         story.append(Spacer(1, 3 * mm))
         story.append(
             Paragraph(
-                "หมายเหตุวิศวกรรมเบื้องต้น (Preliminary Basis): ค่าความสูญเสียในเส้นท่อจริง แรงดันที่จุดใช้น้ำสูงสุด "
+                "หมายเหตุวิศวกรรมเบื้องต้น (Preliminary Basis): ความเร็วไหล แรงดันตกในเส้นท่อจริง แรงดันที่จุดใช้น้ำสูงสุด "
                 "การเลือกกราฟการทำงานของปั๊ม (Pump Curve) และสเปกผู้ผลิต ต้องได้รับการตรวจสอบและลงนามโดยวิศวกรสุขาภิบาลก่อนติดตั้ง",
                 styles["muted"],
             )
@@ -220,6 +220,7 @@ class PumpCalcGenerator(BaseGenerator):
                 "gravity_m_s2": model.gravity_m_s2,
                 "pump_power_w": model.pump_power_w,
                 **({"site_head": model.site_head} if model.site_head else {}),
+                **({"site_supply_mm": model.site_supply_mm} if model.site_supply_mm else {}),
                 "pump_power_formula": model.pump_power_formula,
                 "pipe_sizes_mm": model.pipe_sizes_mm,
                 "minimum_slope": model.minimum_slope,
@@ -372,6 +373,10 @@ class PumpCalcGenerator(BaseGenerator):
             value = model.pipe_sizes_mm[role]
             return self._number(value) if value is not None else "NEEDS INPUT"
 
+        sizes = model.site_supply_mm
+        main_label = "เมนก่อนถัง" if "SW-02" in sizes else "เมนตามสเปก"
+        stages = (("SW-01", "เข้ามิเตอร์"), ("SW-02", "เข้าถัง"), ("SW-03", "ดูด"), ("SW-04", "หลังปั๊ม"))
+        marks = " · ".join(f"{role} {mark} DN{sizes[mark]}" for mark, role in stages if mark in sizes)
         story.append(Spacer(1, 3 * mm))
         story.append(Paragraph("5. ขนาดท่อและเกณฑ์ความลาดเอียง (Pipe & Route Design Basis)", styles["h1"]))
         story.append(
@@ -379,7 +384,8 @@ class PumpCalcGenerator(BaseGenerator):
                 build_fullwidth_table(
                     ["ระบบท่อ (System)", "ขนาดท่อ (Nominal)", "หน่วย", "หมายเหตุวิศวกรรม (Engineering Status)"],
                     [
-                        ["ท่อเมนน้ำดี (Main supply)", nominal("supply"), "มม. (mm)", "ขนาดเบื้องต้น — ตรวจความเร็วไหลและแรงดันตก"],
+                        [f"{main_label} (Main supply)", nominal("supply"), "มม. (mm)",
+                         f"SN · {marks}" if marks else "ขนาดเบื้องต้น — ตรวจความเร็วไหลและแรงดันตก"],
                         ["ท่อแยกเข้าสุขภัณฑ์ (Supply branch)", nominal("branch_supply"), "มม. (mm)", "ขนาดท่อแขนงประจำจุดสุขภัณฑ์"],
                         ["ท่อแนวดิ่งน้ำดี (Supply riser)", nominal("riser_supply"), "มม. (mm)", "ประสานช่องชาร์ปท่อและตรวจแรงดันชั้นบน"],
                         ["ท่อน้ำทิ้ง (Waste branch)", nominal("waste"), "มม. (mm)", f"ความลาดเอียงขั้นต่ำ {model.minimum_slope}"],

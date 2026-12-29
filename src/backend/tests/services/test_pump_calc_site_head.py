@@ -10,12 +10,13 @@ from app.services.generators.pump_calculation_model import (
     PumpCalculationModelError,
     build_pump_calculation_model,
 )
+from app.services.sanitary_site_works import SCHEMA
 from tests.helpers.report_pump_roles import recompute_pump_input
 
 
-async def _source(site=None, *, house_m=8.368):
+async def _source(site=None, *, house_m=8.368, sizes=(None, None)):
     """A recorded calculation with a selected pump. `site` holds the frozen site works, or None for an older Run."""
-    source = await recompute_pump_input(None, None)
+    source = await recompute_pump_input(*sizes)
     first = build_pump_calculation_model(source)
     flow, design = first.calculation_peak_flow_lpm, first.pump_head_m
     sanitary = source.calc_results["sanitary"]
@@ -71,6 +72,68 @@ async def test_an_older_run_says_that_site_pipes_are_not_included():
     text = await _page(source)
     assert _heads(text) == [("8.368", "WITHIN")] and "NOT IN THIS RUN" in text
     assert "site_head" not in build_pump_calculation_model(source).to_payload()
+    assert "site_supply_mm" not in build_pump_calculation_model(source).to_payload()
+
+
+async def _with_supply():
+    names = ["CW-01", "WM-01", "WT-01", "PU-01", "IN-01"]
+    pipes = [
+        {"id": f"SW-{i + 1:02d}", "system": "supply", "from": names[i], "to": names[i + 1],
+         "diameter_mm": size, "points": [[i, 0., 0.], [i + 1, 0., 0.]], "length_m": 1.}
+        for i, size in enumerate([32, 32, 25, 25])
+    ]
+    source, _ = await _source({"head_with_site_feed_m": 9.125, "meets_design_head": True,
+                               "schema": SCHEMA, "nodes": [{"id": n} for n in names], "pipes": pipes[::-1]},
+                              sizes=(32, 20))
+    return source, pipes
+
+
+async def test_sn_pipe_marks_distinguish_the_utility_main_from_pump_discharge():
+    source, _ = await _with_supply()
+    model = build_pump_calculation_model(source)
+    assert model.pipe_sizes_mm["supply"] == 32
+    assert not any("SN ·" in note for note in model.source_notes)
+    result = await PumpCalcGenerator().generate(source)
+    sizes = {"SW-01": 32, "SW-02": 32, "SW-03": 25, "SW-04": 25}
+    assert result.metadata["site_supply_mm"] == model.to_payload()["site_supply_mm"] == sizes
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        assert len(document) == 2
+        text = " ".join(document[1].get_text().split())
+        for mark, size in sizes.items():
+            assert f"{mark} DN{size}" in text
+        assert "(Main supply) 32" in text
+
+
+async def test_sn_mismatch_keeps_both_sizes_and_flags_only_the_affected_stage():
+    source, pipes = await _with_supply()
+    old_hash = build_pump_calculation_model(source).to_payload()["model_hash"]
+    pipes[1]["diameter_mm"] = 40
+    model = build_pump_calculation_model(source)
+    assert model.engineer_review_required and model.to_payload()["model_hash"] != old_hash
+    assert model.site_supply_mm["SW-02"] == 40 and model.pipe_sizes_mm["supply"] == 32
+    issue, = [note for note in model.source_notes if note.startswith("SN ·")]
+    assert "SW-02 DN40" in issue and "DN32" in issue and "SW-04" not in issue
+    result = await PumpCalcGenerator().generate(source)
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        text = " ".join(" ".join(page.get_text().split()) for page in document)
+        assert "SW-02 DN40" in text and "DN32" in text and "SW-04 DN25" in text
+
+
+@pytest.mark.parametrize("bad", [{"diameter_mm": True}, {"diameter_mm": 32.5}, {"to": "WT-01"}, {"system": "soil"}])
+async def test_sn_bad_discharge_is_never_replaced_with_utility_size(bad):
+    source, pipes = await _with_supply()
+    pipes[3].update(bad)
+    model = build_pump_calculation_model(source)
+    assert "SW-04" not in model.site_supply_mm and model.site_supply_mm["SW-02"] == 32
+    assert model.engineer_review_required and any("SW-04" in note for note in model.source_notes)
+
+
+async def test_ambiguous_sn_register_cannot_supply_an_arbitrary_diameter():
+    source, pipes = await _with_supply()
+    pipes[3]["id"] = "SW-02"
+    model = build_pump_calculation_model(source)
+    assert not model.site_supply_mm and model.engineer_review_required
+    assert any(note.startswith("SN ·") for note in model.source_notes)
 
 
 @pytest.mark.parametrize("damage", [

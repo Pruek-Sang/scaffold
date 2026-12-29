@@ -457,20 +457,32 @@ def _draw_riser(
                    " ".join(f"{n}x{size:g}" for size, n in s["conduits"])) for s in slots],
             col_ratios=(44, 46, 58, 52, 52, 66, 90), right_align_cols={1, 2, 3, 4, 5}, font_size=TEXT, typo=typo,
             min_y=y, require_complete=True)
-        draw_go_eng_panel_notes(
+        under = draw_go_eng_panel_notes(
             c, x, under - 6, width - 6, section_title="การอ่านช่องผ่านพื้น", typo=typo, min_y=y,
             notes=["ท่อ เขียนเป็นจำนวนคูณขนาดเรียก มม. ทุกวงจรใช้แกนวัดเดียวกัน ตำแหน่งจริงต้องเรียงแยกท่อ",
                    "ขนาดช่อง เหล็กเสริมรอบช่อง และวัสดุกันไฟลามรอวิศวกร", "คานและท่อน้ำที่แนวพบอยู่ในแผ่นถัดไป"])
     else:
-        draw_go_eng_panel_notes(
+        under = draw_go_eng_panel_notes(
             c, x, y + height * 0.52 - 14, width - 6, section_title="ช่องผ่านพื้น", typo=typo, min_y=y,
             notes=["ไม่มีวงจรผ่านพื้น", "คานและท่อน้ำที่แนวพบอยู่ในแผ่นถัดไป"])
+
+    # A circuit can appear on several storey plans. Count each frozen route only here, before BOQ waste.
+    by_size: dict[float, list[dict[str, Any]]] = {}
+    for circuit in circuits:
+        by_size.setdefault(float(circuit["conduit_size_mm"]), []).append(circuit["branch_route"])
+    lengths = ("shared_m", "individual_m", "conduit_m", "wire_m")
+    draw_go_eng_panel_table(
+        c, x, under - 6, width - 6, section_title="ระยะท่อวงจรย่อยแยกตามขนาด ก่อนเผื่อ (ม.)",
+        headers=("ท่อ (มม.)", "วงจร", "ท่อร่วม", "ท่อเดี่ยว", "ท่อรวม", "สายรวม"),
+        rows=[(f"{size:g}", len(group), *(f"{math.fsum(r[k] for r in group):.2f}" for k in lengths))
+              for size, group in sorted(by_size.items())],
+        col_ratios=(60, 40, 62, 62, 62, 66), right_align_cols=set(range(6)), font_size=TEXT, typo=typo,
+        min_y=y, require_complete=True)
 
     sx, sy, sw, sh = side
     rows: list[tuple[Any, ...]] = [(circuit["circuit_id"], f"{r['shared_m']:.2f}", f"{r['individual_m']:.2f}", f"{r['conduit_m']:.2f}",
              f"{r['wire_m']:.2f}", len(r["boxes"])) for circuit in circuits for r in (circuit["branch_route"],)]
-    totals = [math.fsum(circuit["branch_route"][k] for circuit in circuits)
-              for k in ("shared_m", "individual_m", "conduit_m", "wire_m")]
+    totals = [math.fsum(circuit["branch_route"][k] for circuit in circuits) for k in lengths]
     rows.append(("รวม", *(f"{v:.2f}" for v in totals), sum(len(circuit["branch_route"]["boxes"]) for circuit in circuits)))
     cursor = draw_go_eng_panel_table(
         c, sx, sy + sh - 4, sw, section_title="ระยะตามแนวแกน (ม.)",
