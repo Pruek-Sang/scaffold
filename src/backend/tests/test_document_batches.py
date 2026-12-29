@@ -432,7 +432,7 @@ async def test_a_slow_check_never_renews_or_ends_the_claim_of_the_next(batch, te
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("minutes, continues", [(50, True), (70, False)])
+@pytest.mark.parametrize("minutes, continues", [(50, True), (70, False)], ids=["recent", "old"])
 async def test_only_a_recent_check_continues_by_itself(minutes, continues, batch, test_session, monkeypatch):
     from app.models.layout_draft import LayoutDraft
     from app.models.run_results import DesignRun

@@ -1379,6 +1379,9 @@
         "tests/unit/test_document_jobs.py::test_a_half_configured_runner_stops_the_server_at_startup[no-scheme]",
         "tests/unit/test_document_jobs.py::test_a_half_configured_runner_stops_the_server_at_startup[no-time]",
         "tests/unit/test_document_jobs.py::test_no_runner_is_a_complete_configuration",
+        "tests/unit/test_document_jobs.py::test_a_job_key_is_never_a_rag_key",
+        "tests/unit/test_document_jobs.py::test_a_version_without_traffic_leaves_the_work_of_the_live_one",
+        "tests/unit/test_document_jobs.py::test_recovery_waits_for_the_request_that_holds_a_job",
         "tests/test_document_batches.py::test_another_server_finishes_after_a_kill_without_a_reader",
         "tests/test_document_batches.py::test_two_workers_and_repeated_requests_make_each_file_once",
         "tests/test_document_batches.py::test_a_worker_that_lost_its_batch_saves_nothing",
@@ -1386,10 +1389,16 @@
         "tests/test_document_batches.py::test_a_batch_that_never_gets_further_ends",
         "tests/test_document_batches.py::test_a_long_batch_moves_to_a_new_request_between_documents",
         "tests/test_document_batches.py::test_a_failure_reaches_the_reader",
-        "tests/test_document_batches.py::test_a_stopped_batch_of_an_older_server_starts_again",
+        "tests/test_document_batches.py::test_a_stopped_batch_of_an_older_server_starts_again[no-list]",
+        "tests/test_document_batches.py::test_a_stopped_batch_of_an_older_server_starts_again[list-of-the-batch-before]",
+        "tests/test_document_batches.py::test_waiting_for_the_renderer_is_not_an_attempt",
+        "tests/test_document_batches.py::test_recovery_continues_one_batch_at_a_time",
         "tests/test_document_batches.py::test_an_earlier_file_never_passes_the_document_gate",
         "tests/test_document_batches.py::test_a_reader_cannot_replace_the_batch_under_review[issued]",
-        "tests/test_document_batches.py::test_a_reader_cannot_replace_the_batch_under_review[failed]"
+        "tests/test_document_batches.py::test_a_reader_cannot_replace_the_batch_under_review[failed]",
+        "tests/test_document_batches.py::test_a_slow_check_never_renews_or_ends_the_claim_of_the_next",
+        "tests/test_document_batches.py::test_only_a_recent_check_continues_by_itself[recent]",
+        "tests/test_document_batches.py::test_only_a_recent_check_continues_by_itself[old]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
