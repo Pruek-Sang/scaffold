@@ -2711,13 +2711,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 elif p["kind"] == "cctv" and p["watches"] == "door":
                     assert not any(shape.buffer(-.02).covers(Point(p["x_m"], p["y_m"])) for shape in [
                         Polygon(corners[p["room_id"]])]), (case, p["mark"])
-            billed = {r["ref"]: r["quantity"] for r in run["input_snapshot"]["boq_budget"]["items"]
-                      if r["ref"].startswith("communication.")}
-            over = sum(max(0, p["length_m"] - 20) for p in points)
+            communication_costs = [r for r in run["input_snapshot"]["boq_budget"]["items"]
+                                   if r["ref"].startswith("communication.")]
+            billed = {r["ref"]: r["quantity"] for r in communication_costs}
+            assert len(billed) == len(communication_costs), case
+            cat6_points = [p for p in points if p["kind"] != "entry"]
+            assert entry["cables"] == 0 and len(cat6_points) >= 3, case
+            over = sum(max(0, p["length_m"] - 20) for p in cat6_points)
             assert billed == {"communication.rack": 1, "communication.outlet": totals["points"]["data_tv"],
                               "communication.cable": totals["cable_with_spare_m"],
-                              "communication.conduit": totals["conduit_m"], "communication.work": len(points),
+                              "communication.conduit": totals["conduit_m"], "communication.work": len(cat6_points),
                               **({"communication.work_extra": pytest.approx(over)} if over > 1e-9 else {})}, case
+            for charge in communication_costs:
+                if charge["ref"] in {"communication.work", "communication.work_extra"}:
+                    assert charge["material_thb"] == 0 and charge["labor_thb"] > 0, case
             assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
             for room in hvac["ac_rooms"]:
                 unit = room["reference_equipment"]

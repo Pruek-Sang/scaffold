@@ -485,7 +485,7 @@ def part_lines(works: dict[str, Any] | None, book: dict[str, Any]) -> tuple[list
             size = f"{row['diameter_m'] * 100:.0f}"
             put(f"soakaway.ring.{row['id']}", f"วงบ่อซึม {row['id']} Ø{size} ซม.",
                 math.ceil((row["top_m"] - row["bottom_m"]) / RING_M - 1e-9), "each", f"SOAKAWAY-RING-{size}",
-                "วงสูง 30 ซม. จากผิวดินถึงก้นบ่อ ไม่รวมขุดดิน เจาะรู และหินรอบบ่อ")
+                "วงสูง 30 ซม. ปัดจำนวนซื้อขึ้น ปรับวงบนให้พอดี ห้ามขุดลึกกว่าแบบ ไม่รวมขุดดิน เจาะรู และหินรอบบ่อ")
             put(f"soakaway.lid.{row['id']}", f"ฝาบ่อซึม {row['id']} Ø{size} ซม.", 1, "each", f"SOAKAWAY-LID-{size}",
                 "ฝาไม่มีรู หนึ่งฝาต่อบ่อ")
     return lines, gaps

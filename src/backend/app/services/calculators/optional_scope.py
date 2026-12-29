@@ -139,7 +139,9 @@ def optional_context(data: GeneratorInput, review: dict[str, Any]) -> dict[str, 
         return None
     pv, ev = _facts(data)
     points = (data.calc_results.get("electrical") or {}).get("communication_layout")
-    priced = _cabling_priced(review)
+    refs = {row.get("ref") for row in (review.get("boq_budget") or {}).get("items") or []}
+    priced = {"communication.rack", "communication.outlet", "communication.cable",
+              "communication.conduit", "communication.work"} <= refs
     return {
         "project_id": str(data.project_id), "spec_id": str(data.spec_id), "run_id": str(data.design_run_id),
         "edition": review["edition"], "solar": pv, "ev": ev,

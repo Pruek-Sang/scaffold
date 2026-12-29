@@ -56,14 +56,22 @@ WSFU_DEMAND_PROFILE_ID = "FRC-2017-P2903.6(1)-flush-tank/1"
 # 30 August 2567, table 1. People up to, total, septic part and anaerobic filter in litres of working volume.
 HOUSEHOLD_TANK_RULE = "https://download.asa.or.th/03media/04law/cba/ma/ma67-02.pdf"
 HOUSEHOLD_TANK_MINIMUM_L: tuple[tuple[int, int, int, int], ...] = (
-    (4, 1300, 1000, 300), (5, 1670, 1300, 370), (6, 1950, 1500, 450), (10, 3250, 2500, 750), (15, 4800, 3700, 1100))
+    (4, 1300, 1000, 300), (5, 1670, 1300, 370), (6, 1950, 1500, 450), (10, 3250, 2500, 750), (15, 4800, 3700, 1100),
+    (20, 6500, 5000, 1500), (25, 7900, 6000, 1900), (30, 9300, 7000, 2300), (35, 10600, 8000, 2600),
+    (40, 12000, 9000, 3000), (45, 13400, 10000, 3400), (50, 14800, 11000, 3800), (55, 16000, 11900, 4100),
+    (60, 17300, 12800, 4500), (70, 19900, 14600, 5300), (80, 22400, 16400, 6000), (90, 25000, 18200, 6800),
+    (100, 27500, 20000, 7500), (110, 30000, 21700, 8300), (120, 32500, 23500, 9000),
+    (130, 35100, 25300, 9800), (140, 37500, 27000, 10500), (150, 40100, 28800, 11300),
+    (160, 42500, 30500, 12000), (170, 45100, 32300, 12800), (180, 47500, 34000, 13500),
+    (190, 50100, 35800, 14300), (200, 52500, 37500, 15000),
+)
 # Single treatment tanks above the storage range, from the OBEC price list.
 LARGE_TREATMENT_TANKS_L = (3000, 4000, 5000, 6000)
 
 
 def household_tank_minimum(occupants: float) -> tuple[int, int, int] | None:
-    """Total, septic and filter volumes of the notice, or None above the 15 people that it covers."""
-    if occupants <= 0:
+    """Total, septic and filter volumes of the notice, or None above the 200 people covered by table 1."""
+    if not math.isfinite(occupants) or occupants <= 0:
         raise ValueError("Occupants must be positive")
     return next((row[1:] for row in HOUSEHOLD_TANK_MINIMUM_L if occupants <= row[0]), None)
 

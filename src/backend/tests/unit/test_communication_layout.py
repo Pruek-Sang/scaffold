@@ -231,19 +231,56 @@ def test_the_budget_bills_the_drawn_points_once_and_an_earlier_book_does_not():
     *_rest, layout = _layout()
     calc, totals = {"electrical": {"communication_layout": layout}}, layout["quantities"]
     lines, gaps = _equipment_lines({"equipment_price_reference": equipment_price_snapshot()}, calc, [], [])
-    billed = {row["ref"].removeprefix("communication."): (row["quantity"], float(price["material"])) for row, price, _ in lines}
-    extra = sum(max(0, p["length_m"] - 20) for p in layout["points"])
+    billed = {}
+    for row, price, _ in lines:
+        key = row["ref"].removeprefix("communication.")
+        assert key not in billed
+        if key in {"work", "work_extra"}:
+            assert price["material"] == 0 and price["labor"] > 0
+        else:
+            assert price["labor"] == 0 and price["material"] > 0
+        billed[key] = (row["quantity"], float(price["material"] + price["labor"]))
+    extra = sum(max(0, p["length_m"] - 20) for p in layout["points"] if p["kind"] != "entry")
     expected = {"rack": (1, 2500), "outlet": (3, 814), "cable": (totals["cable_with_spare_m"], 18.03),
-                "conduit": (totals["conduit_m"], 21.23), "work": (7, 1500)}
+                "conduit": (totals["conduit_m"], 15.41), "work": (6, 1500)}
     if extra:
         expected["work_extra"] = (pytest.approx(extra), 20)
     assert gaps == [] and billed == expected
+    prior = equipment_price_snapshot(4)
+    old, old_gaps = _equipment_lines({"equipment_price_reference": prior}, calc, [], [])
+    assert not old_gaps and prior["communication"]["conduit"]["length_amount"] == 62
+    old_rows = {r["ref"]: (r["quantity"], float(p["material"]), float(p["labor"])) for r, p, _ in old}
+    assert old_rows["communication.work"] == (7, 1500, 0)
+    assert old_rows["communication.conduit"] == (totals["conduit_m"], 21.23, 0)
     for edition in (1, 2, 3):
         book = equipment_price_snapshot(edition)
         assert "communication" not in book
         assert _equipment_lines({"equipment_price_reference": book}, calc, [], []) == ([], [])
     assert "6" not in scope_note(None, "DATA") and scope_note(layout, "EV") == ""
     assert "1 จุด" in scope_note(layout, "CCTV") and "งบรวมตู้" in scope_note(layout, "DATA", priced=True)
+
+
+def test_the_provider_entry_does_not_add_cat6_work_or_hide_a_missing_point():
+    from app.services.communication_layout import quantities
+
+    *_rest, layout = _layout()
+    spec = {"equipment_price_reference": equipment_price_snapshot()}
+    calc = {"electrical": {"communication_layout": layout}}
+    entry = next(p for p in layout["points"] if p["kind"] == "entry")
+    entry["length_m"] = 50.0
+    wired = [p for p in layout["points"] if p["kind"] != "entry"]
+    for point in wired:
+        point["length_m"] = 20.0
+    wired[0]["length_m"] = 21.0
+    layout["quantities"] = quantities(layout["points"])
+    lines, gaps = _equipment_lines(spec, calc, [], [])
+    assert not gaps
+    assert [r["quantity"] for r, _, _ in lines if r["ref"] == "communication.work_extra"] == [1.0]
+    layout.update(points=[entry, *wired[:2]], gaps=[{"kind": "wifi"}])
+    layout["quantities"] = quantities(layout["points"])
+    lines, gaps = _equipment_lines(spec, calc, [], [])
+    assert gaps == ["communication", "communication.work.minimum_three_points"]
+    assert not any(r["ref"].startswith("communication.work") for r, _, _ in lines)
 
 
 def _scene(geometry: dict, layout: dict | None, **extra: object) -> dict:

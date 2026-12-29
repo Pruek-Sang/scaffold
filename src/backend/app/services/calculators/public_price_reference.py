@@ -82,12 +82,13 @@ def fan_price_snapshot() -> dict[str, Any]:
     }
 
 
-def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
+def equipment_price_snapshot(edition: int = 5) -> dict[str, Any]:
     """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner.
 
     Editions 1 and 2 stay readable for Runs that froze them. Edition 2 names the heater that is still sold. Edition 3
     also names the heater that the catalogue price belongs to, because it is another model of the same power. Edition 4
     adds the internet, television and camera cabling of the communication layout and the surge protection.
+    Edition 5 uses the single-piece conduit price and bills Cat6 labour only on endpoints with Cat6.
     """
     heater = {1: ("DH-3WL1TW", "2,277")}.get(edition, ("DH-3WL2TW", "2,390"))
     heater_note = (
@@ -102,7 +103,8 @@ def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
     cooling = "https://showddair.com/%E0%B8%95%E0%B8%B4%E0%B8%94%E0%B8%95%E0%B8%B1%E0%B9%89%E0%B8%87%E0%B9%81%E0%B8%AD%E0%B8%A3%E0%B9%8C/"
     labour = "แรงประมาณ 30% ของวัสดุ"
     return {
-        "version": f"th-equipment-20261226-v{edition}", "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED",
+        "version": "th-equipment-20261229-v5" if edition == 5 else f"th-equipment-20261226-v{edition}",
+        "captured_date": "2026-12-29" if edition == 5 else "2026-12-26", "vat_basis": "VAT_INCLUDED",
         "note": "ราคาหน้าร้าน ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT รอใบเสนอราคา",
         # Mark, pipe size, material and note. A drafted valve of another size stays without a price.
         "valves": {
@@ -124,11 +126,11 @@ def equipment_price_snapshot(edition: int = 4) -> dict[str, Any]:
         "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
                     "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",
                     "note": "ใช้ค่าบนของช่วงราคาที่ร้านแจ้ง รวมติดตั้ง"},
-        **({"communication": _communication_rates(shop), "surge": copy.deepcopy(SPD_PRICES)} if edition >= 4 else {}),
+        **({"communication": _communication_rates(shop, edition), "surge": copy.deepcopy(SPD_PRICES)} if edition >= 4 else {}),
     }
 
 
-def _communication_rates(shop: str) -> dict[str, Any]:
+def _communication_rates(shop: str, edition: int) -> dict[str, Any]:
     """Shop prices read on 29 December 2026. Camera, recorder and WiFi units are left to the owner."""
     work = "https://fastwork.co/user/pentalaksolution/lan-cable-installation-77853693"
     read = "ราคาหน้าเว็บ 29 ธ.ค. 2569"
@@ -142,9 +144,11 @@ def _communication_rates(shop: str) -> dict[str, Any]:
                    "note": f"{read} ไม่รวมกล่องฝัง"},
         "cable": {"box_amount": 5500, "box_m": 305, "url": "https://www.jib.co.th/web/product/readProduct/47846",
                   "source": "JIB · สาย Cat6 LINK US-9106A กล่อง 305 ม.", "note": f"{read} เฉลี่ยต่อเมตร"},
-        "conduit": {"length_amount": 62, "length_m": 2.92, "url": shop + "1067057",
-                    "source": "HomePro · ท่อ PVC ขาว SCG 20 มม. ยาว 2.92 ม.",
-                    "note": "ราคาตั้งจากหน้าหมวดสินค้า 29 ธ.ค. 2569 ไม่รวมข้อต่อ"},
+        "conduit": {"length_amount": 45 if edition == 5 else 62, "length_m": 2.92, "url": shop + "1067057",
+                    "source": ("HomePro · ท่อ PVC ขาว ตราช้าง NPI 20 มม. ยาว 2.92 ม. SKU 1067057"
+                            if edition == 5 else "HomePro · ท่อ PVC ขาว SCG 20 มม. ยาว 2.92 ม."),
+                    "note": ("ราคาอ้างอิง 1 เส้น ไม่ใช้ส่วนลดจำนวนมาก ไม่รวมข้อต่อ รอยืนยันราคาในพื้นที่"
+                          if edition == 5 else "ราคาตั้งจากหน้าหมวดสินค้า 29 ธ.ค. 2569 ไม่รวมข้อต่อ")},
         "work": {"amount": 1500, "included_m": 20, "extra_per_m": 20, "url": work,
                  "source": "Fastwork · เดินสาย Cat6 ร้อยท่อ PVC 1/2 นิ้ว ต่อจุด",
                  "note": f"{read} กรุงเทพและปริมณฑล ต้นทางไม่ระบุว่ารวมวัสดุ จึงคิดเป็นค่าแรงล้วน อาจสูงกว่าจริง"},

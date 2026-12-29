@@ -152,7 +152,7 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
         rows.append(["เบรกเกอร์และช่องของ SPD", f"{cb['name']} ใช้ {surge['total_modules']} โมดูล " + (
             "ยังไม่มีช่องติดกันในตู้" if place is None else
             f"แถว {place['row']} โมดูล {place['first_module']} ถึง {place['last_module']}"),
-            WAIT if place is None else KEEP,
+            WAIT if place is None or cb["amps"] >= main else KEEP,
             "ใช้กล่องแยกข้างตู้ หรือเลือกตู้ที่มีช่องพอ" if place is None else
             f"CB นี้ {cb['amps']} A ไม่เล็กกว่าเมน {main:g} A วิศวกรตรวจลำดับการตัด" if cb["amps"] >= main else
             "เบรกเกอร์ตามคู่มือของ SPD"])
