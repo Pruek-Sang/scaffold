@@ -619,16 +619,30 @@ async def _validation_blockers(
 
 
 async def _issued_export_codes(db: AsyncSession, design_run_id: uuid.UUID | None) -> set[str]:
-    """Required codes that have a file. Postgres checks the size, so no file body is read."""
+    """Required codes that have a verified file in DB or R2 without reading file bodies."""
     if design_run_id is None:
         return set()
+    from sqlalchemy import BigInteger, String, cast, or_
+
     code = Export.export_metadata["document_code"].astext
+    storage = Export.export_metadata["_storage"]
     required = sorted({name for codes in DISCIPLINE_REQUIRED_EXPORTS.values() for name in codes})
+    r2_verified = (
+        (storage["state"].astext == "verified")
+        & (storage["backend"].astext.in_(("r2", "dual")))
+        & (storage["export_id"].astext == cast(Export.id, String))
+        & (storage["design_run_id"].astext == cast(Export.design_run_id, String))
+        & (storage["project_id"].astext == cast(Export.project_id, String))
+        & (func.length(storage["sha256"].astext) == 64)
+        & (Export.file_size_bytes.is_not(None))
+        & (Export.file_size_bytes > 0)
+        & (cast(storage["size_bytes"].astext, BigInteger) == Export.file_size_bytes)
+    )
     result = await db.execute(
         select(code).distinct().where(
             Export.design_run_id == design_run_id,
             code.in_(required),
-            func.octet_length(Export.content) > 0,
+            or_(func.octet_length(Export.content) > 0, r2_verified),
         )
     )
     return set(result.scalars().all())

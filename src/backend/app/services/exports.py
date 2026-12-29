@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from copy import deepcopy
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from sqlalchemy import and_, func, literal, or_, select, update
@@ -97,6 +98,7 @@ from app.services.house_source_ledger import (
 from app.services.architecture_snapshot import (
     load_architecture_geometry_snapshot,
 )
+from app.services import export_store
 from app.services.calculators.site_setting_out import align_site_access
 from app.services.calculators.wire_sizer import select_protective_conductor_size
 
@@ -2428,6 +2430,44 @@ class ExportService:
             logger.info("Render %s batch=%s elapsed=%.3fs", doc_code, batch_id, loop.time() - started)
             file_name = f"{doc_code}.{result.file_format}"
             export_metadata = {**metadata, "batch_id": str(batch_id)}
+            stored_content: bytes | None = content
+            r2_mode = export_store.should_write_r2(doc_code, result.file_format)
+            if r2_mode is not None:
+                backend = "r2" if r2_mode == "r2_primary" else "dual"
+                mime = _export_mime_type(result.file_format)
+                storage_meta = await loop.run_in_executor(
+                    _RENDER_EXECUTOR,
+                    partial(
+                        export_store.write_document,
+                        project_id=project_id,
+                        design_run_id=design_run_id,
+                        export_id=export_id,
+                        spec_version=source.spec_version,
+                        document_code=str(export_metadata["document_code"]),
+                        file_format=result.file_format,
+                        content=content,
+                        content_type=mime,
+                        backend=backend,
+                    ),
+                )
+                if storage_meta is not None:
+                    export_metadata[export_store.STORAGE_METADATA_KEY] = storage_meta
+                    if r2_mode == "r2_primary":
+                        stored_content = None
+                elif r2_mode == "r2_primary":
+                    logger.error(
+                        "R2 primary write failed for %s batch=%s; withholding unverified export",
+                        doc_code,
+                        batch_id,
+                    )
+                    errors.append(
+                        {
+                            "document_code": doc_code,
+                            "status": "error",
+                            "error": "Object storage write verification failed",
+                        }
+                    )
+                    continue
             export_row = Export(
                 id=export_id,
                 project_id=project_id,
@@ -2435,7 +2475,7 @@ class ExportService:
                 format=result.file_format,
                 file_path=f"exports/{design_run_id}/{file_name}",
                 file_size_bytes=len(content),
-                content=content,
+                content=stored_content,
                 export_metadata=export_metadata,
             )
             exports.append(export_row)
@@ -2448,7 +2488,7 @@ class ExportService:
                     "document_name": export_metadata["document_name"],
                     "file_format": result.file_format,
                     "file_size_bytes": len(content),
-                    "metadata": export_metadata,
+                    "metadata": export_store.sanitize_public_export_metadata(export_metadata),
                     "status": "ok",
                 }
             )
@@ -2556,6 +2596,34 @@ class ExportService:
         gen_result, content_bytes, metadata = await asyncio.get_running_loop().run_in_executor(
             _RENDER_EXECUTOR, _render_export, generator_input, doc_code, export_id,
         )
+        stored_content: bytes | None = content_bytes
+        r2_mode = export_store.should_write_r2(doc_code, gen_result.file_format)
+        if r2_mode is not None:
+            backend = "r2" if r2_mode == "r2_primary" else "dual"
+            mime = _export_mime_type(gen_result.file_format)
+            storage_meta = await asyncio.get_running_loop().run_in_executor(
+                _RENDER_EXECUTOR,
+                partial(
+                    export_store.write_document,
+                    project_id=design_run.project_id,
+                    design_run_id=design_run.id,
+                    export_id=export_id,
+                    spec_version=spec_version,
+                    document_code=doc_code,
+                    file_format=gen_result.file_format,
+                    content=content_bytes,
+                    content_type=mime,
+                    backend=backend,
+                ),
+            )
+            if storage_meta is not None:
+                metadata = {**metadata, export_store.STORAGE_METADATA_KEY: storage_meta}
+                if r2_mode == "r2_primary":
+                    stored_content = None
+            elif r2_mode == "r2_primary":
+                raise export_store.ExportStorageUnavailableError(
+                    f"R2 primary write failed for {doc_code}; export not committed"
+                )
         export = Export(
             id=export_id,
             project_id=design_run.project_id,
@@ -2563,7 +2631,7 @@ class ExportService:
             format=gen_result.file_format,
             file_path=f"exports/{design_run_id}/{doc_code}.{gen_result.file_format}",
             file_size_bytes=len(content_bytes),
-            content=content_bytes,
+            content=stored_content,
             export_metadata=metadata,
         )
         db.add(export)
@@ -2586,7 +2654,7 @@ class ExportService:
             "file_format": gen_result.file_format,
             "file_size_bytes": len(content_bytes),
             "exported_at": export.exported_at.isoformat() if export.exported_at else "",
-            "metadata": metadata,
+            "metadata": export_store.sanitize_public_export_metadata(metadata),
             "status": "ok",
         }
 
@@ -2601,10 +2669,11 @@ class ExportService:
         stmt = (
             select(
                 Export.id,
+                Export.project_id,
                 Export.format,
                 Export.file_size_bytes,
-                # Polls need the three labels only. Preserve the defaults for
-                # absent legacy keys without fetching the full generator trace.
+                # Polls need the status labels and storage check only. Preserve defaults
+                # for absent legacy keys without fetching the full generator trace.
                 func.jsonb_build_object(
                     "document_code", func.coalesce(
                         Export.export_metadata["document_code"], func.to_jsonb(Export.format),
@@ -2613,6 +2682,7 @@ class ExportService:
                         Export.export_metadata["document_name"], func.to_jsonb(literal("")),
                     ),
                     "batch_id", Export.export_metadata["batch_id"],
+                    export_store.STORAGE_METADATA_KEY, Export.export_metadata[export_store.STORAGE_METADATA_KEY],
                 ).label("export_metadata"),
                 Export.exported_at,
                 func.octet_length(Export.content).label("content_length"),
@@ -2632,6 +2702,17 @@ class ExportService:
             content_length = (
                 int(e.content_length) if e.content_length is not None else None
             )
+            storage_ref = export_store.DocumentRef.from_storage_metadata(
+                metadata.get(export_store.STORAGE_METADATA_KEY),
+                expected_export_id=e.id,
+                expected_design_run_id=design_run_id,
+                expected_project_id=getattr(e, "project_id", ""),
+                expected_format=e.format,
+                expected_size_bytes=e.file_size_bytes,
+                min_bytes=MIN_EXPORT_CONTENT_BYTES,
+            )
+            if content_length is None and storage_ref is not None:
+                content_length = storage_ref.size_bytes
             error = _export_content_length_integrity_error(
                 content_length=content_length,
                 doc_code=doc_code,
@@ -2660,15 +2741,67 @@ class ExportService:
         db: AsyncSession,
         export_id: uuid.UUID,
     ) -> tuple[bytes, str, str]:
-        """Download an export file.
+        """Download an export file from R2 (without reading DB BYTEA) or legacy DB storage."""
+        if export_store.configured():
+            meta_stmt = select(
+                Export.project_id,
+                Export.design_run_id,
+                Export.format,
+                Export.file_size_bytes,
+                Export.export_metadata["document_code"].astext.label("document_code"),
+                Export.export_metadata[export_store.STORAGE_METADATA_KEY].label("storage"),
+            ).where(Export.id == export_id)
+            meta_row = (await db.execute(meta_stmt)).first()
+            if meta_row is None:
+                raise ExportNotFoundError(f"Export {export_id} not found")
+            storage_dict = meta_row.storage if isinstance(meta_row.storage, dict) else None
+            storage_ref = export_store.DocumentRef.from_storage_metadata(
+                storage_dict,
+                expected_export_id=export_id,
+                expected_design_run_id=meta_row.design_run_id,
+                expected_project_id=meta_row.project_id,
+                expected_format=meta_row.format,
+                expected_size_bytes=meta_row.file_size_bytes,
+                min_bytes=MIN_EXPORT_CONTENT_BYTES,
+            )
+            if storage_ref is not None:
+                loop = asyncio.get_running_loop()
+                try:
+                    content = await loop.run_in_executor(_RENDER_EXECUTOR, export_store.read_document, storage_ref)
+                except export_store.ExportStorageUnavailableError:
+                    if storage_dict and storage_dict.get("backend") == "dual":
+                        fallback = await db.scalar(select(Export.content).where(Export.id == export_id))
+                        verified = export_store.verify_fallback_copy(fallback, storage_ref)
+                        if verified is not None:
+                            return (
+                                verified,
+                                f"{meta_row.document_code or 'export'}.{meta_row.format}",
+                                _export_mime_type(meta_row.format),
+                            )
+                    raise
+                if content is None:
+                    if storage_dict and storage_dict.get("backend") == "dual":
+                        fallback = await db.scalar(select(Export.content).where(Export.id == export_id))
+                        verified = export_store.verify_fallback_copy(fallback, storage_ref)
+                        if verified is not None:
+                            return (
+                                verified,
+                                f"{meta_row.document_code or 'export'}.{meta_row.format}",
+                                _export_mime_type(meta_row.format),
+                            )
+                    raise ExportNotFoundError(
+                        f"Export {export_id} object missing or failed SHA-256 verification"
+                    )
+                return (
+                    content,
+                    f"{meta_row.document_code or 'export'}.{meta_row.format}",
+                    _export_mime_type(meta_row.format),
+                )
+            if storage_dict is not None:
+                raise ExportNotFoundError(
+                    f"Export {export_id} storage record is incomplete or unverified"
+                )
 
-        Args:
-            db: Database session.
-            export_id: Export UUID.
-
-        Returns:
-            Tuple of (content_bytes, filename, mime_type).
-        """
         stmt = select(
             Export.format, Export.file_size_bytes, Export.content,
             Export.export_metadata["document_code"].astext.label("document_code"),
@@ -2688,15 +2821,19 @@ class ExportService:
                 f"Export {export_id} content not available, empty, or corrupt"
             )
 
-        mime_map: dict[str, str] = {
-            "pdf": "application/pdf",
-            "dxf": "application/dxf",
-            "ifc": "application/x-step",
-            "zip": "application/zip",
-            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "lsp": "text/plain",
-        }
-        mime = mime_map.get(export.format, "application/octet-stream")
+        mime = _export_mime_type(export.format)
         filename = f"{export.document_code or 'export'}.{export.format}"
 
         return content, filename, mime
+
+
+def _export_mime_type(file_format: str) -> str:
+    mime_map: dict[str, str] = {
+        "pdf": "application/pdf",
+        "dxf": "application/dxf",
+        "ifc": "application/x-step",
+        "zip": "application/zip",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "lsp": "text/plain",
+    }
+    return mime_map.get(file_format, "application/octet-stream")

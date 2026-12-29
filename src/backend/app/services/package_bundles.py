@@ -8,14 +8,15 @@ from dataclasses import dataclass
 from datetime import timedelta
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import BigInteger, String, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import defer, load_only
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.drawing_export import Export
 from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
+from app.services import export_store
 from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff, has_preliminary_basis
 from app.services.generators.archive_serialization import write_archive_member
@@ -814,6 +815,7 @@ class _IssuedFile:
     id: uuid.UUID
     file_path: str
     sheets: int | None = None
+    storage: dict[str, object] | None = None
 
 
 async def _load_export_index(
@@ -822,22 +824,51 @@ async def _load_export_index(
     *,
     batch_id: uuid.UUID | None = None,
 ) -> dict[str, _IssuedFile]:
-    """Newest valid file per code. Check sizes in Postgres without fetching BYTEA."""
+    """Newest valid file per code. Check DB sizes and verified R2 records without fetching BYTEA."""
     size = func.octet_length(Export.content)
+    storage = Export.export_metadata[export_store.STORAGE_METADATA_KEY]
+    r2_verified = and_(
+        storage["state"].astext == "verified",
+        storage["backend"].astext.in_(("r2", "dual")),
+        storage["export_id"].astext == cast(Export.id, String),
+        storage["design_run_id"].astext == cast(Export.design_run_id, String),
+        storage["project_id"].astext == cast(Export.project_id, String),
+        func.length(storage["sha256"].astext) == 64,
+        Export.file_size_bytes.is_not(None),
+        Export.file_size_bytes > MIN_PACKAGE_EXPORT_CONTENT_BYTES,
+        cast(storage["size_bytes"].astext, BigInteger) == Export.file_size_bytes,
+    )
     stmt = select(
-        Export.id, Export.file_path, Export.export_metadata["document_code"].label("code"),
+        Export.id,
+        Export.file_path,
+        Export.export_metadata["document_code"].label("code"),
         Export.export_metadata["issued_sheets"].label("sheets"),
+        storage.label("storage"),
     ).where(
         Export.design_run_id == design_run_id,
-        size > MIN_PACKAGE_EXPORT_CONTENT_BYTES,
-        or_(Export.file_size_bytes.is_(None), Export.file_size_bytes == size),
+        or_(
+            and_(
+                size > MIN_PACKAGE_EXPORT_CONTENT_BYTES,
+                or_(Export.file_size_bytes.is_(None), Export.file_size_bytes == size),
+            ),
+            r2_verified,
+        ),
     ).order_by(Export.exported_at.desc(), Export.id.desc())
     if batch_id is not None:
         stmt = stmt.where(Export.export_metadata["batch_id"].astext == str(batch_id))
     issued: dict[str, _IssuedFile] = {}
     for row in await db.execute(stmt):
         code = _document_code(row.code, row.file_path)
-        issued.setdefault(code, _IssuedFile(row.id, row.file_path, getattr(row, "sheets", None)))
+        raw_storage = getattr(row, "storage", None)
+        issued.setdefault(
+            code,
+            _IssuedFile(
+                row.id,
+                row.file_path,
+                getattr(row, "sheets", None),
+                raw_storage if isinstance(raw_storage, dict) else None,
+            ),
+        )
     return issued
 
 
@@ -847,19 +878,78 @@ async def _load_export_map(
     *,
     codes: set[str] | None = None,
 ) -> dict[str, Export]:
-    """Read content for selected winners only, never for superseded exports."""
+    """Read content for selected winners only, using R2 without DB BYTEA whenever verified."""
+    import asyncio
+
     issued = await _load_export_index(db, design_run_id)
-    selected = {file.id: code for code, file in issued.items() if codes is None or code in codes}
-    if not selected:
+    selected_files = {
+        file.id: (code, file.storage)
+        for code, file in issued.items()
+        if codes is None or code in codes
+    }
+    if not selected_files:
         return {}
-    result = await db.execute(
-        select(Export)
-        .where(Export.design_run_id == design_run_id, Export.id.in_(list(selected)))
-        .order_by(Export.exported_at.desc(), Export.id.desc())
-    )
+
+    r2_ready = export_store.configured()
+    r2_ids = [
+        export_id
+        for export_id, (_, storage) in selected_files.items()
+        if r2_ready and isinstance(storage, dict) and storage.get("state") == "verified"
+    ]
+    db_ids = [export_id for export_id in selected_files if export_id not in set(r2_ids)]
+
     export_map: dict[str, Export] = {}
-    for export in result.scalars():
-        code = get_export_document_code(export)
-        if selected.get(export.id) == code and _valid_export_content(export) is not None:
-            export_map[code] = export
+    if db_ids:
+        result = await db.execute(
+            select(Export)
+            .where(Export.design_run_id == design_run_id, Export.id.in_(db_ids))
+            .order_by(Export.exported_at.desc(), Export.id.desc())
+        )
+        for export in result.scalars():
+            code = get_export_document_code(export)
+            selected_code, _ = selected_files.get(export.id, (None, None))
+            if selected_code == code and _valid_export_content(export) is not None:
+                export_map[code] = export
+
+    if r2_ids:
+        result = await db.execute(
+            select(Export)
+            .options(defer(Export.content, raiseload=True))
+            .where(Export.design_run_id == design_run_id, Export.id.in_(r2_ids))
+            .order_by(Export.exported_at.desc(), Export.id.desc())
+        )
+        for export in result.scalars():
+            code = get_export_document_code(export)
+            selected_code, _ = selected_files.get(export.id, (None, None))
+            if selected_code != code:
+                continue
+            storage_dict = (export.export_metadata or {}).get(export_store.STORAGE_METADATA_KEY)
+            ref = export_store.DocumentRef.from_storage_metadata(
+                storage_dict,
+                expected_export_id=export.id,
+                expected_design_run_id=export.design_run_id,
+                expected_project_id=export.project_id,
+                expected_format=export.format,
+                expected_size_bytes=export.file_size_bytes,
+                min_bytes=MIN_PACKAGE_EXPORT_CONTENT_BYTES,
+            )
+            if ref is None:
+                continue
+            body: bytes | None = None
+            try:
+                body = await asyncio.to_thread(export_store.read_document, ref)
+            except export_store.ExportStorageUnavailableError:
+                body = None
+            if body is None and isinstance(storage_dict, dict) and storage_dict.get("backend") == "dual":
+                fallback = await db.scalar(select(Export.content).where(Export.id == export.id))
+                body = export_store.verify_fallback_copy(fallback, ref)
+            if body is None:
+                continue
+            # Detach before hydrating content in memory so R2 bytes are never flushed back to Neon.
+            if export in db:
+                db.expunge(export)
+            export.content = body
+            if _valid_export_content(export) is not None:
+                export_map[code] = export
+
     return export_map

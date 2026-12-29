@@ -6,7 +6,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.services.export_store import sanitize_public_export_metadata
 
 
 class ValidationResultRead(BaseModel):
@@ -42,6 +44,11 @@ class ExportRead(BaseModel):
         serialization_alias="metadata",
     )
     exported_at: datetime
+
+    @field_validator("export_metadata", mode="before")
+    @classmethod
+    def _strip_internal_storage(cls, value: Any) -> dict[str, Any]:
+        return sanitize_public_export_metadata(value)
 
 
 class ReviewTaskRead(BaseModel):
