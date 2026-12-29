@@ -3014,6 +3014,19 @@ def _move_room_dimensions_outside_adjacent_rooms(
         ]
 
 
+def _room_ink_bounds(entities: Sequence[Any]) -> tuple[float, float, float, float]:
+    """Match the reader for unlimited-width MTEXT instead of guessing a wrap."""
+    from app.services.generators.cad_label_width import label_extents
+
+    boxes = []
+    for entity in entities:
+        ext = label_extents(entity)
+        if not ext.has_data:
+            return _entity_bounds(entities)
+        boxes.append((ext.extmin.x, ext.extmin.y, ext.extmax.x, ext.extmax.y))
+    return _union_bounds(boxes)
+
+
 def _place_room_label_group(
     room_labels: Sequence[Any],
     room_bounds: tuple[float, float, float, float],
@@ -3060,7 +3073,7 @@ def _place_room_label_group(
         # must clear their actual font extents, not a single-line estimate.
         for entity in ordered:
             _set_text_position(entity, (0.0, 0.0))
-        ink_bounds = [_entity_bounds((entity,)) for entity in ordered]
+        ink_bounds = [_room_ink_bounds((entity,)) for entity in ordered]
         for index in range(len(ordered) - 1):
             line_steps[index] = max(
                 line_steps[index],
@@ -3094,7 +3107,7 @@ def _place_room_label_group(
     for entity, line_step in zip(ordered, line_steps, strict=True):
         _set_text_position(entity, (0.0, cursor_y))
         cursor_y -= line_step
-    reference_bounds = _entity_bounds(ordered)
+    reference_bounds = _room_ink_bounds(ordered)
     min_x = left + margin - reference_bounds[0]
     max_x = right - margin - reference_bounds[2]
     if min_x <= max_x:
@@ -3221,7 +3234,7 @@ def _place_room_label_group(
     for entity, line_step in zip(ordered, line_steps, strict=True):
         _set_text_position(entity, (best[1][0], cursor_y))
         cursor_y -= line_step
-    return _entity_bounds(ordered)
+    return _room_ink_bounds(ordered)
 
 
 def _reflow_room_annotations(
@@ -3301,7 +3314,7 @@ def _reflow_room_annotations(
                 and str(entity.dxf.get("layer", "")).startswith("A-FIXT")
                 and _xdata_value(entity, "quantity_source") == "false"
             )
-            or ((architecture_plan or ceiling_plan)
+            or ((architecture_plan or ceiling_plan or power_plan)
                 and str(entity.dxf.get("layer", "")).startswith("A-DOOR")
                 and entity.dxftype() in {"ARC", "LINE", "LWPOLYLINE", "INSERT"})
             or (ceiling_plan and set(_xdata_values(entity)) & {"RCP_LIGHT", "RCP_SWITCH"})

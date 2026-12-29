@@ -6298,7 +6298,7 @@ def _verify_rcp_room_annotations(
                          for entity in _plan_symbol_parts(ref)
                          if ((entity.dxftype() in {"CIRCLE", "INSERT"}
                                and _xdata_markers(entity) & {"RCP_LIGHT", "RCP_SWITCH"})
-                              or (architecture and entity.dxf.layer.startswith("A-DOOR")
+                              or ((architecture or power_plan) and entity.dxf.layer.startswith("A-DOOR")
                                   and entity.dxftype() in {"LINE", "LWPOLYLINE", "ARC"})
                               or (power_plan and entity.dxftype() == "INSERT"
                                   and _xdata_mapping(entity).get("device_id")))]

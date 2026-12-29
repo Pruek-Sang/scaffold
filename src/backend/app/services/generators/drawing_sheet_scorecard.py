@@ -1239,3 +1239,22 @@ def build_auxiliary_sheet_scorecards(
             ]
         ),
     }
+
+
+def semantic_failure_reasons(scorecards: dict[str, Any]) -> list[str]:
+    """Keep the summary, then identify the evidence behind each failed sheet."""
+    reasons = list(scorecards.get("errors", []))
+    if scorecards.get("schema") != "scaffold.drawing_sheet_scorecards/3":
+        return reasons
+    for row in scorecards["failure_details"]:
+        issues = [f"score={row['semantic_presence_score']} (minimum {row['required_score']})"]
+        if row["failed_criteria"]:
+            issues.append("criteria=" + ", ".join(item["name"] for item in row["failed_criteria"]))
+        for name, category in sorted(row["failed_categories"].items()):
+            issues.append(f"{name}={category['percent']}% (minimum {category['minimum']}%)")
+        if row["hard_failures"]:
+            issues.append("hard failures=" + ", ".join(row["hard_failures"]))
+        if row["source_gap_codes"]:
+            issues.append("source gaps=" + ", ".join(row["source_gap_codes"]))
+        reasons.append(f"{row['dxf_file']} [{row['layout_name']}]: " + " | ".join(issues))
+    return reasons

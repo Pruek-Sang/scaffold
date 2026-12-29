@@ -139,6 +139,7 @@ from app.services.generators.drawing_orientation import resolve_drawing_orientat
 from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
+    semantic_failure_reasons,
 )
 from app.services.generators.dxf_architectural_views import (
     ArchitecturalSheetView,
@@ -3579,7 +3580,7 @@ class DXFGenerator(BaseGenerator):
                 }
                 else CadGateResult.fail(
                     "semantic_presence",
-                    *scorecard_data.get("errors", []),
+                    *semantic_failure_reasons(scorecard_data),
                     score=semantic_score,
                     evidence_refs=(scorecard_path,),
                 )
