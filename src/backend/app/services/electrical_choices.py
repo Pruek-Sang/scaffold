@@ -29,13 +29,17 @@ SPD_HOLDS = [
 
 _RETAILER = "https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf#page=9"
 _BREAKERS = "https://www.sqdgroups.com/product/acti9/acti9-ic60n/"
-_SPD_NOTE = "ราคาปี 2567 ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม ค่าประกอบถือรวมในงานตู้"
-_BREAKER_NOTE = "ราคาหน้าเว็บ 29 ธ.ค. 2569 หน้าเดียวกันมีราคาต่ำกว่า จึงใช้ค่าบน ไม่ระบุ VAT สมมติว่ายังไม่รวม"
+_SPD_NOTE = "ราคาปี 2567 ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม ค่าประกอบถือรวมในงานตู้ รอใบเสนอราคา"
+_BREAKER_NOTE = "ราคาหน้าเว็บ 29 ธ.ค. 2569 หน้าเดียวกันมีราคาต่ำกว่า จึงใช้ค่าบน ไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคา"
 SPD_PRICES: dict[str, dict[str, Any]] = {
-    "A9L40501": {"amount": 9100, "url": _RETAILER, "source": "Schneider Retailer 2024 หน้า C11", "note": _SPD_NOTE},
-    "A9L40601": {"amount": 18200, "url": _RETAILER, "source": "Schneider Retailer 2024 หน้า C11", "note": _SPD_NOTE},
-    "A9F74240": {"amount": 1200, "url": _BREAKERS, "source": "SQD Group · iC60N 2P 40 A", "note": _BREAKER_NOTE},
-    "A9F74340": {"amount": 2450, "url": _BREAKERS, "source": "SQD Group · iC60N 3P 40 A", "note": _BREAKER_NOTE},
+    "A9L40501": {"amount": 9100, "url": _RETAILER, "source": "Schneider Retailer 2024 หน้า C11", "note": _SPD_NOTE,
+                 "vat_basis": "ASSUMED_EXCLUDED"},
+    "A9L40601": {"amount": 18200, "url": _RETAILER, "source": "Schneider Retailer 2024 หน้า C11", "note": _SPD_NOTE,
+                 "vat_basis": "ASSUMED_EXCLUDED"},
+    "A9F74240": {"amount": 1200, "url": _BREAKERS, "source": "SQD Group · iC60N 2P 40 A", "note": _BREAKER_NOTE,
+                 "vat_basis": "ASSUMED_EXCLUDED"},
+    "A9F74340": {"amount": 2450, "url": _BREAKERS, "source": "SQD Group · iC60N 3P 40 A", "note": _BREAKER_NOTE,
+                 "vat_basis": "ASSUMED_EXCLUDED"},
 }
 
 # Spare length of every Cat6 cable, as a part of its measured route.

@@ -98,7 +98,7 @@ def check_step(text, viewer):
         solid = items[refs(items[refs(items[shape])[-1]])[-1]]
         assert solid.startswith("IFCEXTRUDEDAREASOLID(") and solid.endswith(f",{unit['height_m']:.4f});"), unit["id"]
     spots = {line.split("'")[3]: line for line in items.values() if line.startswith(
-        ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE(", "IFCJUNCTIONBOX("))}
+        ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE(", "IFCJUNCTIONBOX(")) and ".POWEROUTLET." not in line}
     assert spots.keys() == {point["id"] for point in layers.get("communication_points", [])}
     for point in layers.get("communication_points", []):
         xyz, _ = placement(spots[point["id"]])

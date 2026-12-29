@@ -127,6 +127,19 @@ def test_the_internet_line_reaches_the_road_wall_clear_of_the_openings(mirror):
     assert [g["kind"] for g in without["gaps"]] == ["entry"] and without["quantities"]["points"]["entry"] == 0
 
 
+@pytest.mark.parametrize("door", [False, True])
+def test_a_camera_in_the_car_space_hangs_above_the_vehicle(door):
+    geometry, devices = _source(swap={"Bed 1": "parking"})
+    if door:
+        geometry["openings"].append({
+            "id": "car", "floor_id": "f1", "wall_segment_id": "Living-2", "opening_type": "door",
+            "position_along_wall_m": 0.5, "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0.0})
+    layout = communication_layout(geometry, devices, run_id=RUN)
+    cameras = [p for p in layout["points"] if p["kind"] == "cctv"]
+    assert sorted((p["y_m"] > 1, p["height_m"], p["watches"]) for p in cameras) == [
+        (False, 2.5, "door"), (True, 2.7, "door" if door else "car")]
+
+
 def test_a_conduit_goes_around_a_beam_and_a_pipe_of_the_run():
     geometry, devices, base = _layout()
     target = next(p for p in base["points"] if p["room_id"] == "Bed 1")
@@ -235,8 +248,8 @@ def test_the_viewer_and_the_ifc_hold_the_same_points_and_conduits():
 
 @pytest.mark.parametrize("change, message", [
     (lambda layout: layout.update(run_id="other"), "another run"),
-    (lambda layout: layout["points"][0].update(room_id="other"), "DT-01 does not belong to this house"),
-    (lambda layout: layout["points"][0].update(length_m=99), "Invalid conduit of DT-01"),
+    (lambda layout: layout["points"][0].update(room_id="other"), "AP-01 does not belong to this house"),
+    (lambda layout: layout["points"][0].update(length_m=99), "Invalid conduit of AP-01"),
 ])
 def test_a_layout_that_does_not_fit_the_run_is_refused(change, message):
     geometry, _devices, layout = _layout()
