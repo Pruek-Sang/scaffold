@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from app.services.calculators.opening_layout import (
+    OPENING_EDGE_CLEARANCE_M,
     WINDOW_ROOM_TYPES,
     DerivedOpening,
     _fit_opening_position,
@@ -35,6 +36,8 @@ SHARED_AIR_WALL_M = 2.05
 SHARED_AIR_MIN_WIDTH_M = 1.2
 WALL_RETURN_M = 0.10
 UTILITY_BATH_DOOR_M = 0.80
+# Half the 114 mm soil pipe and a 43 mm gap, from the pipe axis to the window. A draft value, not a quoted standard.
+SOIL_STACK_SIDE_M = 0.10
 APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
 
@@ -224,6 +227,35 @@ def _clear_washer_corner(
         changed[id(op)] = replace(op, position_along_wall_m=start, width_m=width,
                                   source_rule="utility-washer-v1")
     return [changed.get(id(op), op) for op in openings]
+
+
+def _clear_soil_stack(
+    openings: list[DerivedOpening], rooms: dict[uuid.UUID, RoomLayout],
+    reserved: dict[tuple[uuid.UUID, int], list[tuple[float, float]]],
+) -> list[DerivedOpening]:
+    """Move the ground bathroom window behind the soil pipe from the upper floor.
+
+    The pipe stands at the middle of the outer wall, or nearer the front when a footing pushes it aside, so the
+    back part of the wall stays free in every case. Without room for the window it keeps its place.
+    """
+    result = []
+    for op in openings:
+        room = rooms[op.room_id]
+        if op.opening_type != "window" or op.wall_order != 4 or room.room_type != "bathroom":
+            result.append(op)
+            continue
+        # Wall 4 is measured from the back corner.
+        start = round(room.length / 2 - SOIL_STACK_SIDE_M - op.width_m, 4)
+        spans = [*reserved.get((op.room_id, 4), ()), *(
+            (item.position_along_wall_m, item.position_along_wall_m + item.width_m)
+            for item in openings if item is not op and (item.room_id, item.wall_order) == (op.room_id, 4))]
+        end = start + op.width_m
+        if start < OPENING_EDGE_CLEARANCE_M or any(
+                lo < end + OPENING_EDGE_CLEARANCE_M and hi > start - OPENING_EDGE_CLEARANCE_M for lo, hi in spans):
+            result.append(op)
+        else:
+            result.append(replace(op, position_along_wall_m=start, source_rule="soil-stack-window-v1"))
+    return result
 
 
 def _muji_parking_windows(
@@ -540,7 +572,9 @@ def hip_openings(
         )
         proposed = _clear_parking_bay(proposed, by_id)
         if fixed_frame:
-            proposed = _clear_washer_corner(proposed, {room.room_id: room for room in rooms}, reserved)
+            template = {room.room_id: room for room in rooms}
+            proposed = _clear_washer_corner(proposed, template, reserved)
+            proposed = _clear_soil_stack(proposed, template, reserved)
     else:
         (terrace,) = [room for room in rooms if room.room_type == "terrace"]
         if fixed_frame:

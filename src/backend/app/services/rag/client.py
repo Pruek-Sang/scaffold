@@ -9,14 +9,19 @@ Architecture note on auth headers for external RAG calls:
   incoming Gateway request is forwarded in ``Authorization`` so that the
   RAG service's route-level ``get_current_user`` / ``require_role``
   dependencies continue to work.
+- Outside Cloud Run, ``service-key`` mode signs each request instead. See
+  ``app.core.service_auth``.
 """
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
 import httpx
+
+from app.core import service_auth
 
 
 class RagClientError(Exception):
@@ -97,7 +102,7 @@ class RagClient:
         if self._auth_mode == "google-id-token":
             token = await self._get_id_token()
             headers["X-Serverless-Authorization"] = f"Bearer {token}"
-        elif self._auth_mode != "local-bypass":
+        elif self._auth_mode not in ("local-bypass", service_auth.MODE):
             raise RagClientError(0, f"Unknown RAG auth mode: {self._auth_mode}")
         if user_jwt:
             headers["Authorization"] = f"Bearer {user_jwt}"
@@ -113,10 +118,20 @@ class RagClient:
         """Send an authenticated request to the standalone RAG service."""
         headers = await self._request_headers(user_jwt=user_jwt)
         url = f"{self._service_url}{path}"
+        payload: dict[str, Any] = {"json": json_data}
+        if self._auth_mode == service_auth.MODE:
+            # Send the exact bytes that were signed.
+            body = b"" if json_data is None else json.dumps(json_data).encode("utf-8")
+            try:
+                headers[service_auth.HEADER] = service_auth.sign(
+                    method, path, body, headers.get("Authorization", ""))
+            except service_auth.ServiceAuthError as exc:
+                raise RagClientError(0, "RAG service keys are not available") from exc
+            if json_data is not None:
+                headers["Content-Type"] = "application/json"
+            payload = {"content": body}
         try:
-            resp = await self._client.request(
-                method, url, json=json_data, headers=headers
-            )
+            resp = await self._client.request(method, url, headers=headers, **payload)
         except httpx.TimeoutException as exc:
             raise RagClientError(0, f"RAG request timed out after {self._timeout}s") from exc
         except httpx.RequestError as exc:

@@ -96,6 +96,7 @@ extra=(
   tests/services/test_phase27_electrical_models.py::test_load_classes_follow_circuit_type_across_panel_workbook_and_sld
   tests/unit/test_phase28i_inclined_pipe_clearance.py
   tests/unit/test_rag_brief_contract.py
+  tests/unit/test_service_auth.py
   tests/unit/test_phase28i_positive_brief_contract.py
   tests/unit/test_phase14_price_and_opening_consistency.py
   tests/unit/test_phase28i_coordination_closeout.py

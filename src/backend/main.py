@@ -37,6 +37,9 @@ from app.middleware.rate_limit import limiter, rate_limit_exceeded_handler
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan: initialise resources on startup, tear down on shutdown."""
     from app.core.database import init_db, close_db
+    from app.core.service_auth import check_gateway
+
+    check_gateway()
 
     # ── Structured logging setup ────────────────────────────────────────
     import structlog

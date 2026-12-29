@@ -17,6 +17,8 @@ Architecture:
       SECRET_KEY (HS256) or PEM files (RS256), configured via env vars.
       Cloud Run service-to-service authentication is handled by Cloud Run
       IAM/proxy with Google-signed ID tokens — not JWT_SECRET.
+      On any other host, RAG_AUTH_MODE=service-key makes this app check a
+      signature on every request except /health (app.core.service_auth).
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # ── Structured logging setup ────────────────────────────────────────
     import structlog
     from app.core.database import close_db, init_db
+    from app.core.service_auth import check_rag
+
+    check_rag()
 
     structlog.configure(
         processors=[
@@ -64,6 +69,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_application() -> FastAPI:
     """Factory: creates and configures the RAG-only FastAPI application."""
     from app.core.config import settings
+    from app.core.service_auth import MODE, ServiceAuthMiddleware
 
     app = FastAPI(
         title=f"{settings.APP_NAME} RAG Service",
@@ -83,6 +89,10 @@ def create_application() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
         allow_headers=["*"],
     )
+
+    # Added last, so it runs before CORS and every route.
+    if settings.RAG_AUTH_MODE == MODE:
+        app.add_middleware(ServiceAuthMiddleware)
 
     # === RAG routes (mounted under /api/v1/rag) ===
     from app.api.rag import router as rag_router
