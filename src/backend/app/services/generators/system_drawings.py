@@ -65,6 +65,7 @@ class Plan:
     items: list[Row] = field(default_factory=list)
     lines: list[Row] = field(default_factory=list)
     tables: list[Table] = field(default_factory=list)
+    riser: tuple[float, float, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,10 @@ def _network_plans(input_data: GeneratorInput, geometry: Mapping[str, Any], name
         routes = [r for r in scene["communication_routes"] if r["floor_id"] == floor["id"]]
         plan = Plan(f"E-NETWORK-F{number}.dxf", f"E-3{number:02d}", f"ผังเดินสายสื่อสาร ชั้น {number}",
                     f"COMMUNICATION PLAN L{number}", floor, "E-TEXT", "E-POWER", lot=floor is floors[0], room_names=True)
+        rack = layout["rack"]
+        if routes and floor["id"] != rack["floor_id"]:
+            source, = (f["floor_number"] for f in floors if f["id"] == rack["floor_id"])
+            plan.riser = float(rack["x_m"]), float(rack["y_m"]), f"จาก {rack['mark']} ชั้น {source}"
         plan.items = [{"id": p["id"], "kind": p["kind"], "name": KIND_TH[p["kind"]], "x": p["x_m"], "y": p["y_m"],
                        "z": p["z_m"], "room_id": p["room_id"], "square": p["kind"] in SQUARE} for p in points]
         plan.lines = [{"id": r["id"], "from": r["from"], "to": r["to"], "system": r["system"], "size": r["dn_mm"],
@@ -446,6 +451,16 @@ def _draw(plan: Plan, input_data: GeneratorInput, geometry: Mapping[str, Any], a
         add_properties(mark, ATTRS, xdata, 2 * half, 2 * half)
         labels.hold(x, y, half)
         drawn.append((item, x, y, half))
+    if plan.riser:
+        # Where the conduits come up from the rack of another storey. The rack itself is on its own sheet.
+        x, y, half = plan.riser[0] * 1000, plan.riser[1] * 1000, SYMBOL_MM * scale
+        circle = space.add_circle((x, y), half, dxfattribs={"layer": plan.symbol_layer})
+        arrow = space.add_lwpolyline([(x - half / 2, y), (x, y + half * 0.6), (x + half / 2, y), (x, y + half * 0.6),
+                                      (x, y - half * 0.6)], dxfattribs={"layer": plan.symbol_layer})
+        for part in (circle, arrow):
+            part.set_xdata(APPID_SCAFFOLD, xdata_strings("SYSTEM_RISER", audit_tag))
+        labels.hold(x, y, half)
+        labels.put(plan.riser[2], x, y, half, "system_riser=true")
     for item, x, y, half in drawn:
         labels.put(item["id"], x, y, half, f"label_for={item['id']}")
     for row in plan.lines:

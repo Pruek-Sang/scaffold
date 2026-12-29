@@ -32,7 +32,7 @@ from app.services.generators.site_works_sheet import TEXT, _Labels
 Row = dict[str, Any]
 Box = tuple[float, float, float, float]
 INK = {"data_tv": HexColor("#0B6E99"), "wifi": HexColor("#2E7D32"), "cctv": HexColor("#B3261E"),
-       "rack": HexColor("#37474F"), "entry": HexColor("#6A1B9A")}
+       "rack": HexColor("#37474F"), "riser": HexColor("#37474F"), "entry": HexColor("#6A1B9A")}
 KIND_TH = {"data_tv": "เน็ต/ทีวี", "wifi": "WiFi", "cctv": "กล้อง", "rack": "ตู้พักสาย", "entry": "จุดรับเน็ต"}
 HALF = 5.0
 ARROW = 24.0  # The direction of the provider's line, not its length.
@@ -53,8 +53,12 @@ def communication_pages(input_data: GeneratorInput) -> list[Row]:
     for floor in floors:
         points = [point for point in layout["points"] if point["floor_id"] == floor["id"]]
         rack = layout["rack"] if layout["rack"]["floor_id"] == floor["id"] else None
+        source = next((row["floor_number"] for row in floors if row["id"] == layout["rack"]["floor_id"]), None)
+        # On another storey the conduits come through the slab over the rack.
+        riser = None if rack or not any(point["path"] for point in points) else {
+            **layout["rack"], "from": f"{layout['rack']['mark']} ชั้น {source}"}
         if points or rack:
-            pages.append({"kind": "communication", "floor": floor, "points": points, "rack": rack, "layout": layout,
+            pages.append({"kind": "communication", "floor": floor, "points": points, "rack": rack, "riser": riser, "layout": layout,
                           "thai": f"อินเทอร์เน็ต ทีวี และกล้อง ชั้น {floor['floor_number']}",
                           "english": f"COMMUNICATION PLAN L{floor['floor_number']}"})
     pages.append({"kind": "communication", "floor": None, "floors": floors, "layout": layout,
@@ -116,6 +120,11 @@ def _symbol(c: pdf_canvas.Canvas, kind: str, x: float, y: float) -> None:
         c.rect(x - HALF, y - HALF, 2 * HALF, 2 * HALF, fill=1, stroke=1)
         for offset in (-2, 0, 2):
             c.line(x - 3, y + offset, x + 3, y + offset)
+    elif kind == "riser":
+        c.circle(x, y, HALF, fill=1, stroke=1)
+        c.line(x, y - 3, x, y + 3)
+        for turn in (-1, 1):
+            c.line(x, y + 3, x + 2 * turn, y + 0.5)
     elif kind == "entry":
         path = c.beginPath()
         path.moveTo(x, y + HALF)
@@ -154,6 +163,8 @@ def _draw_floor(
         sides.setdefault(str(wall["room_id"]), []).append(LineString((a, b)))
     marks = [(*at(row["x_m"], row["y_m"]), row["mark"], row.get("kind", "rack"))
              for row in [*([page["rack"]] if page["rack"] else []), *page["points"]]]
+    if riser := page["riser"]:
+        marks.append((*at(riser["x_m"], riser["y_m"]), f"จาก {riser['from']}", "riser"))
     lines = [(at(*a[:2]), at(*b[:2]), point["kind"]) for point in page["points"]
              for a, b in pairwise(point["path"] or ()) if a[:2] != b[:2]]
     arrows = []
@@ -168,16 +179,15 @@ def _draw_floor(
     ink += [box(px - HALF, py - HALF, px + HALF, py + HALF) for px, py, _mark, _kind in marks]
     busy = unary_union(ink)
     font = get_pdf_font_name(bold=False)
-    c.setFillColor(HexColor("#66727D"))
-    c.setFont(font, TEXT)
+    names: list[tuple[float, float, float, str]] = []
     for room in geometry["rooms"]:
         if edges := sides.get(str(room["id"])):
             outline = unary_union(edges)
             shape = max(polygonize(outline), key=lambda part: part.area, default=box(*outline.bounds))
             name = _short_room_caption(str(room["name"]))
-            half = c.stringWidth(name, font, TEXT) / 2
+            half = c.stringWidth(name, font, TEXT) / 2 + 3
             cx, cy = _name_spot(shape, half, busy)
-            c.drawCentredString(cx, cy - 4, name)
+            names.append((cx, cy, half, name))
             labels.taken.append((cx - half, cy - 7, cx + half, cy + 8))
     c.setLineWidth(0.7)
     c.setDash(3, 2)
@@ -185,6 +195,14 @@ def _draw_floor(
         c.setStrokeColor(INK[kind])
         c.line(*a, *b)
     c.setDash()
+    # A narrow room has no clear strip, so the conduit breaks behind the name of that room.
+    c.setFont(font, TEXT)
+    for cx, cy, half, name in names:
+        if busy.intersects(box(cx - half, cy - 6, cx + half, cy + 6)):
+            c.setFillColor(white)
+            c.rect(cx - half, cy - 6, 2 * half, 12, fill=1, stroke=0)
+        c.setFillColor(HexColor("#66727D"))
+        c.drawCentredString(cx, cy - 4, name)
     c.setStrokeColor(INK["entry"])
     for px, py, u, v in arrows:
         # The tip lies at the house, because the line arrives there from the road.
@@ -223,6 +241,10 @@ def _draw_floor_panel(c: pdf_canvas.Canvas, side: Box, typo: Any, page: Row, nam
     notes = ["สามเหลี่ยมตั้งคือเต้ารับเน็ต/ทีวี วงกลมคือ WiFi ติดฝ้า สามเหลี่ยมนอนคือกล้อง สี่เหลี่ยมคือตู้พักสาย",
              "เส้นประคือท่อเหนือฝ้าจากตู้พักสายไปแต่ละจุด หลบคาน เสา ท่อน้ำ บันได และท่อไฟในแบบ",
              "ความสูงวัดจากพื้นสำเร็จของชั้น"]
+    if page["riser"]:
+        notes.append(f"วงกลมมีลูกศรคือจุดที่ท่อขึ้นจาก {page['riser']['from']}")
+    if len(page["points"]) > 1:
+        notes.append("ท่อที่ไปทางเดียวกันเขียนทับเป็นเส้นเดียว งานจริงเป็นท่อแยก หนึ่งเส้นต่อหนึ่งจุด")
     if any(p["kind"] == "cctv" for p in page["points"]):
         notes.append("กล้องที่ประตูระบุห้องด้านในของประตูนั้น ตัวกล้องอยู่นอกบ้าน")
     for point in page["points"]:

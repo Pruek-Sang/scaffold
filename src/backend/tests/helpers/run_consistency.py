@@ -1267,11 +1267,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         check("CAD-BLOCKS", cad_blocks_match)
 
         def cad_systems_match():
-            from tests.helpers.cad_system_readback import check_cad_systems, check_surge_device
+            from tests.helpers.cad_system_readback import check_cad_systems, check_surge_device, check_surge_diagram, electrical_space
 
             surge = check_surge_device(
                 files["FLR-PLAN-DXF"], files["BIM-MODEL"].decode("utf8"), calculations["electrical"],
                 {str(f["id"]): (int(f["floor_number"]), float(f["level_z_m"])) for f in geometry["floors"]})
+            check_surge_diagram(electrical_space(files["FLR-PLAN-DXF"]), calculations["electrical"]["surge_protection"])
             return f"{check_cad_systems(files['FLR-PLAN-DXF'], viewer['layers'], run_id)}, {surge}"
 
         check("CAD-SYSTEMS", cad_systems_match)
@@ -2341,8 +2342,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK|NET)-\d+", w[4]))
                         level = {f"COMMUNICATION PLAN L{f['floor_number']}": f["id"] for f in geometry["floors"]}.get(title)
                         # A plan and its table both name a point. The riser names it once.
-                        assert printed == {row["mark"]: 2 if level else 1 for row in [data["rack"], *data["points"]]
-                                           if level in (None, row["floor_id"])}, (case, title, printed)
+                        expected = {row["mark"]: 2 if level else 1 for row in [data["rack"], *data["points"]]
+                                    if level in (None, row["floor_id"])}
+                        if any(p["path"] for p in data["points"] if p["floor_id"] == level):
+                            # Another storey names the rack where its conduits come up, and once in the notes.
+                            expected[data["rack"]["mark"]] = 2
+                        assert printed == expected, (case, title, printed)
                     continue
                 assert "RECEPTACLE PLAN" in text, (case, sheet.number)
                 if not counts:
@@ -2702,6 +2707,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                        if r[0] == "อุปกรณ์กันไฟกระชาก (SPD)"]
             assert stated[2] == surge["total_modules"] and surge["name"] in stated[4], (case, stated)
             assert stated[3] == "แถว {row} โมดูล {first_module} ถึง {last_module}".format(**surge["place"]), (case, stated)
+            with _pdf(files["SLD"]) as sld:
+                diagram = " ".join(sld[0].get_text().split())
+            assert diagram.count(f"SPD {surge['name']}") == diagram.count(f"CB SPD {surge['breaker']['name']}") == 1, case
             wired = [d for d in devices if d["type"] not in {"light"}]
             for p in points:
                 if p["kind"] == "data_tv":

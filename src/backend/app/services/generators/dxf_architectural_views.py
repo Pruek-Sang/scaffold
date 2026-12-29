@@ -154,11 +154,10 @@ def _electrical_sld_positions(
 ) -> dict[str, tuple[float, float]]:
     """Lay out topology only; all electrical values stay calculation-owned."""
 
-    circuit_columns = max(1, min(11, len(topology.circuits)))
-    circuit_rows = max(
-        1,
-        (len(topology.circuits) + circuit_columns - 1) // circuit_columns,
-    )
+    # The surge device stands on the bus like one more way, after the last circuit.
+    ways = len(topology.circuits) + any(device.device_id == "SPD" for device in topology.devices)
+    circuit_columns = max(1, min(11, ways))
+    circuit_rows = max(1, (ways + circuit_columns - 1) // circuit_columns)
     circuit_spacing_mm = 5000.0
     # A row must clear the plotted four-line terminal label above the next
     # row's breaker caption after 2.5 mm text normalization.
@@ -192,6 +191,12 @@ def _electrical_sld_positions(
         else:
             load_y = breaker_y - 3000.0
         positions[f"LOAD-{circuit.circuit_id}"] = (x, load_y)
+    if ways > len(topology.circuits):
+        row, column = divmod(ways - 1, circuit_columns)
+        x = branch_start_x + column * circuit_spacing_mm
+        breaker_y = panel_y - 2500.0 - row * circuit_row_spacing_mm
+        positions["SPD-BREAKER"] = (x, breaker_y)
+        positions["SPD"] = (x, breaker_y - 3000.0)
 
     solar_device_ids = [
         device.device_id
@@ -314,6 +319,13 @@ def draw_electrical_sld_view(
                 f"{device.attributes.get('breaker_a', '')}AT | "
                 f"IC {device.attributes.get('ic_ka', '')}kA"
             )
+        elif device.semantic_type == "surge_breaker":
+            label_text = str(device.label).replace("CB SPD ", "CB SPD / ")
+        elif device.semantic_type == "surge_protection":
+            label_text = (
+                f"{device.label} / {device.attributes['type']} / Imax {device.attributes['imax_ka']}kA / "
+                f"Up {device.attributes['up_kv']}kV / PE TO G BUS"
+            )
         elif device.semantic_type == "load_terminal":
             label_text = (
                 f"{device.attributes.get('description', device.label)} | "
@@ -361,6 +373,15 @@ def draw_electrical_sld_view(
             label.set_location((position[0] + 500.0, position[1] + 800.0))
             label_zone_width = 4000.0
             label_zone_height = 5500.0
+        elif device.semantic_type in {"surge_breaker", "surge_protection"}:
+            label = msp.add_mtext(
+                label_text.replace(" / ", "\\P"),
+                dxfattribs={"layer": "E-TEXT", "char_height": 220.0, "width": 4000.0},
+            )
+            below = device.semantic_type == "surge_protection"
+            label.set_location((position[0] + 500.0, position[1] + (800.0 if below else 1500.0)))
+            label_zone_width = 4000.0
+            label_zone_height = 3500.0 if below else 2800.0
         elif device.semantic_type == "rcd":
             label_text = str(device.attributes.get("rcd_type") or "RCD 30mA")
             label = msp.add_mtext(
@@ -467,7 +488,7 @@ def draw_electrical_sld_view(
         )
         if (
             source.semantic_type == "panel_bus"
-            and target.semantic_type == "branch_breaker"
+            and target.semantic_type in {"branch_breaker", "surge_breaker"}
         ):
             trunk_x = start[0] + 2_000.0
             row_bus_y = end[1] + 2_050.0
