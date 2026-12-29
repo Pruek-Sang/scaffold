@@ -564,7 +564,7 @@ def append_c200_comparison(detail: Any, quotes: list[tuple[Any, ...]]) -> None:
         cell.alignment = Alignment(wrap_text=True, vertical="center")
         detail.row_dimensions[row].height = 36
 
-    note(first, f"เทียบค่าวัสดุ {section} · PRELIMINARY · รหัสชิ้นงานตามแบบ · ห้ามบวกซ้ำกับงบโครงหลังคา")
+    note(first, f"เทียบค่าวัสดุ {section} · PRELIMINARY · รวมน้ำหนักในงบโครงหลังคา (frame) แล้วครั้งเดียว · ห้ามบวกซ้ำ")
     note(first + 1, f"Wongguru 29 ธ.ค. 2569 · {_C200_BAHT:,.2f} บาท/เส้น น้ำหนัก {_C200_KG} กก. "
          f"· เทียบตามน้ำหนักแบบ {kg_m} กก./ม. · ยังไม่ยืนยันเกรด ภาษี ค่าตัด ค่าส่ง และราคาสั่งยาว")
     detail.cell(first + 1, 2).hyperlink = _C200_SOURCE

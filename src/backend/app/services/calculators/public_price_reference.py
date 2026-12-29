@@ -180,14 +180,18 @@ def site_parts_price_snapshot() -> dict[str, Any]:
     }
 
 
-def unbilled_price_snapshot(edition: int = 2) -> dict[str, Any]:
+def unbilled_price_snapshot(edition: int = 3) -> dict[str, Any]:
     """Rates of the work that the model measures and no bill row carries. Codes without an amount use the regional book.
 
-    The upper end of a quoted range is used, because the site has not been surveyed. Edition 1 stays readable for
-    Runs that froze it. Edition 2 adds the terrace waterproofing, the entry porch and the timber look cladding.
+    The upper end of a quoted range is used, because the site has not been surveyed. Editions 1 and 2 stay readable
+    for Runs that froze them. Edition 2 adds the terrace waterproofing, the entry porch and the timber look cladding.
+    Edition 3 enables automatic comparable pricing for piles (any design safe load) and site pipes, and adds dated
+    comparable rates for roof ridge/hip flashing, valley gutters and electrical junction boxes.
     """
     book: dict[str, Any] = {
-        "version": f"th-unbilled-20261227-v{edition}", "captured_date": "2026-12-27", "vat_basis": "ASSUMED_EXCLUDED",
+        "version": f"th-unbilled-20261227-v{edition}" if edition <= 2 else f"th-unbilled-20261230-v{edition}",
+        "captured_date": "2026-12-27" if edition <= 2 else "2026-12-30",
+        "vat_basis": "ASSUMED_EXCLUDED",
         "note": "ราคากลางเบื้องต้น ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคา",
         "regional": {
             "unbilled.gable_wall": "ARCH-WALL-AAC-150", "unbilled.short_column": "STR-CONC-240",
@@ -243,7 +247,58 @@ def unbilled_price_snapshot(edition: int = 2) -> dict[str, Any]:
             "source": "Infinite Floor · ไม้เทียม WPC ติดผนังภายนอก รุ่น WB ราคาปกติ 1,290 บาท/ตร.ม. ธ.ค. 2569",
             "note": "ASSUMED แรงประมาณ 30% ของวัสดุ ไม่รวมโครงคร่าว อุปกรณ์ และค่าส่ง รอเลือกวัสดุ"},
     })
+    if edition == 2:
+        return book
+    book["auto_comparable"] = True
+    # Editions 1 and 2 remain unchanged. The terrace rate already includes tax.
+    book["rates"]["unbilled.terrace_seal"].update(
+        vat_basis="VAT_INCLUDED",
+        note="ASSUMED กันซึมใต้กระเบื้อง ราคาอ้างอิงรวม VAT แล้ว สมมติค่าแรง 30% ของวัสดุรวม VAT ตามฐานเดียวกัน",
+    )
+    obec = "https://pattani2.go.th/web/download/1465/1794987528.pdf#page="
+    book["accessories"] = {
+        "unbilled.roof_ridge_cap": {
+            "code": "B1076", "material": 185, "labor": 51, "url": f"{obec}24",
+            "source": "สพฐ. 2570 หน้า 24 B1076 · ครอบมุมอะลูซิงค์สี 0.40 มม. ขึ้นไป",
+            "note": "ASSUMED ครอบสันและครอบตะเข้สันตามแนวหลังคาจริง เปลี่ยนสเปกและราคาได้เมื่อได้ใบเสนอราคา"},
+        "unbilled.roof_valley_gutter": {
+            "code": "B1111", "material": 720, "labor": 25, "url": f"{obec}25",
+            "source": "สพฐ. 2570 หน้า 25 B1111 · รางสเตนเลส 5 นิ้ว หนา 1 มม. รวมขอรัดราง",
+            "note": "ASSUMED รางตะเข้ตามแนวรางหลังคาจริง เทียบรางสเตนเลส 5 นิ้ว รอยืนยันรายละเอียดและใบเสนอราคา"},
+        "unbilled.junction_box": {
+            "code": "JBOX-4X4", "material": 55, "labor": 25, "url": "https://www.homepro.co.th/p/1006378",
+            "source": "HomePro · บ็อกซ์เหล็กสี่เหลี่ยม 4x4 นิ้วพร้อมฝาปิดและข้อต่อท่อ (ประมาณการ)",
+            "note": "ASSUMED บ็อกซ์พักสายและต่อแยกสายตามจุดโคมและวงจรหลัก เปลี่ยนราคาได้เมื่อยืนยันแบบติดตั้งจริง"},
+    }
     return book
+
+
+def ceiling_price_snapshot() -> dict[str, Any]:
+    """Separate comparable ceiling rates for dry (CF1), moisture-resistant wet (CF1-M) and vented exterior ceilings."""
+    obec = "https://pattani2.go.th/web/download/1465/1794987528.pdf#page="
+    return {
+        "version": "obec-fy2570-ceiling-v1", "source_date": "2026-10-26", "vat_basis": "ASSUMED_EXCLUDED",
+        "source_sha256": "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
+        "note": ("ASSUMED แยกราคาฝ้าเพดานตามสภาพห้อง (CF1 แผ่นมาตรฐาน / CF1-M แผ่นทนชื้น / ฝ้าไฟเบอร์ซีเมนต์ภายนอก) "
+                 "ต้นทาง สพฐ. 2570 ไม่ระบุ VAT สมมติว่ายังไม่รวม เปลี่ยนราคาได้เมื่อยืนยันรุ่นวัสดุ"),
+        "rates": {
+            "CEIL-GYP9-STD": {
+                "environment": "interior_dry", "tag_suffix": "", "obec_row": "B2011",
+                "material": 287, "labor": 77, "unit": "m2", "url": f"{obec}26",
+                "source": "สพฐ. 2570 หน้า 26 B2011 · ฝ้ายิปซัม 9 มม. โครงโลหะ (ห้องแห้ง · CF1)",
+            },
+            "CEIL-GYP9-MOIST": {
+                "environment": "interior_humid", "tag_suffix": "-M", "obec_row": "B2013",
+                "material": 330, "labor": 77, "unit": "m2", "url": f"{obec}26",
+                "source": "สพฐ. 2570 หน้า 26 B2013 · ฝ้ายิปซัมทนชื้น 9 มม. โครงโลหะ (ห้องเปียก · CF1-M)",
+            },
+            "CEIL-FC4-VENTED": {
+                "environment": "exterior_sheltered", "tag_suffix": "", "obec_row": "B2019",
+                "material": 277, "labor": 77, "unit": "m2", "url": f"{obec}27",
+                "source": "สพฐ. 2570 หน้า 27 B2019 · ฝ้าไฟเบอร์ซีเมนต์ 4 มม. เซาะร่องระบายอากาศ",
+            },
+        },
+    }
 
 
 def breaker_price_snapshot() -> dict[str, Any]:
