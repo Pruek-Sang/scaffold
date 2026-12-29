@@ -16,6 +16,7 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
@@ -294,11 +295,14 @@ async def download_export(
 @router.get("/exports/{export_id}/metadata", summary="Read how an export was made")
 async def read_export_metadata(
     export: Export = Depends(require_export_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Return what a synchronous request answers, for a document that was made as a stored job."""
+    # The access check loads the ids only.
+    metadata = await db.scalar(select(Export.export_metadata).where(Export.id == export.id))
     return {
         "id": str(export.id), "design_run_id": str(export.design_run_id),
-        "metadata": sanitize_public_export_metadata(export.export_metadata),
+        "metadata": sanitize_public_export_metadata(metadata),
     }
 
 

@@ -154,11 +154,16 @@ function RequireAuth() {
     return <Navigate to="/login" replace state={returnState} />;
   }
 
-  if (accessToken && meQuery.isPending) {
+  // The renewed token is stored just after this render. A page shown now would ask without it.
+  if (!accessToken) {
+    return <FullPageStatus label="กำลังตรวจ session" />;
+  }
+
+  if (meQuery.isPending) {
     return <FullPageStatus label="กำลังโหลดบัญชี" />;
   }
 
-  if (accessToken && meQuery.isError) {
+  if (meQuery.isError) {
     return <Navigate to="/login" replace state={returnState} />;
   }
 

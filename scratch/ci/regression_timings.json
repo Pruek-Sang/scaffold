@@ -1382,6 +1382,7 @@
         "tests/unit/test_document_jobs.py::test_a_job_key_is_never_a_rag_key",
         "tests/unit/test_document_jobs.py::test_a_version_without_traffic_leaves_the_work_of_the_live_one",
         "tests/unit/test_document_jobs.py::test_recovery_waits_for_the_request_that_holds_a_job",
+        "tests/unit/test_document_jobs.py::test_a_server_that_stops_looks_for_no_more_jobs",
         "tests/test_document_batches.py::test_another_server_finishes_after_a_kill_without_a_reader",
         "tests/test_document_batches.py::test_two_workers_and_repeated_requests_make_each_file_once",
         "tests/test_document_batches.py::test_a_worker_that_lost_its_batch_saves_nothing",
@@ -1398,7 +1399,9 @@
         "tests/test_document_batches.py::test_a_reader_cannot_replace_the_batch_under_review[failed]",
         "tests/test_document_batches.py::test_a_slow_check_never_renews_or_ends_the_claim_of_the_next",
         "tests/test_document_batches.py::test_only_a_recent_check_continues_by_itself[recent]",
-        "tests/test_document_batches.py::test_only_a_recent_check_continues_by_itself[old]"
+        "tests/test_document_batches.py::test_only_a_recent_check_continues_by_itself[old]",
+        "tests/test_document_batches.py::test_a_lost_connection_fails_no_document",
+        "tests/test_document_batches.py::test_only_a_member_reads_how_a_file_was_made"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

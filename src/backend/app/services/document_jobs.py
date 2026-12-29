@@ -14,7 +14,8 @@ import json
 import logging
 import os
 import uuid
-from typing import Literal
+from collections.abc import Coroutine
+from typing import Any, Literal
 
 import httpx
 from sqlalchemy import func, select
@@ -38,12 +39,21 @@ ACCEPT_SECONDS = 10.0
 
 _service = ExportService()
 _tasks: set[asyncio.Task[None]] = set()
+# Tasks that only look for stopped jobs. The jobs themselves are in ``_tasks``.
+_searches: set[asyncio.Task[None]] = set()
 
 
 def _keep(task: asyncio.Task[None]) -> asyncio.Task[None]:
     """The event loop holds tasks weakly. A lost reference could end a job early."""
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
+    return task
+
+
+def _search(work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+    task = _keep(asyncio.create_task(work))
+    _searches.add(task)
+    task.add_done_callback(_searches.discard)
     return task
 
 
@@ -126,7 +136,7 @@ async def _hold_request(kind: Kind, job_id: uuid.UUID, accepted: asyncio.Future[
         logger.warning("The job request ended early: %s", type(exc).__name__)
         if accepted.done() and accepted.result():
             # The server that did the work is gone, and this one is not. Continue after its claim.
-            _keep(asyncio.create_task(_recover_later()))
+            _search(_recover_later())
     finally:
         if not accepted.done():
             accepted.set_result(False)
@@ -201,7 +211,15 @@ def recover_after_start() -> asyncio.Task[None]:
         except Exception as exc:
             logger.warning("Stopped jobs were not looked up: %s", type(exc).__name__)
 
-    return _keep(asyncio.create_task(look()))
+    return _search(look())
+
+
+async def stop_recovery() -> None:
+    """Look for no more jobs. Without this a waiting search would go on after the database is closed."""
+    searches = list(_searches)
+    for task in searches:
+        task.cancel()
+    await asyncio.gather(*searches, return_exceptions=True)
 
 
 class RecoverOnTraffic:

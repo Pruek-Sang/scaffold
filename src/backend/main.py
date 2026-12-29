@@ -82,11 +82,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     EventBus.subscribe(OBJECT_DELETED, handle_object_changed)
 
     # ── Startup ─────────────────────────────────────────────────────────
-    from app.services.document_jobs import recover_at_startup
+    from app.services.document_jobs import recover_at_startup, stop_recovery
 
     async with init_db():
         recover_at_startup()
         yield
+        await stop_recovery()
 
     # ── Shutdown ────────────────────────────────────────────────────────
     await close_db()

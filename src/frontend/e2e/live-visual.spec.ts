@@ -1020,6 +1020,8 @@ function observePage401s(page: Page): Page401Account {
   page.on("response", (response) => {
     if (response.status() === 401) {
       const pathname = new URL(response.url()).pathname;
+      // A run that passes shows them too. The path holds no query and no token.
+      console.log(`[visual-gate] 401 ${response.request().method()} ${pathname}`);
       if (AUTH_PROBE_401_PATHS.some((p) => pathname === p)) {
         account.authProbePaths.add(pathname);
         account.authProbeBudget++;

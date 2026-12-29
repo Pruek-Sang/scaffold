@@ -462,3 +462,57 @@ async def test_only_a_recent_check_continues_by_itself(minutes, continues, batch
         LayoutDraft.id == key))).one()
     assert held.status == "held"
     assert [gate["code"] for gate in held.gates] == ["PROMOTION" if continues else "INTERRUPTED"]
+
+
+@pytest.mark.asyncio
+async def test_a_lost_connection_fails_no_document(batch, test_session, monkeypatch):
+    """The attempts cannot be counted for a moment. The documents are still made and saved."""
+    from app.core import database
+
+    count = ExportService._count_attempt
+
+    def lost():
+        raise ConnectionError("the database did not answer")
+
+    async def interrupted(self, *args):
+        with monkeypatch.context() as patch:
+            patch.setattr(exports, "database", SimpleNamespace(_get_session_factory=lost))
+            await count(self, *args)
+
+    monkeypatch.setattr(ExportService, "_count_attempt", interrupted)
+    await document_jobs.run("export", batch.id)
+    assert exports.database is database
+    assert await _state(test_session, batch) == ("completed", [], [])
+    assert await _files(test_session, batch) == Counter(CODES)
+
+
+@pytest.mark.asyncio
+async def test_only_a_member_reads_how_a_file_was_made(batch, test_session, async_client):
+    from app.auth.jwt import create_access_token
+    from app.models.admin import User
+    from app.models.bim_core import Project
+    from app.models.run_results import DesignRun
+
+    await document_jobs.run("export", batch.id)
+    export_id = await test_session.scalar(select(Export.id).where(
+        Export.design_run_id == batch.run, Export.export_metadata["document_code"].astext == "C3"))
+    owner = await test_session.scalar(select(Project.owner_id).join(
+        DesignRun, DesignRun.project_id == Project.id).where(DesignRun.id == batch.run))
+    outsider = User(
+        id=uuid.uuid4(), email=f"outsider-{uuid.uuid4().hex[:8]}@scaffold.dev", password_hash="x",
+        display_name="Outsider", is_active=True, is_superuser=False)
+    stranger = outsider.id
+    test_session.add(outsider)
+    await test_session.commit()
+
+    async def read(user_id):
+        token = create_access_token(user_id=str(user_id), role_names=[])
+        return await async_client.get(
+            f"/api/v1/exports/{export_id}/metadata", headers={"Authorization": f"Bearer {token}"})
+
+    answer = await read(owner)
+    assert answer.status_code == 200, answer.text
+    assert (answer.json()["id"], answer.json()["design_run_id"]) == (str(export_id), str(batch.run))
+    assert answer.json()["metadata"]["document_code"] == "C3"
+    assert (await read(stranger)).status_code == 404
+    assert (await async_client.get(f"/api/v1/exports/{export_id}/metadata")).status_code == 401

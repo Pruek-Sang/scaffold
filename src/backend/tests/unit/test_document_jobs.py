@@ -224,3 +224,25 @@ async def test_recovery_waits_for_the_request_that_holds_a_job(jobs, monkeypatch
     monkeypatch.setattr(document_jobs, "_hold_request", refused)
     await document_jobs._resume("export", known)
     assert started == ["held", ("export", known, None), "ended"]
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_stops_looks_for_no_more_jobs(jobs, monkeypatch):
+    known, started = jobs
+    looked, waiting = [], asyncio.Event()
+
+    async def recover():
+        looked.append(1)
+        waiting.set()
+        return True
+
+    monkeypatch.setattr(document_jobs, "recover", recover)
+    search, job = document_jobs.recover_after_start(), document_jobs.start("export", known)
+    async with asyncio.timeout(10):
+        await waiting.wait()
+    # The search now waits for the last claims of the server before this one.
+    await document_jobs.stop_recovery()
+    assert search.cancelled() and looked == [1] and not document_jobs._searches
+    # A job that has started is not part of the search.
+    await job
+    assert started[-1] == "ended"

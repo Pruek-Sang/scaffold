@@ -2229,14 +2229,21 @@ class ExportService:
     async def _count_attempt(
         self, run_id: uuid.UUID, batch_id: uuid.UUID, worker_id: uuid.UUID, change: int,
     ) -> None:
-        """Count one attempt, or take it back. A worker that lost its batch stops here."""
-        async with database._get_session_factory()() as db:
-            counted = await db.scalar(update(ExportBatch).where(
-                ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
-                ExportBatch.worker_id == worker_id, ExportBatch.status == "processing",
-            ).values(attempts=func.greatest(ExportBatch.attempts + change, 0)).returning(
-                ExportBatch.batch_id).execution_options(synchronize_session=False))
-            await db.commit()
+        """Count one attempt, or take it back. A worker that lost its batch stops here.
+
+        A database that does not answer says nothing about the document, so the work goes on.
+        """
+        try:
+            async with asyncio.timeout(30), database._get_session_factory()() as db:
+                counted = await db.scalar(update(ExportBatch).where(
+                    ExportBatch.design_run_id == run_id, ExportBatch.batch_id == batch_id,
+                    ExportBatch.worker_id == worker_id, ExportBatch.status == "processing",
+                ).values(attempts=func.greatest(ExportBatch.attempts + change, 0)).returning(
+                    ExportBatch.batch_id).execution_options(synchronize_session=False))
+                await db.commit()
+        except Exception as exc:
+            logger.warning("An attempt of batch %s was not counted: %s", batch_id, type(exc).__name__)
+            return
         if counted is None:
             raise BatchSupersededError("Export batch was superseded during rendering")
 
