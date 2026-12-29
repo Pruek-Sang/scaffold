@@ -180,6 +180,13 @@ def clear_path(a: Point, b: Point, run: int, bodies: tuple[Box, ...], area: Area
     return covered or base
 
 
+def bodies_crossed(path: Sequence[Sequence[float]], frozen: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """The recorded bodies that a path in metres still passes through, for a drawing to report."""
+    legs = [(tuple(map(_ticks, p)), tuple(map(_ticks, q))) for p, q in pairwise(path)]
+    return [{"kind": row["kind"], "id": row["id"]} for row in (frozen or {}).get("rows") or []
+            if any(_hits((a[0], a[1], a[2]), (b[0], b[1], b[2]), tuple(row["box"])) for a, b in legs)]
+
+
 def _ticks(metres: float) -> int:
     return round(float(metres) * 1000 * TICKS_PER_MM)
 
@@ -240,6 +247,21 @@ def pipe_rows(pipes: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         for a, b in pairwise(pipe["points"]):
             rows.append(_row("pipe", pipe["id"], [min(p, q) - radius for p, q in zip(a, b, strict=True)],
                              [max(p, q) + radius for p, q in zip(a, b, strict=True)]))
+    return rows
+
+
+def conduit_rows(circuits: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One box for each straight leg of the power conduits, at the envelope that covers every conduit size."""
+    rows = []
+    for circuit in circuits:
+        route = circuit.get("branch_route")
+        if not route:
+            continue
+        if route["ticks_per_m"] != 1000 * TICKS_PER_MM:
+            raise ValueError(f"Unknown unit of the conduit route {circuit['circuit_id']}")
+        rows += [{"kind": "conduit", "id": str(circuit["circuit_id"]),
+                  "box": [*(v - RADIUS for v in leg["from"]), *(v + RADIUS for v in leg["to"])]}
+                 for leg in route["segments"]]
     return rows
 
 

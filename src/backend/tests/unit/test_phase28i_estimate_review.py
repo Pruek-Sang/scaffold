@@ -735,11 +735,11 @@ def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
     # The tank allowance already pays for V-02.
     assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
     assert _equipment_lines({}, calc, valves, ["GT-01"]) == ([], [])
-    # A Run that froze an earlier book keeps it. Only the third names the model behind the catalogue price.
-    for edition in (1, 2, 3):
+    # A Run that froze an earlier book keeps it. The third and later name the model behind the catalogue price.
+    for edition in (1, 2, 3, 4):
         earlier = _equipment_lines({"equipment_price_reference": equipment_price_snapshot(edition)}, calc, valves, ["GT-01"])
         assert [row["ref"] for row, *_ in earlier[0]] == [row["ref"] for row, *_ in lines]
-        assert ("TURBORA" in equipment_price_snapshot(edition)["heater_install"]["note"]) == (edition == 3)
+        assert ("TURBORA" in equipment_price_snapshot(edition)["heater_install"]["note"]) == (edition >= 3)
     spec["equipment_price_reference"]["cooling"]["base"] = 1
     with pytest.raises(ValueError):
         _equipment_lines(spec, calc, valves, [])
@@ -2231,6 +2231,21 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
     verify(quote)
     verify({**quote, "items": list(reversed(quote["items"]))})
     _exercise_optional_scope(data, review, quote)
+
+    # The note of the tank named one house until 24 December 2026. The Runs of that time keep their budget.
+    water_run = deepcopy(data)
+    water_run.calc_results["sanitary"]["tank"] = {"tank_unit_sizes_l": [1000]}
+    water = build_budget(water_run, review)
+    verify_budget(water_run, review, water)
+    for change, accepted in (({"note": "MUJI ตรวจรุ่นและฐานรอง"}, True), ({"note": "HIP ตรวจรุ่นและฐานรอง"}, False),
+                             ({"note": "MUJI ตรวจรุ่นและฐานรอง", "material_thb": 1.0}, False)):
+        early = {**water, "items": [{**r, **change} if r["ref"] == "tank.1" else r for r in water["items"]]}
+        assert early["items"] != water["items"]
+        if accepted:
+            verify_budget(water_run, review, early)
+            continue
+        with pytest.raises(ValueError, match="tank.1"):
+            verify_budget(water_run, review, early)
 
     from app.services.calculators.public_price_reference import septic_price_snapshot
 

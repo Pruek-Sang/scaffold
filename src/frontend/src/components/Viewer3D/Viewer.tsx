@@ -39,6 +39,7 @@ import {
   describePart,
   describePipe,
   filterSectionHits,
+  isProviderLine,
   type Scene,
   type WallMode,
   type XYZ,
@@ -330,6 +331,25 @@ function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
         <small>แนวร่าง ยืนยันรุ่นที่ซื้อและจุดเจาะผนังที่หน้างาน</small>
       </div>
     );
+  if ("point_id" in route)
+    return (
+      <div className="bim-route-review">
+        <strong>
+          {route.point_id} · {route.length_m.toFixed(3)} ม.
+        </strong>
+        {split}
+        <div>
+          {isProviderLine(route)
+            ? "สายของผู้ให้บริการอินเทอร์เน็ต จากแนวเขตด้านถนน"
+            : `${route.cables ? `Cat6 ${route.cables} เส้น` : "ไฟเบอร์"} จาก ${route.from} · ท่อ DN ${route.dn_mm}`}
+        </div>
+        <small>
+          {isProviderLine(route)
+            ? "รอผู้ให้บริการยืนยันเสาต้นทางและความสูงสาย"
+            : "แนวร่างหลบคาน เสา ท่อน้ำ และบันไดในแบบ ตรวจหน้างานก่อนฝังท่อ"}
+        </small>
+      </div>
+    );
   function anchorOffset(id: string, point: XYZ, outlet: boolean) {
     const node = s.layers.site_nodes?.find((n) => n.id === id);
     if (!node) return null;
@@ -536,6 +556,7 @@ export default function Viewer({
     site: false,
     conduits: false,
     cooling: false,
+    communication: false,
     foundation: false,
     neutral: false,
     look: true,
@@ -558,8 +579,9 @@ export default function Viewer({
       ...(layers.conduits ? (s.layers.conduits ?? []) : []),
       ...(layers.site ? (s.layers.site_routes ?? []) : []),
       ...(layers.cooling ? (s.layers.cooling_routes ?? []) : []),
+      ...(layers.communication ? (s.layers.communication_routes ?? []) : []),
     ],
-    [s, layers.conduits, layers.site, layers.cooling],
+    [s, layers.conduits, layers.site, layers.cooling, layers.communication],
   );
   const selectedRoute = routeList.find(
     (r) => r.id === selected?.id && selected.category === routeCategory(r),
@@ -573,7 +595,15 @@ export default function Viewer({
     selected?.category === "sanitary"
       ? housePipes.find((r) => r.id === selected.id)
       : undefined;
-  const focusRoute = selectedRoute?.id ?? selectedNode?.id ?? selectedPipe?.id;
+  const selectedPoint =
+    selected?.category === "communication"
+      ? s.layers.communication_points?.find((p) => p.id === selected.id)
+      : undefined;
+  const focusRoute =
+    selectedRoute?.id ??
+    selectedNode?.id ??
+    selectedPipe?.id ??
+    selectedPoint?.id;
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
   const selectedFixture =
     describeFixture(s, selected?.id) ?? describePart(s, selected);
@@ -624,6 +654,7 @@ export default function Viewer({
     !layers.conduits &&
     !layers.site &&
     !layers.cooling &&
+    !layers.communication &&
     !layers.foundation;
   const light = presented && daylight ? daylight : sun;
   const content = (
@@ -947,6 +978,13 @@ export default function Viewer({
                 "#7257d6",
                 "#3f9dc4",
               ],
+              [
+                "communication",
+                "จุดและท่อสายสื่อสาร",
+                s.layers.communication_routes,
+                "#0b6e99",
+                "#b3261e",
+              ],
             ] as const
           ).map(([key, name, rows, first, second]) => {
             const count = rows?.length;
@@ -974,7 +1012,7 @@ export default function Viewer({
           {routeList.length > 0 && (
             <div className="bim-route-details">
               <RoutePicker
-                key={`${s.lineage.design_run_id}:${reset}:${layers.conduits}:${layers.site}:${layers.cooling}`}
+                key={`${s.lineage.design_run_id}:${reset}:${layers.conduits}:${layers.site}:${layers.cooling}:${layers.communication}`}
                 routes={routeList}
                 selected={selectedRoute}
                 unit={
@@ -986,12 +1024,18 @@ export default function Viewer({
               />
               {layers.site && (
                 <div>
-                  น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง{" "}
+                  น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง / ส้ม · ท่ออากาศ{" "}
                   {s.layers.site_status === "PARTIAL" && " (ข้อมูลบางส่วน)"}
                 </div>
               )}
               {layers.cooling && (
                 <div>ม่วง · คอยล์ร้อนและท่อน้ำยา / ฟ้า · น้ำทิ้งแอร์</div>
+              )}
+              {layers.communication && (
+                <div>
+                  น้ำเงิน · เน็ตและทีวี / เขียว · WiFi / แดง · กล้อง / ม่วง ·
+                  จุดรับสายเน็ต
+                </div>
               )}
               {layers.conduits && <div>ชมพู · ไฟกำลัง / ส้ม · แสงสว่าง</div>}
               {selectedRoute && (
@@ -1013,6 +1057,10 @@ export default function Viewer({
           )}
           {housePipes.length > 0 && (
             <div className="bim-route-details">
+              <div>
+                น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง / น้ำตาล · น้ำโสโครก / ส้ม ·
+                ท่ออากาศ
+              </div>
               <select
                 aria-label="เลือกท่อในบ้าน"
                 value={selectedPipe?.id ?? ""}

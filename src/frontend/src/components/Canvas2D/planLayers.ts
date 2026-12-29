@@ -25,6 +25,7 @@ export type LayerId =
   | "vent"
   | "site"
   | "cooling"
+  | "communication"
   | "pipeMarks"
   | "axes"
   | "columns"
@@ -62,6 +63,11 @@ export const LAYER_GROUPS: LayerGroup[] = [
       { id: "equipment", label: "ตู้ไฟและเครื่องใช้ไฟฟ้า", ink: "#374151" },
       { id: "conduits", label: "แนวท่อร้อยสายไฟ", ink: "#A21CAF" },
       { id: "circuits", label: "ป้ายวงจร" },
+      {
+        id: "communication",
+        label: "เน็ต ทีวี WiFi และกล้อง",
+        ink: "#0B6E99",
+      },
     ],
   },
   {
@@ -116,6 +122,7 @@ export const LAYER_DASH: Partial<Record<LayerId, number[]>> = {
   vent: [3, 3],
   site: [18, 5],
   cooling: [10, 3, 2, 3],
+  communication: [2, 3],
   conduits: [6, 3],
   axes: [16, 4, 2, 4],
   beams: [7, 3],
@@ -149,6 +156,7 @@ export const SYSTEM_LAYERS = [
   ...PIPE_LAYERS,
   "site",
   "cooling",
+  "communication",
   "pipeMarks",
   "axes",
   "columns",
@@ -239,7 +247,12 @@ export async function fetchPlan(
 }
 
 type DeviceLayer = "lights" | "switches" | "outlets" | "equipment";
-export type RouteLayer = PipeLayer | "conduits" | "site" | "cooling";
+export type RouteLayer =
+  | PipeLayer
+  | "conduits"
+  | "site"
+  | "cooling"
+  | "communication";
 
 export interface PlanDevice {
   id: string;
@@ -403,6 +416,19 @@ export function floorSystems(
     ...(layers.cooling_routes ?? []).map(
       (row): Source => ({ ...row, layer: "cooling", mark: row.id }),
     ),
+    ...(layers.communication_routes ?? []).map(
+      (row): Source => ({ ...row, layer: "communication" }),
+    ),
+    // The rack and each point are one spot with their mark.
+    ...(layers.communication_points ?? []).map(
+      (row): Source => ({
+        id: row.id,
+        layer: "communication",
+        mark: row.id,
+        floor_id: row.floor_id,
+        points: [[row.x_m, row.y_m, row.z_m]],
+      }),
+    ),
     // The outdoor unit is drawn as its own outline.
     ...(layers.cooling_units ?? []).map(
       (unit): Source => ({
@@ -445,7 +471,13 @@ export function floorSystems(
     const rows = devices.filter((row) => row.layer === layer);
     status[layer] = { count: here(rows).length, total: rows.length };
   }
-  for (const layer of [...PIPE_LAYERS, "conduits", "site", "cooling"] as const)
+  for (const layer of [
+    ...PIPE_LAYERS,
+    "conduits",
+    "site",
+    "cooling",
+    "communication",
+  ] as const)
     status[layer] = {
       count: routes.filter((row) => row.layer === layer).length,
       total: sources.filter((row) => row.layer === layer).length,

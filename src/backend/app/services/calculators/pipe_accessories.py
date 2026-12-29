@@ -11,6 +11,11 @@ from typing import Any
 from .pipe_dimensions import pipe_size
 
 EDITION = "SCG-2025-05-01+SET-2020/1"
+# Horizontal drains meet through a 45 degree wye and bend. Earlier Runs priced the same joint as a sanitary tee.
+WYE_EDITION = "SCG-2025-05-01+SET-2020/2-wye"
+EDITIONS = (EDITION, WYE_EDITION)
+# SCG drainage DR-B p.17: wye by branch size, with the 45 degree elbow of the branch from p.16. THB incl. VAT.
+WYES = {(50, 50): 41.30 + 11.90, (100, 50): 168.00 + 11.90, (100, 100): 193.50 + 84.60}
 SCG = "https://npi-pipe.com/file_pdf/library_19/778LP-SCG%20PIPE-1-MAY-2025_small.pdf"
 SET = "https://storage.keepital.com/public/company/th/s/a/saeree-system-part-ltd/catalogue/product/galvanize-stainless-steel-adjustable-split-ring-hanger/SET%20Catalogue%2020200922%20.pdf#page=13"
 SPACING = "https://www.uaemepengineers.com/wp-content/uploads/2025/07/ICC-IPC-2024-2024-International-Plumbing-Code-IPC.pdf#page=36"
@@ -27,10 +32,13 @@ RATES = {
 }
 
 
-def takeoff(pipes: list[dict[str, Any]], floor_z_m: float) -> list[dict[str, Any]]:
+def takeoff(pipes: list[dict[str, Any]], floor_z_m: float, edition: str = EDITION) -> list[dict[str, Any]]:
     """Index real vertices once and schedule support centres on above-ground legs."""
     if len({p["id"] for p in pipes}) != len(pipes) or not math.isfinite(floor_z_m):
         raise ValueError("Ambiguous pipe register or floor level")
+    if edition not in EDITIONS:
+        raise ValueError(f"Unknown pipe accessory edition {edition}")
+    gravity = {p["id"] for p in pipes if edition == WYE_EDITION and p["system"] in {"soil", "drain", "waste"}}
     nodes: dict[tuple, list] = defaultdict(list)
     seen: set[tuple] = set()
     parts: list[dict[str, Any]] = []
@@ -101,6 +109,9 @@ def takeoff(pipes: list[dict[str, Any]], floor_z_m: float) -> list[dict[str, Any
             kind = "tee" if len(arms) == 3 else "branch_assembly"
             amount = (50.29 if material == "PPR" else 180.) if mixed else tee
             amount *= len(arms) - 2
+            if (len(arms) == 3 and (dn, small) in WYES and all(arm[0] in gravity for arm in arms)
+                    and all(math.dist(arm[3][:2], point[:2]) > abs(arm[3][2] - point[2]) for arm in arms)):
+                kind, amount = "wye", WYES[dn, small]
         parts.append({
             "id": f"fitting:{material}:{point[0]}:{point[1]}:{point[2]}", "ref": "pipe_fitting",
             "kind": kind, "pipe_ids": sorted({arm[0] for arm in arms}), "legs": [a[1] for a in arms],

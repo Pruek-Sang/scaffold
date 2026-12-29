@@ -88,7 +88,7 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
         entity.dxf.char_height = 2.5 * model_per_paper_mm
         unit = SLD_PAPER_UNITS_MM[semantic_type]
         x, y = float(device.dxf.insert.x), float(device.dxf.insert.y)
-        if semantic_type in {"branch_breaker", "load_terminal", "rcd"}:
+        if semantic_type in {"branch_breaker", "load_terminal", "rcd", "surge_breaker", "surge_protection"}:
             right = (unit + 1.0) * model_per_paper_mm
             same_row = [other for other in inserts.values()
                         if _data(other)["semantic_type"] == "branch_breaker"
@@ -97,7 +97,7 @@ def fit_sld_symbols_to_paper(entities: Sequence[Any], model_per_paper_mm: float)
             pitch = min((float(other.dxf.insert.x) - x for other in same_row), default=5000.0)
             entity.dxf.width = min(4000.0, pitch - right - model_per_paper_mm)
             label_x = x + right
-            label_y = y + (8.0 if semantic_type == "branch_breaker" else
+            label_y = y + (8.0 if semantic_type in {"branch_breaker", "surge_breaker"} else
                            0.0 if semantic_type == "rcd" else 4.0) * model_per_paper_mm
         elif semantic_type in {"pv_array", "dc_isolator", "inverter", "ac_isolator", "pv_protection", "future_connection"}:
             label_x = x - float(entity.dxf.width) / 2

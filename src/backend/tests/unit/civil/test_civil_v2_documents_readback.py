@@ -300,6 +300,11 @@ async def test_a_failed_pile_cap_is_stated_in_every_document(capacity: float) ->
     assert {name for name in failed_members(result) if name.startswith("Foundation")} == {f"Foundation {c}" for c in failed}
     piles, = [row for row in unbilled_work(source) if row["ref"] == "unbilled.pile"]
     assert piles["quantity"] == sum(row["pile_count"] for row in caps) and piles["amount"] is None
+    # A saved budget without a rate book keeps the rows it was issued with, so its workbooks still open.
+    for issued, listed in (([{"ref": "unbilled.drive"}], False), ([{"ref": "unbilled.pile"}], True), ([], True)):
+        source.spec_json["boq_budget"] = {"scope_resolution": issued}
+        assert ("unbilled.pile" in {row["ref"] for row in unbilled_work(source)}) is listed, issued
+    del source.spec_json["boq_budget"]
     for code, generator in (("STR-CALC", StructuralCalcGenerator()), ("C4", FoundationPlanGenerator()),
                             ("X2", ValidationReportGenerator())):
         text = " ".join(_extract_pdf_text((await generator.generate(source)).content).split())

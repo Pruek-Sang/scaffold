@@ -58,26 +58,29 @@ def check_step(text, viewer):
     for entity, line in items.items():
         if line.startswith("IFCANNOTATION("):
             anchors[line.split("'")[3]] = line
-        if not line.startswith(("IFCPIPESEGMENT(", "IFCCABLECARRIERSEGMENT(")):
+        if not line.startswith(("IFCPIPESEGMENT(", "IFCCABLECARRIERSEGMENT(", "IFCCABLESEGMENT(")):
             continue
         if "Preliminary centreline only." in line:
             key = line.split("'")[3]
             assert key not in axis_entities
             axis_entities[key] = (entity, line)
     cooling = layers.get("cooling_routes", [])
-    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"]) + len(cooling)
-    lengths = {"site_routes": "SitePipeLength", "conduits": "ConduitLength", "cooling_routes": "CoolingPipeLength"}
+    data = layers.get("communication_routes", [])
+    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"]) + len(cooling) + len(data)
+    lengths = {"site_routes": "SitePipeLength", "conduits": "ConduitLength", "cooling_routes": "CoolingPipeLength",
+               "communication_routes": "ConduitLength"}
     for layer, length_key in lengths.items():
-        kind = "IFCCABLECARRIERSEGMENT" if layer == "conduits" else "IFCPIPESEGMENT"
+        kind = "IFCCABLECARRIERSEGMENT" if layer in {"conduits", "communication_routes"} else "IFCPIPESEGMENT"
         for r in layers.get(layer, []):
+            overhead = r["id"].endswith(":DROP")  # The line of the internet provider, not a conduit.
             entity, line = axis_entities[r["id"]]
             props = properties[entity]
-            for key, value in ((length_key, r["length_m"]), ("NominalDiameter", r["dn_mm"] / 1000)):
+            for key, value in (("CableLength" if overhead else length_key, r["length_m"]), ("NominalDiameter", r["dn_mm"] / 1000)):
                 matches = [p for p in props if p.startswith(f"IFCPROPERTYSINGLEVALUE('{key}',")]
                 assert len(matches) == 1, (r["id"], key)
                 assert float(matches[0].split("IFCLENGTHMEASURE(")[1].split(")")[0]) == pytest.approx(value, abs=1e-6)
             assert any("'ClashReady',$,IFCBOOLEAN(.F.)" in p for p in props)
-            assert line.startswith(kind+"(")
+            assert line.startswith(("IFCCABLESEGMENT" if overhead else kind)+"(")
             zero, shape = placement(line)
             assert zero == pytest.approx((0, 0, floors[r["floor_id"]]), abs=.0001)
             rep = items[refs(items[shape])[-1]]
@@ -94,6 +97,12 @@ def check_step(text, viewer):
         assert base == pytest.approx(unit["z_m"], abs=.0002)
         solid = items[refs(items[refs(items[shape])[-1]])[-1]]
         assert solid.startswith("IFCEXTRUDEDAREASOLID(") and solid.endswith(f",{unit['height_m']:.4f});"), unit["id"]
+    spots = {line.split("'")[3]: line for line in items.values() if line.startswith(
+        ("IFCOUTLET(", "IFCCOMMUNICATIONSAPPLIANCE(", "IFCAUDIOVISUALAPPLIANCE(", "IFCJUNCTIONBOX(")) and ".POWEROUTLET." not in line}
+    assert spots.keys() == {point["id"] for point in layers.get("communication_points", [])}
+    for spot in layers.get("communication_points", []):
+        xyz, _ = placement(spots[spot["id"]])
+        assert xyz == pytest.approx((spot["x_m"], spot["y_m"], spot["z_m"]), abs=.0002)
     for node in layers["site_nodes"]:
         xyz, _ = placement(anchors[node["id"]])
         assert xyz == pytest.approx((node["x_m"], node["y_m"], node["level_m"]), abs=.0002)

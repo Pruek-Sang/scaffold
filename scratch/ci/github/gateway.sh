@@ -4,6 +4,8 @@ docker build -f Docker/Dockerfile.backend --target production -t scaffold-gatewa
 docker run --rm --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local -m pip check
 docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local \
   - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
+docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gateway-live:local - < scratch/ci/github/check_dwg.py
+docker run --rm --network=none --entrypoint=du scaffold-gateway-live:local -sh /opt/cadcraft
 
 if [ "$DEPLOY" = "true" ]; then
   docker build -f Docker/Dockerfile.frontend-cloudrun \

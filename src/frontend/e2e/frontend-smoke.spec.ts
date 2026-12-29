@@ -758,11 +758,23 @@ test.describe("SCAFFOLD frontend smoke", () => {
     test("inline menu leaves Brief usable at " + width, async ({ page }) => {
       await mockScaffoldApi(page);
       await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(() => {
+        const stops = new Set<number>();
+        Object.assign(window, { stops });
+        const note = () => {
+          stops.add(Math.round(window.scrollY));
+          requestAnimationFrame(note);
+        };
+        note();
+      });
       await page.goto("/projects/" + projectId + "/brief");
       await expect(page.locator(".navigation-toggle")).toBeHidden();
       await expect(page.getByRole("complementary", { name: "Project pages" })).toBeVisible();
       await page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" }).click();
       await expect(page.getByRole("dialog").getByLabel("ข้อความอิสระ")).toBeVisible();
+      // The page opens at its place. While it glided there, a press could miss the button.
+      const stops = await page.evaluate(() => (window as unknown as { stops: Set<number> }).stops.size);
+      expect(stops).toBeLessThan(6);
     });
   }
 

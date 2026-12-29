@@ -11,6 +11,8 @@ import {
 } from "./scene";
 import {
   metricBox,
+  pipeTints,
+  siteNodeGeometry,
   metricCylinder,
   applyView,
   buildModel,
@@ -145,6 +147,30 @@ describe("3D coordination", () => {
     s.layers.site_routes[0]!.length_m = 3;
     expect(() => validateScene(s, "p", "r")).toThrow();
   });
+  it("draws a site body at its frozen size and colours each pipe system", () => {
+    const size = (geometry: THREE.BufferGeometry) => {
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      return max.clone().sub(min).toArray();
+    };
+    const node = { id: "ST-01", name: "ST-01", floor_id: "f", x_m: 1, y_m: 2 };
+    const tank = siteNodeGeometry({
+      ...node,
+      level_m: -0.5,
+      diameter_m: 1.5,
+      top_m: -0.2,
+      bottom_m: -2,
+    });
+    size(tank).forEach((v, i) => expect(v).toBeCloseTo([1.5, 1.5, 1.8][i]!, 1));
+    expect(tank.boundingBox!.max.z).toBeCloseTo(-0.2);
+    const chamber = siteNodeGeometry({ ...node, level_m: -0.6, side_m: 0.6 });
+    size(chamber).forEach((v, i) =>
+      expect(v).toBeCloseTo([0.6, 0.6, 0.7][i]!, 5),
+    );
+    const point = siteNodeGeometry({ ...node, level_m: 0 });
+    expect(size(point)[2]).toBeCloseTo(0.16);
+    expect(new Set(Object.values(pipeTints)).size).toBe(4);
+  });
   it("shows an outdoor unit at its catalogue size with its pipes on one switch", () => {
     const s = sample();
     s.layers.cooling_units = [
@@ -206,6 +232,87 @@ describe("3D coordination", () => {
     expect([unit.visible, pipe.visible]).toEqual([true, true]);
     disposeModel(root);
     s.layers.cooling_routes[0]!.unit_id = "CU-02";
+    expect(() => validateScene(s, "p", "r")).toThrow();
+  });
+  it("shows the rack, each data point and its conduit on one switch", () => {
+    const s = sample();
+    const spot = { room_id: "bed", floor_id: "f", y_m: 1, z_m: 1.8 };
+    s.layers.communication_points = [
+      { ...spot, id: "RK-01", kind: "rack", x_m: 1 },
+      { ...spot, id: "CAM-01", kind: "cctv", x_m: 4 },
+    ];
+    s.layers.communication_routes = [
+      {
+        id: "CAM-01:CD",
+        point_id: "CAM-01",
+        system: "cctv",
+        cables: 1,
+        floor_id: "f",
+        from: "RK-01",
+        to: "CAM-01",
+        dn_mm: 20,
+        length_m: 3,
+        points: [
+          [1, 1, 1.8],
+          [4, 1, 1.8],
+        ],
+      },
+    ];
+    const root = buildModel(validateScene(s, "p", "r"));
+    const parts = ["RK-01", "CAM-01", "CAM-01:CD"].map(
+      (id) => root.getObjectByName(id)!,
+    );
+    const view = {
+      wall: "up" as const,
+      section: false,
+      level: 0,
+      cut: 0,
+      lighting: false,
+      power: false,
+      sanitary: false,
+      roof: true,
+    };
+    applyView(root, view);
+    expect(parts.map((part) => part.visible)).toEqual([false, false, false]);
+    applyView(root, { ...view, communication: true });
+    expect(parts.map((part) => part.visible)).toEqual([true, true, true]);
+    disposeModel(root);
+    // The provider's line comes from the road, not from the rack.
+    s.layers.communication_points.push({
+      ...spot,
+      id: "NET-01",
+      kind: "entry",
+      x_m: 5,
+    });
+    s.layers.communication_routes.push({
+      id: "NET-01:DROP",
+      point_id: "NET-01",
+      system: "entry",
+      cables: 0,
+      floor_id: "f",
+      from: "ROAD",
+      to: "NET-01",
+      dn_mm: 5,
+      length_m: 5,
+      points: [
+        [8, 1, 5.8],
+        [5, 1, 1.8],
+      ],
+    });
+    expect(() => validateScene(s, "p", "r")).not.toThrow();
+    // One code for two parts would make a click name the wrong one.
+    s.layers.communication_points.push({
+      ...spot,
+      id: "CAM-01",
+      kind: "cctv",
+      x_m: 6,
+    });
+    expect(() => validateScene(s, "p", "r")).toThrow();
+    s.layers.communication_points.pop();
+    s.layers.communication_routes[1]!.from = "elsewhere";
+    expect(() => validateScene(s, "p", "r")).toThrow();
+    s.layers.communication_routes.pop();
+    s.layers.communication_routes[0]!.system = "wifi";
     expect(() => validateScene(s, "p", "r")).toThrow();
   });
   it("follows a house pipe from the model to the code in BOQ-SAN", () => {

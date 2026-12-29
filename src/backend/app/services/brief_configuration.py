@@ -18,6 +18,7 @@ from app.services.calculators.roof_site_wind import PROVINCE_CHOICES
 from app.services.sanitary_products import (
     CHOICE_FIELDS, HOT_WATER_CHOICES, HOT_WATER_FIELD, choices as product_choices,
 )
+from app.services.soakaway import INPUT_FIELDS, PUBLIC_DRAIN_CHOICES, PUBLIC_DRAIN_FIELD, SOIL_CHOICES
 from src.ai.nlp.conversation_state import ConversationState
 from src.ai.rag.brief_contract import (
     ROOF_FIELD_ALIASES,
@@ -161,6 +162,16 @@ _group("สุขภัณฑ์", [
     (CHOICE_FIELDS["lavatory"], "อ่างล้างหน้า", "", product_choices("lavatory")),
     (CHOICE_FIELDS["floor_drain"], "ตะแกรงน้ำทิ้งพื้น", "", product_choices("floor_drain")),
     (HOT_WATER_FIELD, "ศึกษาระบบน้ำร้อน", "", HOT_WATER_CHOICES),
+])
+_group("ระบายน้ำทิ้ง", [
+    (PUBLIC_DRAIN_FIELD, "ท่อระบายสาธารณะ", "", PUBLIC_DRAIN_CHOICES),
+    (INPUT_FIELDS["soil"], "ชนิดดินที่ระดับบ่อซึม", "", SOIL_CHOICES),
+    (INPUT_FIELDS["percolation_min"], "ผลทดสอบ เวลาที่น้ำลด 25 มม.", "นาที", []),
+    (INPUT_FIELDS["groundwater_depth_m"], "น้ำใต้ดินสูงสุดลึกจากผิวดิน", "ม.", []),
+    (INPUT_FIELDS["house_gap_m"], "บ่อซึมห่างบ้าน (ไม่กรอกใช้ 6 ม.)", "ม.", []),
+    (INPUT_FIELDS["well_gap_m"], "บ่อซึมห่างบ่อน้ำดื่ม", "ม.", []),
+    (INPUT_FIELDS["domestic_water_gap_m"], "บ่อซึมห่างแหล่งน้ำอุปโภคบริโภคที่ใกล้ที่สุด (รวมคลองที่ใช้น้ำ)", "ม.", []),
+    (INPUT_FIELDS["water_gap_m"], "บ่อซึมห่างคลองหรือแหล่งน้ำสาธารณะ", "ม.", []),
 ])
 _group("วิศวกรรมขั้นสูง", [
     ("engineering.floor_to_floor_m", "พื้นถึงพื้น", "ม.", []),

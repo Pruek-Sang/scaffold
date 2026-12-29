@@ -30,7 +30,9 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.sanitary_site_works import grease_coordination, site_quantities, treatment_coordination
 
 TEXT = 10.5
-SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง"}
+SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "vent": "ท่ออากาศ"}
+# The parts sheet lists these. A site plan with every code would be unreadable.
+PARTS_SHEET = {"cleanout", "soakaway_pit"}
 MISSING = {"water": "น้ำดีนอกบ้าน", "drainage": "ระบายน้ำทิ้งนอกบ้าน"}
 
 
@@ -117,9 +119,10 @@ def draw_site_works_sheet(
     labels = _Labels(c, (x + 4, y + 34, x + width - 4, y + height - 28))
     labels.hold(x + width - 22, y + height - 52, 22)
     labels.hold(x + width / 2, low - 10, 34)
-    _draw_nodes(sheet, c, works, at, unit, labels)
+    nodes = [node for node in works["nodes"] if node["kind"] != "cleanout"]
+    _draw_nodes(sheet, c, nodes, at, unit, labels)
     _draw_pipes(sheet, c, works, at, labels)
-    for node in works["nodes"]:
+    for node in nodes:
         labels.put(*at(node["x_m"], node["y_m"]), node["id"], _half(node, unit))
     c.restoreState()
     sheet._draw_scale_bar(c, x + 12, y + 20, scale)
@@ -129,14 +132,16 @@ def draw_site_works_sheet(
         c, side_x, side_y + side_h - 4, side_w, section_title="ระดับแกนท่อที่จุดต่อ",
         headers=("รหัส", "ตำแหน่ง", "เข้า (ม.)", "ออก (ม.)"),
         rows=[(n["id"], "จุดต่อเมนน้ำดี" if n["kind"] == "house_entry" else n["name"],
-               _level(n["level_m"]), _level(n.get("level_out_m"))) for n in works["nodes"]],
+               _level(n["level_m"]), _level(n.get("level_out_m"))) for n in nodes if n["kind"] not in PARTS_SHEET],
         col_ratios=(40, 122, 38, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
+    # A wide page has no room for a long row of pits. The parts sheet lists every one of them.
+    long = not portrait and sum(p["to"].startswith("SP-") for p in works["pipes"]) > 4
     top = draw_go_eng_panel_table(
         c, side_x, top - 8, side_w, section_title="แนวท่อนอกบ้าน",
         headers=("รหัส", "จาก > ถึง", "DN", "ยาว (ม.)", "ลาด"),
         rows=[(p["id"], f"{p['from']} > {p['to']}", p["diameter_mm"], f"{p['length_m']:.3f}", p["slope"] or "–")
-              for p in works["pipes"]],
+              for p in works["pipes"] if not (long and p["to"].startswith("SP-"))],
         col_ratios=(36, 90, 30, 44, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
     top = draw_go_eng_panel_table(
@@ -210,8 +215,8 @@ def _draw_pipes(sheet: Any, c: pdf_canvas.Canvas, works: dict[str, Any], at: Any
         labels.put(x, y, text, 6)
 
 
-def _draw_nodes(sheet: Any, c: pdf_canvas.Canvas, works: dict[str, Any], at: Any, unit: float, labels: _Labels) -> None:
-    for node in works["nodes"]:
+def _draw_nodes(sheet: Any, c: pdf_canvas.Canvas, nodes: list[dict[str, Any]], at: Any, unit: float, labels: _Labels) -> None:
+    for node in nodes:
         x, y = at(node["x_m"], node["y_m"])
         half = _half(node, unit)
         labels.hold(x, y, half)
@@ -280,7 +285,7 @@ def draw_site_system_views(
             for a, b in pairwise(axis):
                 c.line(*at(a), *at(b))
         labels = _Labels(c, (cx + 3, cy + 3, cx + cell_w - 3, cy + cell_h - 22))
-        points = [(at((n["x_m"], n["y_m"], n["level_m"])), n) for n in works["nodes"]]
+        points = [(at((n["x_m"], n["y_m"], n["level_m"])), n) for n in works["nodes"] if n["kind"] != "cleanout"]
         for (px, py), node in points:
             c.setStrokeColor(sheet._system_color(node["system"]))
             c.setFillColor(white)
@@ -344,9 +349,11 @@ def treatment_lines(works: dict[str, Any]) -> tuple[str, str]:
     if check and "top_m" in check:
         level = (f"หลังถัง {check['top_m']:+.3f} ม. · ฝาร่าง {check['lid_m']:+.3f} ม. "
                  f"({check['lid_above_datum_mm']:+d} มม. จากดินสมมติ)")
+    known = "ปากท่อและฐาน" if any(p["id"] == "SV-01" for p in works["pipes"]) else "ปากท่อ ฐานและท่ออากาศ"
+    basis = "ตามประกาศ" if row.get("legal_governs") else "คำนวณ"
     return (
-        f"ST-01 ผู้ใช้ {row['occupants'] or '–'} คน · คำนวณ {needed} ลิตร · ในแบบ {row['litres']:g} ลิตร "
-        f"· {body}รุ่น ปากท่อ ฐานและท่ออากาศรอผู้ผลิต",
+        f"ST-01 ผู้ใช้ {row['occupants'] or '–'} คน · {basis} {needed} ลิตร · ในแบบ {row['litres']:g} ลิตร "
+        f"· {body}รุ่น {known}รอผู้ผลิต",
         f"{level} · ห่างบ้าน {row['house_gap_m']:.2f} ม. · ห่างเขต {row['boundary_gap_m']:.2f} ม. "
         "· HOLD ตรวจระดับจริง น้ำขัง ทางเปิดฝาและสูบตะกอน",
     )
@@ -442,6 +449,15 @@ def _unfold(points: list[Any], start: float = 0.0) -> list[tuple[float, float]]:
     return path
 
 
+def _on_profile(points: list[Any], profile: list[tuple[float, float]], node: dict[str, Any]) -> tuple[float, float]:
+    """Unfolded place of a tee on the pipe that carries it."""
+    tee = node["x_m"], node["y_m"], node["level_m"]
+    legs = zip(pairwise(points), pairwise(profile), strict=True)
+    (a, b), (p, q) = min(legs, key=lambda leg: math.dist(leg[0][0], tee) + math.dist(tee, leg[0][1]) - math.dist(*leg[0]))
+    part = math.dist(a, tee) / math.dist(a, b)
+    return p[0] + (q[0] - p[0]) * part, p[1] + (q[1] - p[1]) * part
+
+
 def _water_profile(
     sheet: Any, c: pdf_canvas.Canvas, works: dict[str, Any], places: dict[str, Any], pipes: dict[str, Any],
     floor: float, box: tuple[float, float, float, float],
@@ -485,6 +501,12 @@ def _water_profile(
         ((rise[0][0], rise[0][1] + (rise[1][1] - rise[0][1]) * 0.6), f"SW-04 DN{pipes['SW-04']['diameter_mm']}"),
         (feed[-1], f"IN-01 {feed[-1][1]:+.3f}"),
     ]
+    if "SW-05" in pipes:
+        tee = _on_profile(pipes["SW-04"]["points"], feed, places["BP-02"])
+        # The valve and the check valve of the pump stand before the bypass tee.
+        before = [p for p in feed if p[0] <= tee[0] and p != tee and (p[0] < tee[0] or p[1] < tee[1])][-1]
+        marks[5] = ((before[0] + tee[0]) / 2, (before[1] + tee[1]) / 2), "V-04 CV-01"
+        marks.append((tee, f"BP-02 SW-05 V-05 CV-02 {places['BP-02']['level_m']:+.3f}"))
     for sleeve in works.get("sleeves") or []:
         # A sleeve sits on a level leg. Find its station on the unfolded axis.
         for (a3, b3), (p, q) in zip(pairwise(pipes["SW-04"]["points"]), pairwise(feed), strict=True):
@@ -514,10 +536,13 @@ def _drain_profile(
     path = [(0.0, drains[0]["points"][0][2])]
     for pipe in drains:
         path += _unfold(pipe["points"], path[-1][0])[1:]
-    span = -body - 0.8, min(tank["bottom_m"], path[-1][1]) - 0.1, path[-1][0], max(0.0, tank["top_m"]) + 0.5
+    pits = [n for n in works["nodes"] if n["kind"] == "soakaway_pit"]
+    lowest = min(tank["bottom_m"], path[-1][1], *(n["bottom_m"] for n in pits))
+    span = (-body - 0.8, lowest - 0.1, path[-1][0] + (pits[0]["diameter_m"] / 2 if pits else 0.0),
+            max(0.0, tank["top_m"]) + 0.5)
     c.saveState()
-    at, labels = _profile_frame(c, box, "คลี่แนวระบายจากถังบำบัดถึงด้านติดถนน", span,
-                                ((100, 20), (100, 25), (100, 40), (150, 25), (150, 40), (200, 50), (250, 50)))
+    at, labels = _profile_frame(c, box, "คลี่แนวระบายจากถังบำบัดถึง" + ("บ่อซึม" if pits else "ด้านติดถนน"), span,
+                                ((100, 20), (100, 25), (100, 40), (150, 25), (150, 40), (200, 50), (250, 50), (300, 50), (400, 50)))
     c.setFillColor(white)
     c.setStrokeColor(sheet._system_color("drain"))
     c.setLineWidth(1.4)
@@ -534,6 +559,12 @@ def _drain_profile(
             half = node["side_m"] / 2
             low, high = at(station - half, node["level_m"] - 0.1), at(station + half, 0.0)
             c.rect(low[0], low[1], high[0] - low[0], high[1] - low[1], fill=1, stroke=1)
+        elif node["kind"] == "soakaway_pit":
+            half = node["diameter_m"] / 2
+            low, high = at(station - half, node["bottom_m"]), at(station + half, node["top_m"])
+            c.setDash(4, 2)
+            c.rect(low[0], low[1], high[0] - low[0], high[1] - low[1], fill=1, stroke=1)
+            c.setDash()
     c.setLineWidth(2.2)
     c.line(*at(-body - 0.8, tank["level_m"]), *at(-body, tank["level_m"]))
     for p, q in pairwise(path):
@@ -545,7 +576,8 @@ def _drain_profile(
     labels.put(*at(-body / 2, tank["bottom_m"]), f"ST-01 ก้น {tank['bottom_m']:+.3f}", 3.0)
     labels.put(*at(*path[0]), f"ออก {path[0][1]:+.3f}", 3.0)
     labels.put(*b, f"ฝา {lid:+.3f}", 3.0)
-    labels.put(*vent, "ท่ออากาศ รอปลายจริง", 3.0)
+    end = places.get("VT-01")
+    labels.put(*vent, f"SV-01 ปลาย VT-01 {end['level_m']:+.3f}" if end else "ท่ออากาศ รอปลายจริง", 3.0)
     for pipe, (p, q) in zip(drains, pairwise(path), strict=True):
         labels.put(*at(*q), f"{pipe['to']} {q[1]:+.3f}", 4.0)
         labels.put(*at((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), f"{pipe['id']} {pipe['length_m']:.2f} ม.", 5.0)
@@ -561,12 +593,14 @@ def _draw_notes(c: pdf_canvas.Canvas, works: dict[str, Any], x: float, y: float,
             lines.append(f"{node['id']} {node['name']}")
     if works.get("valves"):
         lines.append("ฐานถังน้ำและปั๊มสมมติเท่าระดับพื้นชั้นล่าง")
-        lines.append(" · ".join(works["valves"]))
+        if "parts" not in works:
+            lines.append(" · ".join(works["valves"]))
     if works.get("head_with_site_feed_m") is not None:
         lines.append(f"เฮดรวมท่อจากถังถึงบ้าน {works['head_with_site_feed_m']:.3f} ม. "
                      f"{'ไม่เกิน' if works['meets_design_head'] else 'เกิน'}ค่าออกแบบ {works['design_head_m']:g} ม.")
     lines += [f"ยังไม่ได้ร่าง{MISSING[key]}: {reason}" for key, reason in sorted(works["missing"].items())]
-    lines += [f"รอ: {hold}" for hold in works["holds"]]
+    lines += (["งานที่รอ วาล์ว ช่องล้าง และจุดดักกลิ่น ดูแผ่น SITE PARTS AND CLEANOUTS"] if "parts" in works
+              else [f"รอ: {hold}" for hold in works["holds"]])
     font = get_pdf_font_name()
     wrapped = [part for line in lines for part in simpleSplit(line, font, TEXT, width)]
     if y - 15 - 13 * len(wrapped) < bottom:

@@ -117,6 +117,15 @@ if (input && output) {
       expect(source).toBe(process.env.GITHUB_SHA);
       expect(workflow).toBe(process.env.GITHUB_RUN_ID);
       expect(attempt).toBe(process.env.GITHUB_RUN_ATTEMPT);
+      const cad = await readFile(
+        join(
+          input,
+          paths[0]!.replace(
+            `viewer-${hand}.json`,
+            `document-${hand}-FLR-PLAN-DXF.zip`,
+          ),
+        ),
+      );
       const project = scene.project_id;
       const run = scene.lineage.design_run_id;
       expect(canvas.project_id).toBe(project);
@@ -167,6 +176,8 @@ if (input && output) {
           url.searchParams.get("run_id") === run
         )
           return send(canvas);
+        if (path === "/api/v1/issued-cad.zip")
+          return route.fulfill({ body: cad, contentType: "application/zip" });
         if (path === prefix + "/design-runs/" + run + "/bim/scene.json")
           return send(url.searchParams.get("view") === "plan" ? model : scene);
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
@@ -211,6 +222,23 @@ if (input && output) {
       );
       await expect(page.getByTestId("room-swap-panel")).toBeVisible();
       await capturePlan("plan-2d");
+      const systemIds = [
+        "lights",
+        "switches",
+        "outlets",
+        "equipment",
+        "conduits",
+        "communication",
+        "supply",
+        "drain",
+        "soil",
+        "vent",
+        "site",
+        "axes",
+        "columns",
+        "beams",
+        "footings",
+      ];
       // FIND-08: every system of this floor stands on the plan where the run puts it.
       const checkSystems = async (
         floor: string,
@@ -242,6 +270,21 @@ if (input && output) {
             })),
             ...layers.conduits!.map((row) => ({ ...row, layer: "conduits" })),
             ...layers.site_routes!.map((row) => ({ ...row, layer: "site" })),
+            ...layers.communication_routes!.map((row) => ({
+              ...row,
+              layer: "communication",
+            })),
+            // The rack and each point are one spot.
+            ...layers.communication_points!.map((row) => ({
+              id: row.id,
+              layer: "communication",
+              floor_id: row.floor_id,
+              points: [[row.x_m, row.y_m, row.z_m]] as [
+                number,
+                number,
+                number,
+              ][],
+            })),
           ]
             .filter((row) => row.floor_id === floor)
             .map((row) => [`${row.layer}:${row.id}`, row.points] as const),
@@ -254,23 +297,7 @@ if (input && output) {
             (row) => `footings:${row.id}`,
           ),
         ];
-        const ids = [
-          "lights",
-          "switches",
-          "outlets",
-          "equipment",
-          "conduits",
-          "supply",
-          "drain",
-          "soil",
-          "vent",
-          "site",
-          "axes",
-          "columns",
-          "beams",
-          "footings",
-        ];
-        for (const id of ids) await layer(id).check();
+        for (const id of systemIds) await layer(id).check();
         const expected = [...points.keys(), ...routes.keys(), ...others].sort();
         // A pipe of another storey may pass this floor. It shows only as a riser.
         const read = async () =>
@@ -366,6 +393,9 @@ if (input && output) {
         expect(
           await page.evaluate(readAroundSheet, seen.toString("base64")),
         ).toEqual({ stages: 1, canvases: 1, stray: 0 });
+        for (const id of systemIds)
+          if (id !== "communication") await layer(id).uncheck();
+        await capturePlan(`plan-2d-communication-${index + 1}`);
         await layer("fixtures").uncheck();
         await expect(plan).toHaveAttribute("data-rendered-fixture-count", "0");
         await menu.getByRole("button", { name: "ค่าเริ่มต้น" }).click();
@@ -663,13 +693,15 @@ if (input && output) {
       await dialog.locator('[data-layer="sanitary"]').uncheck();
       await dialog.locator('[data-mode="down"]').click();
       const route = dialog.getByRole("combobox", { name: "เลือกช่วงท่อ" });
-      for (const key of ["conduits", "site"] as const) {
+      for (const key of ["conduits", "site", "communication"] as const) {
         const toggle = dialog.locator(`[data-layer="${key}"]`);
         await toggle.check();
-        const rows =
-          key === "site"
-            ? (scene as Scene).layers.site_routes!
-            : (scene as Scene).layers.conduits!;
+        const { layers } = scene as Scene;
+        const rows = {
+          conduits: layers.conduits!,
+          site: layers.site_routes!,
+          communication: layers.communication_routes!,
+        }[key];
         expect(rows.length).toBeGreaterThan(0);
         await expect(route.locator("option")).toHaveCount(rows.length + 1);
         await capture(key, "overview");
@@ -809,6 +841,48 @@ if (input && output) {
       }
       expect(new Set(Object.values(shots)).size).toBe(
         Object.keys(shots).length,
+      );
+      // The documents page must accept the issued CAD package and list every plan in it.
+      const listed = await page.evaluate(
+        async ([project_id, design_run_id]) => {
+          const source = "/src/components/DocumentPreviewModal.tsx";
+          const { readDxfZipPreview } = await import(source);
+          const file = await fetch("/api/v1/issued-cad.zip");
+          const found = await readDxfZipPreview(await file.blob(), {
+            export: null,
+            sourceContext: { project_id, design_run_id },
+          });
+          return {
+            disciplines: found.disciplines.length as number,
+            integrity: found.archiveIntegrityStatus as string,
+            systems: (
+              found.systems as { fileName: string; items: string[] }[]
+            ).map(({ fileName, items }) => ({ fileName, items })),
+          };
+        },
+        [project, run],
+      );
+      expect(listed.disciplines).toBeGreaterThanOrEqual(4);
+      expect(listed.integrity).toBe("complete_payload_hashes");
+      expect(listed.systems.map((row) => row.fileName).sort()).toEqual(
+        [
+          "P-SITE.dxf",
+          "M-COOLING.dxf",
+          ...scene.storeys.map(
+            (floor: { floor_number: number }) =>
+              `E-NETWORK-F${floor.floor_number}.dxf`,
+          ),
+        ].sort(),
+      );
+      const drawn = listed.systems.flatMap((row) =>
+        row.fileName.startsWith("E-NETWORK") ? row.items : [],
+      );
+      expect(drawn).toEqual(
+        expect.arrayContaining(
+          scene.layers.communication_points.map(
+            (row: { id: string }) => row.id,
+          ),
+        ),
       );
       await expect(surface).toHaveCount(1);
       expect(errors).toEqual([]);

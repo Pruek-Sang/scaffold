@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from shapely.geometry import Polygon
 
-from app.services.calculators.branch_route import ceiling_run_levels, measure_branch, verify_branch_routes
+from app.services.calculators.branch_route import _boards, ceiling_run_levels, measure_branch, verify_branch_routes
 from app.services.calculators.clearance_geometry import BEAM_LINING_GAP_MM, beam_drop_rows
 from app.services.calculators.conduit_detour import (
     ENVELOPE_MM,
@@ -194,6 +194,13 @@ def test_the_frozen_ceilings_cover_the_room_once_at_the_final_levels(mirrored: b
     assert BEAM_LINING_GAP_MM == ENVELOPE_MM + GAP_MM  # One conduit fits between a beam and its board.
     frozen = freeze_obstacles(geometry, [], finishes, parameters)
     assert frozen["ceilings"] == rows and frozen["rooms_without_ceiling_rows"] == []
+    # The two parts of one cut ceiling can change numbers between library versions. A moved board is another ceiling.
+    parts = [row["id"] for row in rows if row["beam_id"] is None]
+    assert len(set(parts)) == 2
+    renamed = dict(zip(parts, reversed(parts), strict=True))
+    assert _boards([{**row, "id": renamed.get(row["id"], row["id"])} for row in reversed(rows)]) == _boards(rows)
+    for change in ({"id": "other"}, {"box": [*boxes[0][:5], boxes[0][5] - 1]}, {"room_id": "other"}):
+        assert _boards([{**rows[0], **change}, *rows[1:]]) != _boards(rows)
     # A board of unknown thickness is named and never guessed.
     unknown = freeze_obstacles(geometry, [], finishes, [])
     assert unknown["ceilings"] == [] and unknown["rooms_without_ceiling_rows"] == [finishes[0]["room_id"]]

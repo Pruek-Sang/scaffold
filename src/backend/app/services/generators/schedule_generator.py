@@ -1340,6 +1340,15 @@ class ScheduleGenerator(BaseGenerator):
                 "พื้นที่ติดตั้งอุปกรณ์", "NEEDS_DATA", module_capacity, "ความจุตู้ตามข้อมูลต้นทาง (โมดูล)",
                 "รอความกว้างเมนและลูกย่อยตามรุ่นจริง จำนวนขั้วไม่ระบุจำนวนโมดูล",
             ))
+        surge = (input_data.calc_results.get("electrical") or {}).get("surge_protection")
+        if surge:
+            place, breaker = surge["place"], surge["breaker"]
+            checks.append((
+                "อุปกรณ์กันไฟกระชาก (SPD)", "NEEDS_DATA", surge["total_modules"],
+                "ยังไม่มีช่องติดกันในตู้" if place is None else
+                f"แถว {place['row']} โมดูล {place['first_module']} ถึง {place['last_module']}",
+                f"{surge['name']} กับเบรกเกอร์ {breaker['name']} รุ่นตั้งต้นของแบบร่าง วิศวกรยืนยันก่อนซื้อ",
+            ))
         # Preserve original machine states separately from recipient-facing text.
         metadata.append(["load_check_results", json.dumps([
             {"rule": rule, "result": result, "measured": measured, "evidence": evidence}

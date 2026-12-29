@@ -1,3 +1,5 @@
+import { createHash, webcrypto } from "node:crypto";
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -5,8 +7,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { strToU8, zipSync } from "fflate";
 import { getDocument } from "pdfjs-dist";
 import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../services/scaffoldApi";
 import {
   DocumentPreviewModal,
+  readDxfZipPreview,
   type PreviewState,
 } from "./DocumentPreviewModal";
 import { buildDocuments } from "./documentsCatalog";
@@ -325,5 +330,141 @@ describe("DocumentPreviewModal keyboard focus", () => {
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(opener()).toHaveFocus();
+  });
+});
+
+describe("CAD package with system plans", () => {
+  const digest = (bytes: Uint8Array) =>
+    createHash("sha256").update(bytes).digest("hex");
+  const lineage = {
+    project_id: "p",
+    spec_id: "spec-1",
+    design_run_id: "run-1",
+    export_id: "export-1",
+  };
+
+  /** The smallest package that the preview accepts: one discipline file and one network plan. */
+  function cadPackage(change: (system: Record<string, unknown>) => void) {
+    const architecture = strToU8("architecture");
+    const network = strToU8("network");
+    const sheet = {
+      sheet_id: "A-101",
+      drawing_title: "FLOOR PLAN",
+      source_status: "derived_preliminary",
+      gap_codes: [],
+    };
+    const file = {
+      discipline: "architecture",
+      file_name: "A-ARCH.dxf",
+      final_status: "needs_engineer_input",
+    };
+    const contract = strToU8(
+      JSON.stringify({
+        schema: "scaffold.cad_package_contract/2",
+        lineage,
+        files: [{ ...file, sheets: [{ ...sheet, scale: "1:100" }], gaps: [] }],
+        not_generated: [],
+      }),
+    );
+    const gaps = strToU8(
+      JSON.stringify({
+        schema: "scaffold.engineering_gaps/1",
+        gaps: [],
+        not_generated: [],
+      }),
+    );
+    const system: Record<string, unknown> = {
+      file_name: "E-NETWORK-F1.dxf",
+      sheet_number: "E-301",
+      title: "COMMUNICATION PLAN L1",
+      sha256: digest(network),
+      bytes: network.byteLength,
+      paper_format: "A3",
+      drawing_scale: "1:150",
+      source_status: "derived_preliminary",
+      items: ["RK-01", "DT-01"],
+      devices: ["SPD"],
+      lines: { "DT-01:CD": 8.5 },
+    };
+    change(system);
+    const manifest = {
+      schema: "scaffold.dxf.manifest/2",
+      ...lineage,
+      cad_package_contract: {
+        schema: "scaffold.cad_package_contract/2",
+        target_files: ["A-ARCH.dxf"],
+        discipline_files: [
+          {
+            schema: "scaffold.cad_discipline_package/1",
+            ...file,
+            bytes: architecture.byteLength,
+            sha256: digest(architecture),
+            sheet_count: 1,
+            sheets: [{ ...sheet, requested_scale: "1:100" }],
+          },
+        ],
+        proofs: {
+          package_contract: "proofs/contract.json",
+          engineering_gaps: "proofs/gaps.json",
+        },
+        proof_hashes: {
+          package_contract: digest(contract),
+          engineering_gaps: digest(gaps),
+        },
+        not_generated: [],
+      },
+      system_drawings: [system],
+    };
+    const bytes = zipSync({
+      "A-ARCH.dxf": architecture,
+      "E-NETWORK-F1.dxf": network,
+      "proofs/contract.json": contract,
+      "proofs/gaps.json": gaps,
+      "manifest.json": strToU8(JSON.stringify(manifest)),
+    });
+    // jsdom has no arrayBuffer on its Blob.
+    return { arrayBuffer: async () => bytes.slice().buffer } as Blob;
+  }
+
+  beforeEach(() => vi.stubGlobal("crypto", webcrypto));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("lists the network plan with its parts beside the discipline files", async () => {
+    const file = { ...plan, format: "DXF" } as typeof plan;
+    const dxfZipPreview = await readDxfZipPreview(
+      cadPackage(() => {}),
+      { ...file, export: null },
+    );
+    render(
+      <DocumentPreviewModal
+        preview={{ document: file, state: "ready", dxfZipPreview }}
+        onPreviewChange={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("A-ARCH.dxf")).toBeVisible();
+    const plans = within(screen.getByLabelText("CAD system plans"));
+    expect(plans.getByText("E-NETWORK-F1.dxf")).toBeVisible();
+    expect(plans.getByText("COMMUNICATION PLAN L1")).toBeVisible();
+    expect(
+      plans.getByText("3 parts, 1 lines: RK-01, DT-01, SPD"),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["sha256", "0".repeat(64), "SHA-256 mismatch: E-NETWORK-F1.dxf"],
+    ["bytes", 1, "CAD file size mismatch: E-NETWORK-F1.dxf"],
+    ["file_name", "E-NETWORK-F2.dxf", "CAD file is missing: E-NETWORK-F2.dxf"],
+    ["file_name", "A-ARCH.dxf", "Duplicate CAD file: A-ARCH.dxf"],
+  ])("refuses a plan whose %s is %s", async (key, value, message) => {
+    const zip = cadPackage((system) => {
+      system[key] = value;
+    });
+    await expect(
+      readDxfZipPreview(zip, { ...plan, export: null }),
+    ).rejects.toThrow(message);
   });
 });

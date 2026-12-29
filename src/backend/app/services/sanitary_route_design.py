@@ -11,8 +11,9 @@ project supplies are never changed, and a house without a complete solution keep
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from itertools import pairwise
 from typing import Any
 
@@ -21,6 +22,7 @@ from shapely.geometry import LineString, MultiPoint, Point, Polygon
 
 from app.services.bim_lapin.axis_distances import XYZ, segment_distance
 from app.services.bim_lapin.pipe_route_review import FITTING_M, SLEEVED, body_distance, cut_at_joint, route_solids
+from app.services.device_fronts import front_bodies
 from app.services.generators.sanitary_route_model import (
     SanitaryFixture,
     SanitaryRouteModel,
@@ -115,6 +117,9 @@ class _Router:
         # Bodies that stand on a wall, by floor. Only a layout with its own connection points provides them.
         self.standing: dict[int, list[Polygon]] = {}
         self.basin_inlets: set[str] = set()
+        # Space in front of switches, outlets and fans. A path beside it comes first, see `_beside_devices`.
+        self.fronts = front_bodies(scene.get("device_fronts") or [])
+        self.keep_fronts = False
         # The roof of one Run does not move while its pipes are designed.
         self._roof: dict[XY, float | None] = {}
 
@@ -137,7 +142,7 @@ class _Router:
         for a, b in _legs(points):
             vertical = a[:2] == b[:2]
             path = Point(a[:2]) if vertical else LineString([a[:2], b[:2]])
-            for body in self.nearby(path, radius):
+            for body in (*self.nearby(path, radius), *(self.fronts if self.keep_fronts else ())):
                 if vertical and body.category in SLEEVED:
                     continue  # A planned sleeve, reported as a penetration.
                 if (min(a[2], b[2]) > body.top + radius + CLEARANCE_M
@@ -431,6 +436,18 @@ def _toward(start: XY, terminal: XYZ, inset: float) -> XY:
     return x, y
 
 
+def _beside_devices(router: _Router, search: Callable[[], Any]) -> Any:
+    """Search for a path that leaves the front of every wall device free, then for any path."""
+    if router.fronts:
+        router.keep_fronts = True
+        try:
+            if (found := search()) is not None:
+                return found
+        finally:
+            router.keep_fronts = False
+    return search()
+
+
 def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list[tuple[SanitarySegment, list[XYZ]]],
               terminal: XYZ, lane: float, rooms: list[dict[str, Any]], *, at_riser: bool = False) -> None:
     """Build a main on its floor and end each branch on a checked joint of that network."""
@@ -445,20 +462,23 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
         starts += [_toward(start, terminal, inset) for start in starts for inset in HEADER_INSETS_M]
     else:
         starts = starts[:1]
-    for plan in (path for start in starts if not at_riser or start != terminal[:2]
-                 for path in _plan_paths(start, terminal[:2])):
-        line = _clean([*((x, y, lane) for x, y in plan), terminal])
-        roofed = line if line[-1][2] == lane else line[:-1]
-        connection = terminal if at_riser else None
-        if router.under_roof(roofed, radius) and router.blocked_by(line, radius, group, connection) is None:
-            router.add(main, group, line if group == "vent" else line[::-1], connection)
-            break
-    else:
+    connection = terminal if at_riser else None
+
+    def header() -> list[XYZ] | None:
+        for plan in (path for start in starts if not at_riser or start != terminal[:2]
+                     for path in _plan_paths(start, terminal[:2])):
+            line = _clean([*((x, y, lane) for x, y in plan), terminal])
+            roofed = line if line[-1][2] == lane else line[:-1]
+            if router.under_roof(roofed, radius) and router.blocked_by(line, radius, group, connection) is None:
+                return line
+        return None
+
+    line = _beside_devices(router, header)
+    if line is None:
         raise NoRoute(f"{main.segment_id} has no clear path")
-    for segment, foot in branches:
-        radius = router.radius(segment)
-        route = None
-        take_off = foot[0]
+    router.add(main, group, line if group == "vent" else line[::-1], connection)
+
+    def branch(segment: SanitarySegment, take_off: XYZ, radius: float) -> tuple[list[XYZ], XYZ] | None:
         standing = bool(router.standing.get(segment.floor_number or 0))
         # The basin inlet is below the bowl. Keep it fixed, but carry the vertical
         # beside the bowl and turn underneath it. There is no approved wall recess.
@@ -484,12 +504,12 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
                     points = _clean([*base, *((*xy, lane) for xy in plan)])
                     if (router.under_roof([p for p in points if p[2] == lane], radius)
                             and _clear_at_both_ends(router, points, radius, group, take_off, joint)):
-                        route = points, joint
-                        break
-                if route:
-                    break
-            if route:
-                break
+                        return points, joint
+        return None
+
+    for segment, foot in branches:
+        take_off = foot[0]
+        route = _beside_devices(router, partial(branch, segment, take_off, router.radius(segment)))
         if route is None:
             raise NoRoute(f"{segment.segment_id} has no clear path")
         points, joint = route

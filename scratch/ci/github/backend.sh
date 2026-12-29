@@ -79,6 +79,8 @@ extra=(
   tests/unit/civil/test_column_readback.py
   tests/unit/test_wet_room_details.py
   tests/unit/test_sanitary_site_works.py
+  tests/unit/test_sanitary_site_parts.py
+  tests/unit/test_system_drawings.py
   tests/unit/test_fixture_connection_sheet.py
   tests/unit/test_wet_room_sheet.py
   tests/unit/test_thai_pdf_font.py
@@ -130,6 +132,9 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_exhaust_fans.py \
   tests/unit/test_split_ac_layout.py \
   tests/unit/test_mechanical_sheet.py \
+  tests/unit/test_communication_layout.py \
+  tests/unit/test_electrical_choices.py \
+  tests/unit/test_wall_device_readback.py \
   tests/unit/bim_lapin/test_cooling_routes.py \
   tests/test_opening_layout.py \
   tests/unit/test_pdf_run_reference.py \

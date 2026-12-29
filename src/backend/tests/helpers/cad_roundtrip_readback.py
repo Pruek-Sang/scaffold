@@ -151,7 +151,8 @@ def verify_dxf_roundtrip_archive(content: bytes, directory: Path) -> dict[str, A
     manifest = json.loads(bundle["manifest.json"])
     names = {name for name in bundle if name.lower().endswith(".dxf")}
     declared = {row["dxf_file"] for row in manifest["floors"]} | {
-        row["file_name"] for row in manifest["cad_package_contract"]["discipline_files"]}
+        row["file_name"] for row in manifest["cad_package_contract"]["discipline_files"]} | {
+        row["file_name"] for row in manifest.get("system_drawings", [])}
     assert names and names == declared, ("DXF_ROUNDTRIP_NATIVE_INVENTORY", sorted(names), sorted(declared))
     checks = []
     for name in sorted(names):

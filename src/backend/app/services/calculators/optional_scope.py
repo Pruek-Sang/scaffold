@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.boq_selection import FLOOR_USES, floor_code
+from app.services.communication_layout import scope_note
 
 if TYPE_CHECKING:
     from app.services.generators.base import GeneratorInput
@@ -128,14 +129,28 @@ def _facts(data: GeneratorInput) -> tuple[str, str]:
     return pv, "yes" if ev is True else "no" if ev is False else "unknown"
 
 
+def _cabling_priced(review: dict[str, Any]) -> bool:
+    return any(str(row.get("ref")).startswith("communication.")
+               for row in (review.get("boq_budget") or {}).get("items") or [])
+
+
 def optional_context(data: GeneratorInput, review: dict[str, Any]) -> dict[str, Any] | None:
     if not data.spec_id or review.get("status") != "PRELIMINARY" or review.get("run") != str(data.design_run_id):
         return None
     pv, ev = _facts(data)
+    points = (data.calc_results.get("electrical") or {}).get("communication_layout")
+    budget = review.get("boq_budget") or {}
+    refs = {row.get("ref") for row in budget.get("items") or []}
+    gaps = set(budget.get("equipment_gaps") or [])
+    required = {"communication.rack", "communication.outlet", "communication.cable",
+                "communication.conduit", "communication.work"}
+    priced = required <= refs and not any(gap == "communication" or gap.startswith("communication.") for gap in gaps)
+    minimum = "communication.work.minimum_three_points" in gaps
     return {
         "project_id": str(data.project_id), "spec_id": str(data.spec_id), "run_id": str(data.design_run_id),
         "edition": review["edition"], "solar": pv, "ev": ev,
-        "scopes": [{"code": code, "label": label, "unit": unit, "hint": hint}
+        "scopes": [{"code": code, "label": label, "unit": unit,
+                    "hint": hint + scope_note(points, code, priced=priced, below_minimum=minimum)}
                    for code, (label, unit, hint) in _SCOPES.items()],
     }
 
@@ -160,6 +175,11 @@ def _existing(data: GeneratorInput, review: dict[str, Any]) -> set[str]:
         for key in ("id", "label", "circuit_id"):
             if device.get(key):
                 refs.add(_norm(str(device[key])))
+    layout = electrical.get("communication_layout") or {}
+    if layout.get("rack") and _cabling_priced(review):
+        # The bodies of cameras and WiFi units are not in the budget, so their marks stay free to add.
+        refs.update(_norm(row["mark"]) for row in [layout["rack"], *layout["points"]]
+                    if row.get("kind", "rack") in {"rack", "data_tv"})
     for circuit in electrical.get("circuits") or []:
         if circuit.get("circuit_id"):
             refs.add(_norm(str(circuit["circuit_id"])))

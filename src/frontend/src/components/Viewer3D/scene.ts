@@ -61,6 +61,24 @@ export type CoolingRoute = CoordinationRoute & {
   system: "refrigerant" | "condensate";
   liquid_mm?: number;
 };
+export type CommunicationKind = "data_tv" | "wifi" | "cctv" | "entry";
+/** A draft conduit from the rack to one point, or the provider line that reaches the entry point. */
+export type CommunicationRoute = CoordinationRoute & {
+  point_id: string;
+  system: CommunicationKind;
+  cables: number;
+};
+/** The line of the internet provider from the lot boundary. It is not a conduit of the house. */
+export const isProviderLine = (r: CommunicationRoute) =>
+  r.system === "entry" && r.from === "ROAD";
+export interface CommunicationPoint extends Position {
+  id: string;
+  design_run_id?: string;
+  floor_id: string;
+  room_id: string;
+  kind: CommunicationKind | "rack";
+  z_m: number;
+}
 export interface CoolingUnit extends Position {
   id: string;
   design_run_id?: string;
@@ -74,7 +92,13 @@ export interface CoolingUnit extends Position {
 export interface SiteNode {
   id: string;
   design_run_id?: string;
-  system?: "supply" | "drain";
+  system?: "supply" | "drain" | "vent";
+  kind?: string;
+  /** Plan size and levels of a body whose size is in the run. */
+  diameter_m?: number;
+  side_m?: number;
+  top_m?: number;
+  bottom_m?: number;
   level_out_m?: number | null;
   segment_id?: string;
   name: string;
@@ -152,16 +176,20 @@ export interface Scene {
       conductors: number;
       shared?: boolean;
     })[];
-    site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
+    site_routes?: (CoordinationRoute & {
+      system: "supply" | "drain" | "vent";
+    })[];
     site_nodes?: SiteNode[];
     cooling_units?: CoolingUnit[];
     cooling_routes?: CoolingRoute[];
+    communication_points?: CommunicationPoint[];
+    communication_routes?: CommunicationRoute[];
     site_status?: string;
     xyz: HousePipe[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
 }
-/** True when a conduit, site or cooling route is malformed, repeated or from another run. */
+/** True when a conduit, site, cooling or communication route is malformed, repeated or from another run. */
 export function invalidRoutes(
   s: Pick<Scene, "layers" | "lineage" | "storeys">,
 ) {
@@ -195,12 +223,19 @@ export function invalidRoutes(
     return true;
   const anchors = new Map(nodes.map((n) => [n.id, n] as const));
   for (const route of s.layers.site_routes ?? []) {
-    if (route.system !== "supply" && route.system !== "drain") return true;
+    if (!["supply", "drain", "vent"].includes(route.system)) return true;
     for (const id of [route.from, route.to]) {
       const anchor = anchors.get(id);
       if (
         !anchor ||
-        (anchor.system !== undefined && anchor.system !== route.system)
+        (anchor.system !== undefined &&
+          anchor.system !== route.system &&
+          // The vent of the treatment tank starts at a tank of the drains.
+          !(
+            route.system === "vent" &&
+            id === route.from &&
+            anchor.kind === "treatment_tank"
+          ))
       )
         return true;
     }
@@ -224,6 +259,24 @@ export function invalidRoutes(
     )
   )
     return true;
+  const spots = s.layers.communication_points ?? [];
+  if (
+    spots.some(
+      (p) =>
+        !validId(p) ||
+        !["rack", "data_tv", "wifi", "cctv", "entry"].includes(p.kind) ||
+        ![p.x_m, p.y_m, p.z_m].every(Number.isFinite),
+    ) ||
+    (s.layers.communication_routes ?? []).some(
+      (r) =>
+        !Number.isInteger(r.cables) ||
+        r.cables < (r.system === "entry" ? 0 : 1) ||
+        !spots.some((p) => p.id === r.point_id && p.kind === r.system) ||
+        (!isProviderLine(r) &&
+          !spots.some((p) => p.id === r.from && p.kind === "rack")),
+    )
+  )
+    return true;
   for (const leg of s.layers.conduits ?? []) {
     if (
       typeof leg.id !== "string" ||
@@ -241,6 +294,7 @@ export function invalidRoutes(
     ...(s.layers.conduits ?? []),
     ...(s.layers.site_routes ?? []),
     ...(s.layers.cooling_routes ?? []),
+    ...(s.layers.communication_routes ?? []),
   ].some((r) => {
     if (
       !validId(r) ||
