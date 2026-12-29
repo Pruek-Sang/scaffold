@@ -3216,6 +3216,42 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         check("A7-ROOF-SUPPORTS", roof_supports_match)
 
+        def solar_reserve_matches():
+            """The panels promised to the owner stand on the solved roof, and a reserve is never billed."""
+            from shapely.geometry import Polygon
+
+            solar = calculations["solar"]
+            if not solar.get("panel_count"):
+                return "No solar in this Run"
+            plan = metadata["A7"]["source_data_contract"]["solar_reserve"]
+            assert plan["panel_count"] == solar["panel_count"] and plan["placed"] <= plan["panel_count"]
+            faces = {}
+            for roof in run["input_snapshot"]["architecture_geometry"]["ancillary_geometry"]["roof_planes"]:
+                for face in roof["properties"]["solved_geometry"]["faces"]:
+                    faces[str(roof["id"]), str(face["id"])] = Polygon(
+                        [(x / 1000, y / 1000) for x, y, _ in face["vertices_mm"]])
+            drawn = []
+            for zone in plan["zones"]:
+                for corners in zone["panels_xy_m"]:
+                    panel = Polygon(corners)
+                    assert faces[zone["roof_plane_id"], zone["face_id"]].covers(panel), (case, zone["face_id"])
+                    assert all(panel.intersection(other).area < 1e-4 for other in drawn), (case, zone["face_id"])
+                    drawn.append(panel)
+            assert len(drawn) == plan["placed"]
+            with _pdf(files["A7"]) as doc:
+                text = " ".join(doc[plan["page"] - 1].get_text().split())
+            for zone in plan["zones"]:
+                assert f"{zone['face_id']} · {zone['panel_count']} แผง" in text, (case, text)
+            with _pdf(files["OWNER-SUMMARY"]) as summary:
+                owner = " ".join(" ".join(page.get_text().split()) for page in summary)
+            assert f"{plan['placed']} จาก {plan['panel_count']} แผง" in owner, case
+            billed = [row for row in calculations["boq"]["items"]
+                      if str(row.get("catalog_code")).startswith("ELEC-SOLAR-")]
+            assert bool(billed) == bool(solar.get("installed")), (case, billed)
+            return f"{plan['placed']} of {plan['panel_count']} panels on {len(plan['zones'])} faces"
+
+        check("A7-SOLAR-RESERVE", solar_reserve_matches)
+
         def roof_joints_match():
             """Each roof has its joint cuts, and no eave gutter can spill back under the sheet."""
             from app.services.calculators.roof_joint_sections import SHEET_MM

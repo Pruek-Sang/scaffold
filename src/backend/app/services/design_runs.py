@@ -1687,6 +1687,9 @@ async def execute_design_run(
         from app.services.generators.unbilled_work import VERSION as unbilled_work_version
 
         runtime_snapshot["unbilled_work_version"] = unbilled_work_version
+        from app.services.calculators.solar_reserve import VERSION as solar_reserve_version
+
+        runtime_snapshot["solar_reserve_version"] = solar_reserve_version
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
