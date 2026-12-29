@@ -6,7 +6,7 @@ Philosophy: All config via environment variables (12-Factor App)
 """
 import json
 from typing import Any, List, Optional
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -118,7 +118,16 @@ class Settings(BaseSettings):
     )
     RAG_AUTH_MODE: str = Field(
         default="local-bypass",
-        description="Auth mode for Gateway-to-RAG calls: 'local-bypass' or 'google-id-token'.",
+        description="Auth mode for Gateway-to-RAG calls: 'local-bypass', 'google-id-token' "
+                    "(Cloud Run only) or 'service-key' (any host).",
+    )
+    RAG_SERVICE_KEYS: SecretStr = Field(
+        default=SecretStr(""),
+        description="Service keys as id:secret, comma separated. The first signs, all are accepted.",
+    )
+    RAG_SERVICE_KEYS_FILE: str = Field(
+        default="",
+        description="File with the service keys. It is read again for each request, so keys can change live.",
     )
     RAG_TIMEOUT: int = Field(
         default=30,
@@ -138,27 +147,27 @@ class Settings(BaseSettings):
     @field_validator("RAG_AUTH_MODE")
     @classmethod
     def validate_rag_auth_mode(cls, v: str, info: Any) -> str:
-        allowed = ("local-bypass", "google-id-token")
+        allowed = ("local-bypass", "google-id-token", "service-key")
         if v not in allowed:
             raise ValueError(
                 f"RAG_AUTH_MODE must be one of {allowed}, got '{v}'."
             )
         env = info.data.get("ENVIRONMENT", "development")
         role = info.data.get("APP_RUNTIME_ROLE", "gateway")
-        # Production Gateway must use google-id-token with a configured URL.
+        # Production Gateway must authenticate to RAG at a configured URL.
         # Production RAG (standalone) does not need downstream RAG config.
         if env == "production" and role == "gateway":
             if v == "local-bypass":
                 raise ValueError(
                     "RAG_AUTH_MODE=local-bypass is not allowed in production "
-                    "for Gateway role. Set RAG_AUTH_MODE=google-id-token for "
-                    "production Gateway deployments."
+                    "for Gateway role. Set RAG_AUTH_MODE=google-id-token on Cloud "
+                    "Run or RAG_AUTH_MODE=service-key on another host."
                 )
             rag_url = info.data.get("RAG_SERVICE_URL", "")
             if not rag_url:
                 raise ValueError(
                     "RAG_SERVICE_URL must be set in production for Gateway "
-                    "role when RAG_AUTH_MODE=google-id-token."
+                    f"role when RAG_AUTH_MODE={v}."
                 )
         return v
 
