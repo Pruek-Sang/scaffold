@@ -20,7 +20,8 @@ if TYPE_CHECKING:
     from app.services.bim_lapin.pipe_route_review import _Prism
 
 # Draft clearances of this program, not a quoted standard: a margin for a hand around the plate or the
-# grille, and the free depth in front of the wall face.
+# grille, and the free depth in front of the wall face. For a fan it is the depth of its body and the same margin,
+# because the maker does not state how much of the body stands in the room.
 HAND_M = 0.04
 WALL_HALF_M = 0.075
 
@@ -31,7 +32,10 @@ def _space(size: Mapping[str, Any], wide: str, tall: str, depth: float) -> tuple
 
 
 _PLATE = _space(PRELIMINARY_PLATE_MM, "width_mm", "height_mm", 0.30)
-SPACES_M = {"switch": _PLATE, "receptacle": _PLATE, "ventilation_fan": _space(FAN["size_mm"], "width", "height", 0.15)}
+SPACES_M = {
+    "switch": _PLATE, "receptacle": _PLATE,
+    "ventilation_fan": _space(FAN["size_mm"], "width", "height", FAN["size_mm"]["depth"] / 1000 + HAND_M),
+}
 
 
 def device_fronts(

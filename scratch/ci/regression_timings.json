@@ -29,6 +29,8 @@
         "tests/unit/test_sanitary_route_design.py::test_the_kept_space_of_a_switch_starts_at_the_wall_axis[south]",
         "tests/unit/test_sanitary_route_design.py::test_the_kept_space_of_a_switch_starts_at_the_wall_axis[east]",
         "tests/unit/test_sanitary_route_design.py::test_the_kept_space_of_a_switch_starts_at_the_wall_axis[west]",
+        "tests/unit/test_sanitary_route_design.py::test_a_header_steps_beside_a_fan_and_keeps_its_length[left]",
+        "tests/unit/test_sanitary_route_design.py::test_a_header_steps_beside_a_fan_and_keeps_its_length[right]",
         "tests/api/test_brief_configuration.py::test_database_quote_freezes_resolved_panel_for_layout_replay[hip]",
         "tests/api/test_brief_configuration.py::test_database_quote_freezes_resolved_panel_for_layout_replay[muji]",
         "tests/unit/test_electrical_placement_model.py::test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels",

@@ -136,6 +136,12 @@ class _Router:
             return pipe_size(segment.material, segment.diameter_mm).outside_mm / 2000
         return segment.diameter_mm / 2000
 
+    def before_device(self, point: XYZ, radius: float) -> bool:
+        """A fixed connection inside the kept space. No path from it can leave that space free."""
+        gap = radius + CLEARANCE_M
+        return any(body.bottom - gap < point[2] < body.top + gap and body.footprint.distance(Point(point[:2])) <= gap
+                   for body in self.fronts)
+
     def blocked_by(self, points: list[XYZ], radius: float, group: str, join: XYZ | None = None,
                    *, take_off: XYZ | None = None) -> str | None:
         """Name the first obstacle of a path, or None."""
@@ -436,7 +442,7 @@ def _toward(start: XY, terminal: XYZ, inset: float) -> XY:
     return x, y
 
 
-def _beside_devices(router: _Router, search: Callable[[], Any]) -> Any:
+def _beside_devices(router: _Router, search: Callable[[], Any], otherwise: Callable[[], Any] | None = None) -> Any:
     """Search for a path that leaves the front of every wall device free, then for any path."""
     if router.fronts:
         router.keep_fronts = True
@@ -445,7 +451,35 @@ def _beside_devices(router: _Router, search: Callable[[], Any]) -> Any:
                 return found
         finally:
             router.keep_fronts = False
-    return search()
+    return (otherwise or search)()
+
+
+def _steps_beside(router: _Router, path: Sequence[XY], lane: float, radius: float) -> list[list[XY]]:
+    """The same plan path with one step around each device front that it meets, shortest first."""
+    gap = radius + CLEARANCE_M + 1e-4
+    found: dict[tuple[XY, ...], float] = {}
+    for index, (a, b) in enumerate(pairwise(path)):
+        axis = 0 if a[1] == b[1] else 1  # The direction of this leg in plan.
+        for body in router.fronts:
+            if not body.bottom - gap < lane < body.top + gap or body.footprint.distance(LineString([a, b])) >= gap:
+                continue
+            bounds = body.footprint.bounds
+            low, high = (bounds[axis] - gap, bounds[axis + 2] + gap), (bounds[1 - axis] - gap, bounds[3 - axis] + gap)
+            near, far = low if a[axis] < b[axis] else low[::-1]
+
+            def at(along: float, across: float, axis: int = axis) -> XY:
+                x, y = (along, across) if axis == 0 else (across, along)
+                return round(x, 4), round(y, 4)
+
+            for side in high:
+                # A bend of the path beside the device moves with the step instead of adding two more bends.
+                enter = [at(a[axis], side)] if index else [a, at(near, a[1 - axis]), at(near, side)]
+                leave = [at(far, side), at(far, b[1 - axis]), b]
+                corner = [at(b[axis], side)] if index + 2 < len(path) else leave
+                for middle in ([*enter, *leave], [*enter, *corner]):
+                    found[_corners([*path[:index], *middle, *path[index + 2:]])] = 0.0
+    return [list(p) for p in sorted((p for p in found if not _turns_back(p)), key=lambda p: (
+        round(sum(math.dist(a, b) for a, b in pairwise(p)), 4), len(p), p))]
 
 
 def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list[tuple[SanitarySegment, list[XYZ]]],
@@ -464,21 +498,34 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
         starts = starts[:1]
     connection = terminal if at_riser else None
 
-    def header() -> list[XYZ] | None:
-        for plan in (path for start in starts if not at_riser or start != terminal[:2]
-                     for path in _plan_paths(start, terminal[:2])):
+    def header(plans: Iterable[list[XY]]) -> list[XYZ] | None:
+        for plan in plans:
             line = _clean([*((x, y, lane) for x, y in plan), terminal])
             roofed = line if line[-1][2] == lane else line[:-1]
             if router.under_roof(roofed, radius) and router.blocked_by(line, radius, group, connection) is None:
                 return line
         return None
 
-    line = _beside_devices(router, header)
+    def every_plan() -> Iterable[list[XY]]:
+        return (path for start in starts if not at_riser or start != terminal[:2]
+                for path in _plan_paths(start, terminal[:2]))
+
+    def beside() -> list[XYZ] | None:
+        if router.before_device(terminal, radius):
+            return None
+        # A small step around the device keeps the network where the later branches expect it.
+        plan = list(_corners([p[:2] for p in direct or []]))
+        return header([plan]) or header(_steps_beside(router, plan, lane, radius)) or header(every_plan())
+
+    direct = header(every_plan())
+    line = _beside_devices(router, beside, lambda: direct) if direct else None
     if line is None:
         raise NoRoute(f"{main.segment_id} has no clear path")
     router.add(main, group, line if group == "vent" else line[::-1], connection)
 
     def branch(segment: SanitarySegment, take_off: XYZ, radius: float) -> tuple[list[XYZ], XYZ] | None:
+        if router.keep_fronts and router.before_device(take_off, radius):
+            return None
         standing = bool(router.standing.get(segment.floor_number or 0))
         # The basin inlet is below the bowl. Keep it fixed, but carry the vertical
         # beside the bowl and turn underneath it. There is no approved wall recess.

@@ -572,6 +572,41 @@ def test_a_pipe_without_another_path_stays_and_is_named(designed):
     assert {found["label"] for found in pipes_in_front(_axes(same), [row])} == {"SW-1"}
 
 
+@pytest.mark.parametrize("mirror", [False, True], ids=["left", "right"])
+def test_a_header_steps_beside_a_fan_and_keeps_its_length(mirror):
+    from types import SimpleNamespace
+
+    from app.services.device_fronts import SPACES_M, device_fronts, pipes_in_front
+    from app.services.sanitary_route_design import _overhead, _Router
+
+    def at(x):
+        return round(8.0 - x, 4) if mirror else x
+
+    house, draft, lane = _house(), _draft(), 2.7
+    house["spaces"][0]["polygon_m"] = [[at(x), y] for x, y in ((1.0, 1.0), (4.0, 1.0), (4.0, 3.5), (1.0, 3.5))]
+    vent = next(s for s in draft.segments if s.system_class == "vent")
+    foot, end = (at(3.5), 2.4, 1.0), (at(1.3), 3.1, lane)
+
+    def built(fronts):
+        router = _Router({**house, "device_fronts": fronts}, None)
+        router.add(replace(vent, segment_id="RISER"), "vent", [end, (*end[:2], 3.0)])
+        _overhead(router, "vent", replace(vent, segment_id="MAIN"), [(vent, [foot])], end, lane, house["spaces"], at_riser=True)
+        line = next(p.points for p in router.pipes if p.segment.segment_id == "MAIN")
+        return line, sum(abs(a[k] - b[k]) for a, b in pairwise(line) for k in (0, 1))
+
+    plain, length = built([])
+    a, b = max(pairwise(plain), key=lambda leg: abs(leg[0][0] - leg[1][0]))
+    fan = SimpleNamespace(id="EF", label="EF-1", device_type="ventilation_fan", room_id="R", floor_id=None,
+                          x_m=(a[0] + b[0]) / 2, y_m=a[1] + 0.1,
+                          properties={"wall_inward_normal_xy": [0.0, -1.0], "mounting_height_m": lane - 0.5})
+    rows = device_fronts([fan], {"R": "F1"}, {"F1": 0.5})
+    assert pipes_in_front([{"id": "MAIN", "outside_mm": 50, "points": plain}], rows)
+    stepped, longer = built(rows)
+    assert pipes_in_front([{"id": "MAIN", "outside_mm": 50, "points": stepped}], rows) == []
+    # At most two steps to the far side of the kept space.
+    assert length - 1e-6 <= longer <= length + 2 * (SPACES_M["ventilation_fan"][2] + 0.1)
+
+
 @pytest.mark.parametrize("normal", [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)],
                          ids=["north", "south", "east", "west"])
 def test_the_kept_space_of_a_switch_starts_at_the_wall_axis(normal):
