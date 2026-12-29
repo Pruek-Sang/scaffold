@@ -126,6 +126,16 @@ def check_surge_diagram(space: Any, surge: dict[str, Any]) -> None:
              if entity.dxftype() == "MTEXT" and "topology_device_id" in row}
     assert "".join(surge["name"].split()) in names["SPD"], names["SPD"]
     assert "".join(surge["breaker"]["name"].split()) in names["SPD-BREAKER"], names["SPD-BREAKER"]
+    # A phase line over the neutral bar, the earth bar or the earth sign would read as a joint with it.
+    sizes = {row["topology_device_id"]: bbox.extents([entity]) for entity, row in own if entity.dxftype() == "INSERT"
+             and row["topology_device_id"] in {"NEUTRAL-BUS", "GROUND-BUS", "EARTH"}}
+    bars = {key: box(size.extmin.x, size.extmin.y, size.extmax.x, size.extmax.y) for key, size in sizes.items()}
+    assert len(bars) == 3, sorted(bars)
+    for entity, row in own:
+        if row.get("from_device_id") == "PANEL-BUS" and row["to_device_id"] not in bars:
+            path = LineString([point[:2] for point in entity.get_points()])
+            crossed = [key for key, size in bars.items() if path.intersects(size)]
+            assert not crossed, (row["connection_id"], crossed)
 
 
 def check_cad_systems(content: bytes, layers: dict[str, Any], run_id: str) -> str:
