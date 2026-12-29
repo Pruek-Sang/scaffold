@@ -82,7 +82,7 @@ def test_only_exact_main_dispatch_artifact_can_be_imported(monkeypatch):
                event="workflow_dispatch", conclusion="success")
     jobs = [dict(name=k, conclusion="success") for k in (
         "verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build",
-        "gateway-docker-and-ephemeral-audit", "viewer-evidence", "room-swap-journey", "master-red-ledger",
+        "gateway-docker-and-ephemeral-audit", "viewer-evidence", "room-swap-journey", "web-documents", "master-red-ledger",
         "web-limits (hip right)", "web-limits (muji right)", "web-limits (hip left)",
         *(f"{t}-regression ({i})" for t in ("fast", "full") for i in range(4)))]
     archive = BytesIO()
@@ -198,6 +198,11 @@ def test_live_policy_and_incomplete_evidence(tmp_path, monkeypatch):
     assert live.decide("deploy", True, True, counts) == (True, False)
     assert live.decide("deploy", True, False, counts) == (False, True)
     assert live.decide("deploy", False, False, counts) == (False, False)
+    # A short release check still fails when one of its own checks goes missing.
+    short = dict(live.MINIMUM)
+    assert live.decide("deploy", True, True, short) == (True, False)
+    for track in short:
+        assert live.decide("deploy", True, True, {**short, track: short[track] - 1}) == (False, False)
     for track in counts:
         bad_counts = {**counts, track: 0}
         assert live.decide("deploy", True, True, bad_counts) == (False, track != "L3")

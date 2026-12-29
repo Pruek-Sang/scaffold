@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 from uuid import uuid4
+import xml.etree.ElementTree as ET
 import zipfile
 
 import pytest
@@ -246,3 +247,77 @@ def test_cad_failure_is_shown_without_its_response_or_a_verdict(monkeypatch, tmp
     shown = lines(report)
     assert result in shown[0] and ("❌" in shown[0]) == (not result.startswith("PASS"))
     assert "❌" in shown[1] and "not checked" in shown[1]
+
+
+def _smoke_site(fault=None):
+    """The answers of a small site to one short release check."""
+    files, calls = {}, []
+    ok = {"POST /api/v1/projects": (201, {"id": "p"}), "POST /api/v1/brief/projects/p/turns": (
+              201, {"spec_generated": True, "spec_id": "s"}),
+          "POST /api/v1/projects/p/design-runs": (201, {"id": "r", "status": "completed"}),
+          "DELETE /api/v1/projects/p": (204, {}), "GET /api/v1/projects/p/packages/contractor.zip": (
+              409, {"detail": "contractor_pack_locked"})}
+
+    def request(method, path, *, json_body=None, token=None, timeout=180):
+        calls.append((method, path))
+        route, exports = f"{method} {path}", "/api/v1/design-runs/r/exports"
+        status, body = ok.get(route, (404, {}))
+        if path == "/api/v1/auth/login":
+            seeded = json_body["email"].startswith("e2e-live")
+            if fault == "login" and seeded:
+                status = 500
+            else:
+                status, body = 200, {"access_token": "h.e30.s" if seeded else "other", "expires_in": 900}
+        elif token == "invalid.jwt.token":
+            status = 401
+        elif method == "POST" and path.startswith(exports):
+            code = path.removeprefix(exports + "/").partition("?")[0]
+            files[code] = f"file-{code}"
+            status, body = (202, {"batch_id": "b"}) if "?" in path else (200, {})
+            if fault == "generate" and code == "A2":
+                status, body = 500, {}
+        elif path == exports + "/batches/b":
+            status, body = 200, {"status": "failed" if fault == "background" else "completed"}
+        elif path == exports:
+            status, body = 200, [{"id": key, "document_code": code} for code, key in files.items()
+                                 if not (fault == "lost" and code == "LOAD-SCHEDULE")]
+        elif path.endswith("/download"):
+            return (404 if fault == "storage" else 200), b"content", {}
+        return status, json.dumps(body).encode(), {}
+
+    return request, calls
+
+
+@pytest.mark.parametrize("fault, red", [
+    (None, set()), ("login", {"auth_register_and_login"}), ("generate", {"file_A2"}),
+    ("background", {"file_BIM-MODEL"}), ("lost", {"file_LOAD-SCHEDULE"}),
+    ("storage", {"file_A2", "file_LOAD-SCHEDULE", "file_BIM-MODEL"}),
+])
+def test_short_release_check_finds_a_broken_site(monkeypatch, tmp_path, fault, red):
+    import live_result
+
+    audit = _live_audit(monkeypatch)
+    request, calls = _smoke_site(fault)
+    monkeypatch.setattr(audit.HttpClient, "request", lambda self, *a, **k: request(*a, **k))
+    monkeypatch.setattr(audit, "_jwt_subject", lambda _token: "u")
+    monkeypatch.setattr(audit, "check_document", lambda code, content, *_: (content == b"content", code))
+    monkeypatch.setattr(audit.time, "sleep", lambda _s: None)
+    monkeypatch.setenv("SMOKE_SEED_PASSWORD", "x")
+    monkeypatch.setenv("SMOKE_ISOLATION_PASSWORD", "y")
+    out = tmp_path / "l2"
+    monkeypatch.setattr(sys, "argv", ["audit", "--base-url", "http://site", "--out-dir", str(out), "--mode", "smoke"])
+    code = audit.main()
+    cases = list(ET.parse(out / "live_27_audit.xml").iter("testcase"))
+    assert {c.get("name") for c in cases if c.find("failure") is not None} == red
+    assert code == int(bool(red))
+    (out / live_result.TRACKS["L2"][0]).write_bytes((out / "live_27_audit.xml").read_bytes())
+    (out / "onprod_L2.exit").write_text(str(code))
+    passed = live_result.passed("L2", tmp_path)
+    assert passed == (0 if red else live_result.MINIMUM["L2"])
+    # Any broken check returns the previous version, as the full check did.
+    counts = {**live_result.MINIMUM, "L2": passed}
+    assert live_result.decide("deploy", True, True, counts) == (not red, bool(red))
+    made = {path for method, path in calls if method == "POST" and "/exports" in path}
+    assert len(made) == (0 if fault == "login" else len(audit.SMOKE_CODES))
+    if fault != "login":
+        assert ("DELETE", "/api/v1/projects/p") in calls

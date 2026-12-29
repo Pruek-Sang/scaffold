@@ -68,6 +68,9 @@ EXPECTED_CODES: tuple[str, ...] = (
 
 RECORD_ONLY_CODES = {"FLR-PLAN-DXF"}
 
+# After a release the live site makes one file of each format. GitHub checks every document.
+SMOKE_CODES = ("A2", "LOAD-SCHEDULE", "BIM-MODEL")
+
 PDF_CODES = {
     "A-00",
     "A-11",
@@ -502,8 +505,11 @@ def run_rbac_security_controls(
     owner_token: str,
     checks: list[CheckResult],
     report: dict[str, Any],
+    *,
+    other: tuple[str, str] | None = None,
+    owner_package: bool = True,
 ) -> None:
-    """On-Production RBAC & negative security checks against the live project."""
+    """Access checks with a second account, which is the seeded one unless another is given."""
     cls = "live27.onprod_rbac"
 
     def record(name: str, passed: bool, elapsed: float, message: str = "") -> None:
@@ -530,8 +536,10 @@ def run_rbac_security_controls(
 
     # 3. Cross-account isolation using seeded e2e-isolation account
     t0 = time.monotonic()
-    iso_email = os.environ.get("SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com")
-    iso_password = os.environ["SMOKE_ISOLATION_PASSWORD"]
+    iso_email, iso_password = other or (
+        os.environ.get("SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com"),
+        os.environ["SMOKE_ISOLATION_PASSWORD"],
+    )
     rc_iso_login, body_iso, _ = _login_with_retry(client, iso_email, iso_password)
     if rc_iso_login == 200:
         iso_token = json.loads(body_iso)["access_token"]
@@ -553,27 +561,28 @@ def run_rbac_security_controls(
         )
 
     # 4. Owner ZIP package downloads and contains valid manifest.json
-    t0 = time.monotonic()
-    # Use the same bounded read timeout as individual document downloads.
-    # A timeout still fails this check. Continue to test the contractor lock.
-    own_ok = False
-    try:
-        rc_own_zip, own_zip_bytes, _ = client.request(
-            "GET", f"/api/v1/projects/{project_id}/packages/owner.zip", token=owner_token, timeout=180
-        )
-        own_msg = f"HTTP {rc_own_zip}, bytes={len(own_zip_bytes)}"
-    except (TimeoutError, urllib.error.URLError) as exc:
-        rc_own_zip, own_zip_bytes = 0, b""
-        own_msg = f"Owner ZIP download failed ({type(exc).__name__})"
-    if rc_own_zip == 200 and len(own_zip_bytes) > 200:
+    if owner_package:
+        t0 = time.monotonic()
+        # Use the same bounded read timeout as individual document downloads.
+        # A timeout still fails this check. Continue to test the contractor lock.
+        own_ok = False
         try:
-            with zipfile.ZipFile(io.BytesIO(own_zip_bytes), "r") as zf:
-                names = set(zf.namelist())
-                own_ok = zf.testzip() is None and "manifest.json" in names
-                own_msg = f"entries={len(names)}, has_manifest={'manifest.json' in names}"
-        except zipfile.BadZipFile as exc:
-            own_msg = f"BadZipFile: {exc}"
-    record("rbac_owner_zip_200", own_ok, time.monotonic() - t0, own_msg)
+            rc_own_zip, own_zip_bytes, _ = client.request(
+                "GET", f"/api/v1/projects/{project_id}/packages/owner.zip", token=owner_token, timeout=180
+            )
+            own_msg = f"HTTP {rc_own_zip}, bytes={len(own_zip_bytes)}"
+        except (TimeoutError, urllib.error.URLError) as exc:
+            rc_own_zip, own_zip_bytes = 0, b""
+            own_msg = f"Owner ZIP download failed ({type(exc).__name__})"
+        if rc_own_zip == 200 and len(own_zip_bytes) > 200:
+            try:
+                with zipfile.ZipFile(io.BytesIO(own_zip_bytes), "r") as zf:
+                    names = set(zf.namelist())
+                    own_ok = zf.testzip() is None and "manifest.json" in names
+                    own_msg = f"entries={len(names)}, has_manifest={'manifest.json' in names}"
+            except zipfile.BadZipFile as exc:
+                own_msg = f"BadZipFile: {exc}"
+        record("rbac_owner_zip_200", own_ok, time.monotonic() - t0, own_msg)
 
     # 5. Contractor ZIP package MUST be locked (HTTP 409) before engineer sign-off
     t0 = time.monotonic()
@@ -616,6 +625,59 @@ class IssuedDocuments:
             earlier = [moment for moment in audited if moment <= done]
             total += (done - max(earlier)).total_seconds() if earlier else 0.0
         return total
+
+
+def check_document(code: str, content: bytes, folder: Path, verapdf_bin: str | None) -> tuple[bool, str]:
+    if code in PDF_CODES:
+        return check_pdf_bytes(code, content, folder, verapdf_bin)
+    if code in XLSX_CODES:
+        return check_xlsx_bytes(code, content)
+    if code == "BIM-MODEL":
+        ok = (content.startswith(b"ISO-10303-21;") and b"FILE_SCHEMA(('IFC4'));" in content
+              and content.rstrip().endswith(b"END-ISO-10303-21;"))
+        return ok, f"IFC4 STEP format valid={ok}, SHA-256={hashlib.sha256(content).hexdigest()}"
+    return False, f"unclassified doc code {code}"
+
+
+def quick_document(
+    client: HttpClient,
+    endpoint: str,
+    code: str,
+    folder: Path,
+    current_token: Callable[[], str],
+    verapdf_bin: str | None,
+    *,
+    background: bool = False,
+    clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], None] = time.sleep,
+) -> tuple[bool, str]:
+    """Make one document, find it in the list, download it and open it."""
+    route = f"{endpoint}/{code}" + ("?wait=false" if background else "")
+    status, body, _ = client.request("POST", route, token=current_token(), timeout=180)
+    if status == 202:
+        batch, limit = json.loads(body)["batch_id"], clock() + 240
+        state = "processing"
+        while state == "processing" and clock() < limit:
+            pause(2)
+            status, body, _ = client.request("GET", f"{endpoint}/batches/{batch}", token=current_token(), timeout=30)
+            if status != 200:
+                return False, f"{code}: batch HTTP {status}"
+            state = json.loads(body)["status"]
+        if state != "completed":
+            return False, f"{code}: batch {state}"
+    elif status != 200:
+        return False, f"{code}: generate HTTP {status}"
+    status, body, _ = client.request("GET", endpoint, token=current_token(), timeout=30)
+    if status != 200:
+        return False, f"{code}: list HTTP {status}"
+    rows = [row for row in json.loads(body) if row["document_code"] == code]
+    if len(rows) != 1:
+        return False, f"{code}: {len(rows)} files listed"
+    status, content, _ = client.request(
+        "GET", f"/api/v1/exports/{rows[0]['id']}/download", token=current_token(), timeout=180)
+    if status != 200 or not content:
+        return False, f"{code}: download HTTP {status}, bytes={len(content)}"
+    return check_document(code, content, folder, verapdf_bin)
 
 
 def cad_delivery(base_url: str, items: dict[str, dict[str, Any]], token: str) -> str:
@@ -717,6 +779,7 @@ def run_scenario(
     *,
     use_seed_account: bool = False,
     run_rbac: bool = False,
+    smoke: bool = False,
 ) -> tuple[list[CheckResult], dict[str, Any]]:
     cls = f"live27.{scenario_name}"
     scenario_dir = out_dir / scenario_name
@@ -844,9 +907,23 @@ def run_scenario(
         report["design_run_id"] = run_id
         record("execute_design_run", run_obj.get("status") == "completed", time.monotonic() - t0, f"run_id={run_id}")
 
+        endpoint = f"/api/v1/design-runs/{run_id}/exports"
+        if smoke:
+            for code in SMOKE_CODES:
+                t0 = time.monotonic()
+                try:
+                    # The last file also proves that work continues after the response.
+                    ok, msg = quick_document(client, endpoint, code, scenario_dir, current_token, verapdf_bin,
+                                             background=code == SMOKE_CODES[-1])
+                except Exception as exc:
+                    ok, msg = False, f"{code}: {type(exc).__name__}"
+                record(f"file_{code}", ok, time.monotonic() - t0, msg)
+            run_rbac_security_controls(client, project_id, current_token(), checks, report, owner_package=False)
+            record("gateway_zero_5xx", not client.http_5xx, 0.0, f"5xx_count={len(client.http_5xx)}")
+            return checks, report
+
         # One batch reads the frozen Run once. A request per document would reload it each time.
         t0 = time.monotonic()
-        endpoint = f"/api/v1/design-runs/{run_id}/exports"
         deadline = time.monotonic() + 360
         # The batch also renders CAD, which the limit never covered and which can take minutes.
         # Keep receipts for a late batch. Audited documents after the deadline are still RED.
@@ -951,16 +1028,7 @@ def run_scenario(
             }
 
             try:
-                if code in PDF_CODES:
-                    ok, msg = check_pdf_bytes(code, content, scenario_dir, verapdf_bin)
-                elif code in XLSX_CODES:
-                    ok, msg = check_xlsx_bytes(code, content)
-                elif code == "BIM-MODEL":
-                    ok = (content.startswith(b"ISO-10303-21;") and b"FILE_SCHEMA(('IFC4'));" in content
-                          and content.rstrip().endswith(b"END-ISO-10303-21;"))
-                    msg = f"IFC4 STEP format valid={ok}, SHA-256={file_sha}"
-                else:
-                    ok, msg = False, f"unclassified doc code {code}"
+                ok, msg = check_document(code, content, scenario_dir, verapdf_bin)
             except Exception as exc:
                 ok, msg = False, f"{code} audit exception: {exc}"
             report["files"][code]["verdict"] = "PASS" if ok else "FAIL"
@@ -1166,7 +1234,12 @@ def run_scenario(
 
         # 8c. On-Production RBAC & Security Controls (401/404/isolation/owner.zip/contractor 409)
         if run_rbac:
-            run_rbac_security_controls(client, project_id, current_token(), checks, report)
+            other = None
+            if not use_seed_account:
+                other = (f"other-{email}", secrets.token_urlsafe(20) + "Aa!9")
+                client.request("POST", "/api/v1/auth/register", json_body={
+                    "email": other[0], "password": other[1], "display_name": "CB Live other"})
+            run_rbac_security_controls(client, project_id, current_token(), checks, report, other=other)
 
         # 9. Gateway HTTP 5xx / OOM Gate
         record(
@@ -1252,15 +1325,16 @@ def main() -> int:
     parser.add_argument("--verapdf", default=os.environ.get("SCAFFOLD_VERAPDF", ""), help="Path to veraPDF CLI")
     parser.add_argument(
         "--mode",
-        choices=("ephemeral", "production"),
+        choices=("ephemeral", "production", "smoke"),
         default="ephemeral",
-        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 30-doc house + RBAC on live Cloud Run",
+        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 30-doc house + RBAC on live Cloud Run; "
+             "smoke: 1 house, one file of each format + access checks after a release",
     )
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     verapdf_bin = args.verapdf.strip() or None
-    is_prod = args.mode == "production"
+    is_prod = args.mode != "ephemeral"
     selected_scenarios = SCENARIOS[:1] if is_prod else SCENARIOS
 
     all_checks: list[CheckResult] = []
@@ -1286,7 +1360,8 @@ def main() -> int:
                 checks,
                 rep,
                 use_seed_account=is_prod,
-                run_rbac=is_prod,
+                run_rbac=scenario_name == SCENARIOS[0][0],
+                smoke=args.mode == "smoke",
             )
         except Exception as exc:
             failure = CheckResult(

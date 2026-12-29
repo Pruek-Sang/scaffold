@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -222,6 +223,26 @@ def dwg_findings(folder):
                   + [f"{name} has no DWG copy" for name in drawings - copies])
 
 
+def optional_findings(house, run):
+    """The page adds optional work to a finished run. Read its workbook as a customer receives it."""
+    from openpyxl import load_workbook
+
+    house.stage = "optional_work"
+    context = house.get(f"/design-runs/{run}/boq?include_review=true")["review"]["optional_scope"]
+    draft = {key: context[key] for key in ("project_id", "spec_id", "run_id", "edition")}
+    draft["rows"] = [{"code": "FENCE", "decision": "SKIP"}, {"code": "GATE"}]
+    review = house._post(f"/design-runs/{run}/boq/optional", draft)
+    data = house._request("POST", f"/design-runs/{run}/boq/optional?workbook=true", body=draft, timeout=180).content
+    states = {row["code"]: row["status"] for row in review["rows"]}
+    found = [] if states.get("FENCE") == "SKIP" and states.get("GATE") == "PENDING" else ["wrong decisions"]
+    if review["combined_total_thb"] != review["base_total_thb"]:
+        found.append("skipped work changed the total")
+    book = load_workbook(io.BytesIO(data))
+    if run not in str(book.worksheets[0]["A1"].value) or "งานเพิ่ม" not in book.sheetnames:
+        found.append("workbook does not name its run and work")
+    return found
+
+
 def main(family, hand, out):
     watch = Watch(os.getenv("PY_SPY"))
     watch.start()
@@ -245,7 +266,8 @@ def main(family, hand, out):
                     (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
                 result["versions"][-1].update(foundations=foundation_findings(folder),
                                                panel=panel_findings(folder), dwg=dwg_findings(folder),
-                                               reading=reader_findings(folder))
+                                               reading=reader_findings(folder),
+                                               optional=optional_findings(house, row["run"]))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
@@ -257,7 +279,7 @@ def main(family, hand, out):
     (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
     print(json.dumps(result, indent=1))
     promoted = [v["promotion"] for v in result["versions"]] == [None, "promoted", "promoted"]
-    sound = all(v.get("foundations") == [] == v.get("panel") == v.get("dwg") and v["reading"]["pages"] > 0
+    sound = all(v.get("foundations") == [] == v.get("panel") == v.get("dwg") == v.get("optional") and v["reading"]["pages"] > 0
                 and v["reading"]["text_cells"] > 0 and not v["reading"]["issues"] for v in result["versions"])
     return 0 if promoted and sound and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
 

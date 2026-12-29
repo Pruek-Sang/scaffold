@@ -7,15 +7,15 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-from cad_result import lines as cad_lines
-
 REPORT = Path("_cb_live_report")
 STATE = REPORT / "release-state.json"
 TRACKS = {
     "L1": ("03-onprod-L1-api-rag.xml",),
     "L2": ("04-onprod-L2-32docs-rbac.xml",),
-    "L3": ("05b-onprod-L3-report-source.xml", "05-onprod-L3-visual.xml"),
+    "L3": ("05-onprod-L3-visual.xml",),
 }
+# A shorter list than this means that a check was lost.
+MINIMUM = {"L1": 6, "L2": 13, "L3": 2}
 
 
 def passed(track: str, root: Path) -> int:
@@ -38,7 +38,7 @@ def decide(mode: str, promoted: bool, published: bool, counts: dict[str, int]) -
     critical = bool(counts["L1"] and counts["L2"])
     rollback = mode == "deploy" and promoted and not (published and critical)
     success = (mode == "live" or (mode == "deploy" and promoted and published))
-    return bool(success and critical and counts["L3"] and sum(counts.values()) >= 40), rollback
+    return bool(success and critical and all(counts[track] >= n for track, n in MINIMUM.items())), rollback
 
 
 def main() -> None:
@@ -52,7 +52,7 @@ def main() -> None:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
         for name, n in counts.items():
             print(f"- {name} " + (f"{n} passed" if n else "failed or incomplete"), file=summary)
-        print("\n".join(cad_lines(REPORT / "l2/onprod_live32/live_27_audit.json")), file=summary, flush=True)
+        summary.flush()
         if rollback:
             print("- Policy 2A traffic rollback requested", file=summary, flush=True)
             subprocess.run([sys.executable, "src/deploy/cloudbuild/release.py", "rollback"], check=True)
