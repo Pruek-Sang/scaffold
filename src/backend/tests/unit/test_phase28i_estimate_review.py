@@ -2602,7 +2602,8 @@ def test_auto_comparable_pricing_covers_missing_rates_and_rb_s01_eb_01_without_d
     ]
     data.calc_results["boq"]["items"] = measured_items
     data.calc_results["electrical"] = {
-        "circuits": [{"circuit_id": "C-10", "load_type": "water_heater", "unit_power_w": 6500, "quantity": 1}],
+        "circuits": [{"circuit_id": "C-10", "load_type": "water_heater", "unit_power_w": 6500, "quantity": 1,
+                      "branch_route": {"method": "ceiling_run_one_riser", "boxes": [[1100, 1200, 2500]]}}],
         "coordination_devices": [{"id": "L-01", "type": "light", "label": "L1"}],
     }
     data.calc_results["hvac"] = {

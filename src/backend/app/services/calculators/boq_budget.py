@@ -128,24 +128,59 @@ def _unbilled_rate(
             key = ref.removeprefix("unbilled.")
             found = site_pipes.get(key) or []
             if found and any([p.get("material"), p.get("diameter_mm")] != [default_mat, default_dn] for p in found):
-                first = found[0]
-                rate_code, exact = _nearest_pipe_code(first.get("material") or "PVC", first.get("diameter_mm"), default_code)
-                basis += (
-                    f" · เทียบท่อ {first.get('material') or 'PVC'} DN{first.get('diameter_mm')} "
-                    + ("ตรงขนาด" if exact else "ขนาดใกล้เคียง รอใบเสนอราคา")
-                )
+                lengths: dict[str, Decimal] = {}
+                components: list[str] = []
+                for pipe in found:
+                    material = pipe.get("material") or "PVC"
+                    dn = pipe.get("diameter_mm")
+                    code, exact = _nearest_pipe_code(material, dn, default_code)
+                    if [pipe.get("material"), dn] == [default_mat, default_dn]:
+                        code, exact = default_code, bool(default_mat)
+                    length = Decimal(str(pipe.get("length_m", row["quantity"] if len(found) == 1 else 0)))
+                    if not length.is_finite() or length <= 0:
+                        raise ValueError(f"Invalid pipe length for {ref}")
+                    lengths[code] = lengths.get(code, Decimal(0)) + length
+                    match = "ตรงขนาด" if exact else "ขนาดใกล้เคียง"
+                    components.append(f"{material} DN{dn} {length} ม. {code} ({match})")
+                total_length = sum(lengths.values(), Decimal(0))
+                if abs(total_length - Decimal(str(row["quantity"]))) > Decimal("0.001"):
+                    raise ValueError(f"Pipe lengths disagree with quantity for {ref}")
+                rates = {code: regional(code) for code in sorted(lengths)}
+                if len({p["vat_basis"] for p in rates.values()}) != 1:
+                    raise ValueError(f"Incompatible VAT basis for {ref}")
+                price = dict(next(iter(rates.values())))
+                if len(rates) > 1:
+                    price["code"] = "+".join(rates)
+                    for field in ("source", "version", "origin", "url"):
+                        values = sorted({str(p[field]) for p in rates.values() if p.get(field)})
+                        if values:
+                            price[field] = " · ".join(values)
+                    for field in ("material", "labor"):
+                        weighted = sum((lengths[code] * p[field] for code, p in rates.items()), Decimal(0))
+                        price[field] = weighted / total_length
+                price["pricing_tier"] = "AUTO_COMPARABLE"
+                return price, basis + " · เทียบท่อ " + " / ".join(sorted(components))
         return regional(rate_code), basis + (
             " เทียบ PVC 1 นิ้ว รอเลือกวัสดุ" if ref == "unbilled.site_incoming" and rate_code == default_code else "")
     if ref == "unbilled.pile":
         pile = book["pile"]
         count = Decimal(str(row["quantity"]))
-        driving = min(max(Decimal(pile["driving_min"]), Decimal(pile["driving_each"]) * count), Decimal(pile["driving_max"]))
+        def driving_charge(n: Decimal) -> Decimal:
+            if not n:
+                return Decimal(0)
+            return min(max(Decimal(pile["driving_min"]), Decimal(pile["driving_each"]) * n),
+                       Decimal(pile["driving_max"]))
+
+        paid = Decimal(str(row.get("project_billed_count") or 0)) if book.get("auto_comparable") else Decimal(0)
+        driving = driving_charge(count + paid) - driving_charge(paid)
         basis = pile["note"]
+        if paid:
+            basis += f" · สมมติ {paid} ต้นที่มีราคาแล้วรวมค่าตอกตามอัตราเดียวกัน หักค่าตอกส่วนนี้ครั้งเดียว"
         if book.get("auto_comparable") and pile_loads and any(
                 abs(load - float(pile["safe_load_kn"])) > 0.05 for load in pile_loads):
             loads_text = ", ".join(f"{load:g}" for load in pile_loads)
             basis = (f"{basis} · เทียบราคาอัตโนมัติ (แบบใช้กำลังรับน้ำหนัก {loads_text} kN/ต้น "
-                     f"ต่างจากสมมติฐาน {pile['safe_load_kn']:g} kN/ต้น) รอผลเจาะดินและใบเสนอราคา")
+                     f"ต่างจากสมมติฐาน {pile['safe_load_kn']:g} kN/ต้น)")
         return dict(shared, code=pile["code"], source=pile["source"], url=pile["url"], note=pile["note"],
                     material=Decimal(pile["material"]), labor=driving / count), basis
     if ref in book.get("accessories", {}):
@@ -587,6 +622,29 @@ def _auto_comparable_pending(
     unit = str(row.get("unit") or "").strip().lower()
     ref = str(row.get("ref") or "")
 
+    aliases = {"ea": "each", "set": "each", "m²": "m2", "m³": "m3"}
+    unit = aliases.get(unit, unit)
+    source_unit = str(source.get("unit") or unit).strip().lower()
+    if aliases.get(source_unit, source_unit) != unit:
+        return None
+    if kind in {"branch_breaker", "distribution_panel", "air_conditioner", "pump", "water_heater",
+                "ventilation_fan", "door"} or section in {"branch_protection", "panel", "doors"}:
+        accepted = {"each"}
+    elif kind == "window" or section == "windows":
+        accepted = {"each", "m2"}
+    elif kind == "wall_head_joint" or section in {"wiring", "conduit", "piping", "wall_head_joint"}:
+        accepted = {"m"}
+    elif kind == "concrete" or section.endswith("_concrete") or section == "concrete":
+        accepted = {"m3"}
+    elif kind == "rebar" or section in {"rebar_round", "rebar_deformed"}:
+        accepted = {"kg"}
+    elif section == "fixtures":
+        accepted = {"each", "room"}
+    else:
+        accepted = {"m2"}
+    if unit not in accepted:
+        return None
+
     if kind == "branch_breaker" or section == "branch_protection":
         prot = source.get("required_protection") if isinstance(source.get("required_protection"), dict) else {}
         is_mcb = str(prot.get("type") or "").upper() == "MCB" or prot.get("requires_rcd") is False
@@ -632,12 +690,13 @@ def _auto_comparable_pending(
 
     if kind == "water_heater":
         eq = equipment_price_snapshot()["heater_install"]
+        separate = source.get("install_priced_separately") is True
         return dict(
-            code="ELEC-WATER-HEATER-COMP", source="HomePro · Panasonic DH-3WL2TW 3,500 W + ค่าติดตั้งมาตรฐาน",
+            code="ELEC-WATER-HEATER-COMP", source="HomePro · Panasonic DH-3WL2TW 3,500 W",
             url="https://www.homepro.co.th/p/1329359", version=equipment_price_snapshot()["version"],
             origin="bundled", vat_basis="VAT_INCLUDED",
-            material=Decimal("2390"), labor=Decimal(str(eq["amount"])),
-        ), "เทียบราคาอัตโนมัติเครื่องทำน้ำอุ่นพร้อมค่าติดตั้ง รอใบเสนอราคาตรงรุ่น"
+            material=Decimal("2390"), labor=Decimal(0) if separate else Decimal(str(eq["amount"])),
+        ), ("ราคาเทียบเฉพาะเครื่อง แยกค่าติดตั้งตามวงจร" if separate else "ราคาเทียบเครื่องทำน้ำอุ่นพร้อมติดตั้ง")
 
     if kind == "ventilation_fan":
         fan = fan_price_snapshot()
@@ -713,8 +772,25 @@ def _auto_comparable_pending(
     if kind == "wall_type" or section == "masonry":
         return rate("ARCH-WALL-AAC-150"), "เทียบราคาอัตโนมัติงานก่อผนัง 150 มม. รอใบเสนอราคา"
 
-    if section in {"wiring", "conduit"}:
-        return rate("ELEC-THW-25"), "เทียบราคาอัตโนมัติงานสายและท่อร้อยสายไฟฟ้า รอใบเสนอราคา"
+    if section == "wiring" and unit == "m":
+        sizes = {2.5: "ELEC-THW-25", 4: "ELEC-THW-40", 10: "ELEC-THW-10", 16: "ELEC-THW-16"}
+        try:
+            area = float(catalog_code.removeprefix("ELEC-CABLE-THW-").removesuffix("MM2"))
+        except ValueError:
+            area = 2.5
+        nearest = min(sizes, key=lambda a: (abs(area - a), -a))
+        return rate(sizes[nearest]), f"เทียบราคาสาย THW {nearest:g} ตร.มม. ต่อเมตร"
+    if section == "conduit" and unit == "m":
+        equipment = spec.get("equipment_price_reference") or equipment_price_snapshot(5)
+        if not (equipment.get("communication") or {}).get("conduit"):
+            equipment = equipment_price_snapshot(5)
+        pipe = equipment["communication"]["conduit"]
+        per_m = (Decimal(str(pipe["length_amount"])) / Decimal(str(pipe["length_m"]))).quantize(
+            _CENT, rounding=ROUND_HALF_UP)
+        return dict(code="ELEC-CONDUIT-PVC-20MM", source=pipe["source"], url=pipe["url"],
+                    version=equipment["version"], origin="bundled", vat_basis=equipment["vat_basis"],
+                    material=per_m, labor=Decimal(0), note=pipe["note"]), (
+            f"เทียบราคาท่อ PVC 20 มม. {pipe['length_amount']} บาทต่อ {pipe['length_m']} ม. เฉพาะค่าวัสดุ")
 
     if section == "piping":
         return rate("SAN-PVC-2"), "เทียบราคาอัตโนมัติงานท่อสุขาภิบาล รอใบเสนอราคา"
@@ -737,10 +813,12 @@ def _build_pricing_summary(
     foundations = ((data.calc_results.get("civil") or {}).get("civil_v2") or {}).get("foundations") or []
     foundations_piles = int(round(sum(float(r.get("pile_count") or 0) for r in foundations)))
     pile_budget = next((r for r in amounts if r["ref"] == "unbilled.pile"), None)
-    project_pile_refs = [
-        r["ref"] for r in review["prices"]
-        if r.get("unit") == "pile" or "pile" in str(r.get("ref") or "").lower()
-    ]
+    from app.services.generators.unbilled_work import _paid_quantities
+
+    paid_piles = _paid_quantities(data, "pile")
+    project_pile_refs = sorted(paid_piles)
+    billed_count = sum(paid_piles.values())
+    provision_count = int(round(pile_budget["quantity"])) if pile_budget else 0
     ceiling_split: dict[str, dict[str, Any]] = {}
     for code, bucket in (("CEIL-GYP9-STD", "dry_cf1"), ("CEIL-GYP9-MOIST", "humid_cf1m"), ("CEIL-FC4-VENTED", "exterior")):
         matched = [r for r in amounts if r["code"] == code]
@@ -787,10 +865,12 @@ def _build_pricing_summary(
         "pile_reconciliation": {
             "foundations_pile_count": foundations_piles,
             "project_billed_refs": project_pile_refs,
-            "unbilled_priced_count": int(round(pile_budget["quantity"])) if pile_budget else 0,
+            "project_billed_count": billed_count,
+            "unbilled_priced_count": provision_count,
+            "excess_count": max(0, billed_count - foundations_piles),
             "unbilled_total_thb": pile_budget["total_price_thb"] if pile_budget else 0.0,
             "safe_load_kn_values": pile_loads,
-            "double_count_prevented": True,
+            "double_count_prevented": billed_count + provision_count == foundations_piles,
         },
         "ceiling_split": ceiling_split,
         "roof_steel_reconciliation": {
@@ -849,6 +929,16 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     seen = {r["ref"] for r in review["prices"]}
     measured = (data.calc_results.get("boq") or {}).get("items") or []
     measured_by_id = {str(r.get("quantity_evidence_id") or ""): r for r in measured if r.get("quantity_evidence_id")}
+    if auto_comparable and "equipment_price_reference" in spec:
+        circuits = (data.calc_results.get("electrical") or {}).get("circuits") or []
+        installations = {f"electrical.circuits[{c['circuit_id']}].quantity": c["quantity"] for c in circuits
+                         if c.get("load_type") == "water_heater"}
+        for key, item in measured_by_id.items():
+            if item.get("kind") == "water_heater":
+                fields = {r.get("source_field") for r in item.get("quantity_source_refs") or []}
+                separate = bool(fields and fields <= installations.keys()
+                                and sum(installations[f] for f in fields) == item.get("quantity"))
+                measured_by_id[key] = dict(item, install_priced_separately=separate)
     kinds = {r.get("kind") for r in measured}
     wet_doors = _wet_doors(spec, measured)
     sourced = _panel_rates(spec, measured, data.calc_results.get("electrical") or {})

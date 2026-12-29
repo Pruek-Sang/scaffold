@@ -47,21 +47,33 @@ def _pile_safe_loads(data: GeneratorInput) -> list[float]:
     return sorted(loads)
 
 
-def _billed_pile_refs(data: GeneratorInput) -> list[str]:
-    """Return existing BOQ refs that already carry pile quantities so piles are never double-counted."""
-    refs: list[str] = []
-    for row in (*(getattr(data, "boq_items", None) or []), *((data.calc_results.get("boq") or {}).get("items") or [])):
-        if not isinstance(row, dict):
+def _paid_quantities(data: GeneratorInput, kind: str) -> dict[str, int]:
+    """Only positive project prices cover measured work. Never count the source register twice."""
+    source = {r.get("quantity_evidence_id"): r for r in (data.calc_results.get("boq") or {}).get("items") or []
+              if isinstance(r, dict) and r.get("quantity_evidence_id")}
+    paid: dict[str, int] = {}
+    for row in getattr(data, "boq_items", None) or []:
+        ref = row.get("quantity_evidence_id")
+        if not ref:
             continue
+        fields = source.get(ref, {})
         unit = str(row.get("unit") or "").strip().lower()
-        kind = str(row.get("kind") or "").strip().lower()
-        section = str(row.get("section") or "").strip().lower()
-        code = str(row.get("catalog_code") or "").strip().upper()
-        if unit == "pile" or kind == "pile" or section == "pile" or code.startswith(("CIV-PILE", "STR-PILE", "PILE-")):
-            ref = str(row.get("quantity_evidence_id") or row.get("description") or code or "boq.pile")
-            if ref not in refs:
-                refs.append(ref)
-    return refs
+        types = {str(row.get(key) or fields.get(key) or "").lower() for key in ("kind", "section")}
+        code = str(row.get("catalog_code") or fields.get("catalog_code") or "").upper()
+        if kind == "pile":
+            match = unit == "pile" or (unit == "each" and (
+                "pile" in types or code.startswith(("CIV-PILE", "STR-PILE", "PILE-"))))
+        else:
+            match = unit == "each" and ("junction_box" in types or code == "JBOX-4X4")
+        if not match:
+            continue
+        qty, rate, amount = (float(row.get(key) or 0) for key in ("quantity", "unit_price_thb", "total_price_thb"))
+        if not qty.is_integer() or not all(math.isfinite(v) and v > 0 for v in (qty, rate, amount)):
+            continue
+        if ref in paid:
+            raise ValueError(f"Duplicate paid {kind} identity {ref}")
+        paid[ref] = int(qty)
+    return paid
 
 
 def _assumed_piles(data: GeneratorInput, safe_load_kn: float) -> bool:
@@ -112,16 +124,12 @@ def _roof_flashing(data: GeneratorInput, geometry: dict[str, Any]) -> dict[str, 
 
 
 def _junction_boxes(data: GeneratorInput) -> list[tuple[str, float]]:
-    """Electrical junction boxes from frozen coordination devices when no bill row carries them (REF30 #13)."""
-    billed_kinds = {
-        str(r.get("kind") or "").strip().lower()
-        for r in (*(getattr(data, "boq_items", None) or []), *((data.calc_results.get("boq") or {}).get("items") or []))
-        if isinstance(r, dict)
-    }
-    if "junction_box" in billed_kinds:
-        return []
-    devices = (data.calc_results.get("electrical") or {}).get("coordination_devices") or []
-    return [(str(d["id"]), 1.0) for d in devices if isinstance(d, dict) and d.get("type") == "light" and d.get("id")]
+    """Use the exact box marks drawn on E4, independently of luminaire count."""
+    from app.services.electrical_route_review import box_ids, routed_circuits
+
+    ids = {mark for circuit in routed_circuits(data.calc_results.get("electrical"))
+           for mark in box_ids(circuit).values()}
+    return [(mark, 1.0) for mark in sorted(ids)]
 
 
 def _site_pipes(data: GeneratorInput) -> dict[str, list[dict[str, Any]]]:
@@ -248,7 +256,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     entry = _entry_parts(data, geometry) if current else {"porch": [], "cladding": []}
     flashing = _roof_flashing(data, geometry) if auto_comparable else {"ridge_cap": [], "valley_gutter": []}
     jboxes = _junction_boxes(data) if auto_comparable else []
-    billed_piles = _billed_pile_refs(data) if auto_comparable else []
+    billed = {kind: _paid_quantities(data, kind) for kind in ("pile", "junction_box")} if auto_comparable else {}
     pile_loads = _pile_safe_loads(data) if auto_comparable else []
     lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
     # Editions 1-2 exclude non-default sizes/loads; edition 3 (auto_comparable) prices every payable item automatically.
@@ -299,13 +307,17 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)
         if quantity > 0 and ref not in absent:
-            if ref == "unbilled.pile" and billed_piles:
+            payments = billed.get(ref.removeprefix("unbilled."), {})
+            paid = sum(payments.values())
+            if paid >= quantity:
                 rows.append(dict(
                     ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
                     status="INCLUDED",
-                    reason=f"รวมในรายการโครงการแล้ว ({', '.join(billed_piles)}) ไม่นับซ้ำ",
+                    reason=f"รวมในรายการโครงการแล้ว ({', '.join(sorted(payments))}) ไม่นับซ้ำ",
                     source_ids=sorted(identity for identity, _value in parts)))
                 continue
+            if paid:
+                quantity -= paid
             priced = bool(book) and ref not in unmatched
             extra_note = ""
             if ref == "unbilled.pile" and auto_comparable and pile_loads and not _assumed_piles(data, book["pile"]["safe_load_kn"]):
@@ -314,6 +326,9 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
             rows.append(dict(
                 ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
                 status="UNPRICED" if priced else "EXCLUDED",
-                reason=f"วัดจากแบบ {len(parts)} จุด " + ("ตั้งราคากลางในงบแล้ว" if priced else "ยังไม่รวมในงบ") + f"{extra_note} รอ{missing}",
+                reason=(f"วัดจากแบบ {len(parts)} จุด " + ("ตั้งราคากลางในงบแล้ว" if priced else "ยังไม่รวมในงบ")
+                        + extra_note + (f" หักที่มีราคาแล้ว {paid} ตามทะเบียนโครงการ" if paid else "")
+                        + ("" if auto_comparable and priced else f" รอ{missing}")),
+                **({"project_billed_count": paid} if paid else {}),
                 source_ids=sorted(identity for identity, _value in parts)))
     return rows
