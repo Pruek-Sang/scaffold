@@ -209,6 +209,19 @@ def panel_findings(folder):
                    if panel["placement_review"]["status"] != "plan_screened"})
 
 
+def dwg_findings(folder):
+    """Each DXF needs a DWG copy that the server reopened with the same content."""
+    import zipfile
+
+    with zipfile.ZipFile(folder / "FLR-PLAN-DXF.zip") as archive:
+        names = archive.namelist()
+        drawings = {Path(name).stem for name in names if name.lower().endswith(".dxf")}
+        copies = {Path(name).stem for name in names if name.startswith("native/") and name.endswith(".dwg")}
+        trace = json.loads(archive.read("native/trace.json")) if "native/trace.json" in names else []
+    return sorted([f"{row['file']} {row.get('reason')}" for row in trace if row["status"] != "REOPENED"]
+                  + [f"{name} has no DWG copy" for name in drawings - copies])
+
+
 def main(family, hand, out):
     watch = Watch(os.getenv("PY_SPY"))
     watch.start()
@@ -231,7 +244,8 @@ def main(family, hand, out):
                     extension = record["file_format"]
                     (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
                 result["versions"][-1].update(foundations=foundation_findings(folder),
-                                               panel=panel_findings(folder), reading=reader_findings(folder))
+                                               panel=panel_findings(folder), dwg=dwg_findings(folder),
+                                               reading=reader_findings(folder))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
@@ -243,7 +257,7 @@ def main(family, hand, out):
     (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
     print(json.dumps(result, indent=1))
     promoted = [v["promotion"] for v in result["versions"]] == [None, "promoted", "promoted"]
-    sound = all(v.get("foundations") == [] == v.get("panel") and v["reading"]["pages"] > 0
+    sound = all(v.get("foundations") == [] == v.get("panel") == v.get("dwg") and v["reading"]["pages"] > 0
                 and v["reading"]["text_cells"] > 0 and not v["reading"]["issues"] for v in result["versions"])
     return 0 if promoted and sound and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
 
