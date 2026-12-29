@@ -254,7 +254,7 @@ def _clear_soil_stack(
                 lo < end + OPENING_EDGE_CLEARANCE_M and hi > start - OPENING_EDGE_CLEARANCE_M for lo, hi in spans):
             result.append(op)
         else:
-            result.append(replace(op, position_along_wall_m=start, source_rule="SC-2F-HIP/soil-stack-window-v1"))
+            result.append(replace(op, position_along_wall_m=start, source_rule="soil-stack-window-v1"))
     return result
 
 
