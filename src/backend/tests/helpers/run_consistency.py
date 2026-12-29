@@ -3,6 +3,7 @@ from collections import Counter
 from decimal import Decimal
 import io
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -206,7 +207,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert response.status_code == 202
             return response.json()
 
-        records = await issued_exports(run_id, available, get=listed, start=issue)
+        # The web allows 300 seconds for one document, so keep the drawing time of each one as evidence.
+        times = [logging.getLogger(f"scaffold.{name}") for name in ("services.exports", "generators.dxf")]
+        levels = [log.level for log in times]
+        handler = logging.FileHandler(directory / f"render-times-{case}.log", encoding="utf8") if directory else logging.NullHandler()
+        for log in times:
+            log.setLevel(logging.INFO)
+            log.addHandler(handler)
+        try:
+            records = await issued_exports(run_id, available, get=listed, start=issue)
+        finally:
+            for log, level in zip(times, levels, strict=True):
+                log.removeHandler(handler)
+                log.setLevel(level)
+            handler.close()
         # The authenticated downloads below still read and check every file.
         session.expire_all()
         metadata = await _batch_metadata(session, UUID(run_id), {code: records[code] for code in available})
