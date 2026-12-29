@@ -2313,7 +2313,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         assert sum(n for word, n in printed.items() if word.startswith("VF-")) == 2 * fans, (case, title)
                     if title.startswith("COMMUNICATION"):
                         data = calculations["electrical"]["communication_layout"]
-                        printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK|IN)-\d+", w[4]))
+                        printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK|NET)-\d+", w[4]))
                         level = {f"COMMUNICATION PLAN L{f['floor_number']}": f["id"] for f in geometry["floors"]}.get(title)
                         # A plan and its table both name a point. The riser names it once.
                         assert printed == {row["mark"]: 2 if level else 1 for row in [data["rack"], *data["points"]]
