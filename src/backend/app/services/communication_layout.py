@@ -34,7 +34,8 @@ RACK_ROOMS = ("living_room", "family_room", "office", "home_office", "study", "h
               "utility", "bedroom", "master_bedroom")
 WET_ROOMS = frozenset({"bathroom", "toilet", "wc", "kitchen", "laundry", "utility", "storage"})
 CAR_ROOMS = frozenset({"parking", "carport", "garage"})
-KINDS = {"data_tv": "DT", "wifi": "AP", "cctv": "CAM", "entry": "IN"}
+# One mark stands for one part of the whole model. IN-01 is the water entry of the site works.
+KINDS = {"data_tv": "DT", "wifi": "AP", "cctv": "CAM", "entry": "NET"}
 CABLES = {"data_tv": 2, "wifi": 1, "cctv": 1, "entry": 0}  # The provider brings its own fibre.
 OUTLET_HEIGHT_M, RACK_HEIGHT_M, CAMERA_HEIGHT_M = 0.30, 1.80, 2.50
 CAR_CAMERA_HEIGHT_M = round(VEHICLE_CLEAR_MM / 1000 + 0.10, 3)  # Above the height kept free for the vehicle.

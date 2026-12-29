@@ -662,13 +662,15 @@ if (input && output) {
       await dialog.locator('[data-layer="sanitary"]').uncheck();
       await dialog.locator('[data-mode="down"]').click();
       const route = dialog.getByRole("combobox", { name: "เลือกช่วงท่อ" });
-      for (const key of ["conduits", "site"] as const) {
+      for (const key of ["conduits", "site", "communication"] as const) {
         const toggle = dialog.locator(`[data-layer="${key}"]`);
         await toggle.check();
-        const rows =
-          key === "site"
-            ? (scene as Scene).layers.site_routes!
-            : (scene as Scene).layers.conduits!;
+        const { layers } = scene as Scene;
+        const rows = {
+          conduits: layers.conduits!,
+          site: layers.site_routes!,
+          communication: layers.communication_routes!,
+        }[key];
         expect(rows.length).toBeGreaterThan(0);
         await expect(route.locator("option")).toHaveCount(rows.length + 1);
         await capture(key, "overview");

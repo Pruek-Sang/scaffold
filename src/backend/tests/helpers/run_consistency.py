@@ -2608,6 +2608,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert Counter(p["kind"] for p in points) == Counter(totals["points"]), case
             assert {p["id"]: (p["x_m"], p["y_m"]) for p in layers["communication_points"]} == {
                 p["mark"]: (p["x_m"], p["y_m"]) for p in [data["rack"], *points]}, case
+            # The web refuses the whole plan and model when two parts share one code.
+            codes = Counter(row["id"] for key in (
+                "site_nodes", "site_routes", "conduits", "cooling_units", "cooling_routes",
+                "communication_points", "communication_routes") for row in layers.get(key) or [])
+            assert not [code for code, count in codes.items() if count > 1], case
             entry, = (p for p in points if p["kind"] == "entry")
             assert {r["id"]: r["length_m"] for r in layers["communication_routes"]} == {
                 f"{p['mark']}:CD": p["length_m"] for p in points} | {
