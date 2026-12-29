@@ -195,6 +195,7 @@ export type ProjectScheduleResponse = {
   project_id: string;
   project_name: string;
   design_run_id: string | null;
+  run_in_progress?: boolean;
   rows: ProjectScheduleRow[];
 };
 

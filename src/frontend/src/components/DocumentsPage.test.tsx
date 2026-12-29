@@ -135,6 +135,41 @@ describe("DocumentsPage", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("waits in a fresh tab and stops polling once the run completes", async () => {
+    vi.useFakeTimers();
+    const read = vi
+      .spyOn(api, "fetchProjectSchedule")
+      .mockResolvedValueOnce({
+        ...schedule,
+        design_run_id: null,
+        run_in_progress: true,
+        rows: [],
+      })
+      .mockResolvedValue(schedule);
+    const files = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(exportsList);
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(screen.getByText(/กำลังคำนวณแบบร่าง/)).toBeInTheDocument();
+    expect(screen.queryByText(/ยังไม่มีผลคำนวณ/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate all" })).toBeDisabled();
+    expect(files).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5100);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(files).toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("waits for both reads before reporting a missing run or a count of ready files", async () => {
     let confirm!: (value: api.ProjectScheduleResponse) => void;
     let list!: (value: api.ExportRead[]) => void;

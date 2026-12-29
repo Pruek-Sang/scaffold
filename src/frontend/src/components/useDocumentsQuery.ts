@@ -290,6 +290,10 @@ export function useDocumentsQuery(
     ...scheduleOptions,
     enabled: Boolean(projectId),
     refetchOnMount: "always",
+    refetchInterval: ({ state }) => {
+      if (explicitRunId || state.error) return false;
+      return state.data?.run_in_progress ? 5000 : false;
+    },
     // Another tab may have changed the main design while this one was hidden.
     refetchOnWindowFocus: "always",
   });

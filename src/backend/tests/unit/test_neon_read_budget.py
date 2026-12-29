@@ -146,6 +146,36 @@ async def test_canvas_reuses_scoped_spec_and_only_reads_room_array(monkeypatch, 
     assert {"rooms", "architecture", run.id} <= set(params.values())
 
 
+@pytest.mark.parametrize("status", ["pending", "running"])
+async def test_schedule_waits_without_reading_run_payload_or_old_exports(status: str) -> None:
+    project = SimpleNamespace(id=uuid4(), name="HIP")
+    spec = SimpleNamespace(id=uuid4())
+    db = _session(spec, SimpleNamespace(status=status))
+    with patch.object(bundles, "_get_project_or_error", return_value=project):
+        schedule = await bundles.list_project_schedule(db, project.id)
+    assert schedule == {
+        "project_id": str(project.id), "project_name": "HIP",
+        "design_run_id": None, "run_in_progress": True, "rows": [],
+    }
+    assert db.execute.await_count == 2
+    assert "is_latest" in _sql(db, 0)
+    assert "status" in _projection(db, 1)
+    assert "input_snapshot" not in _projection(db, 1)
+    query = db.execute.await_args_list[1].args[0]
+    params = list(query.compile().params.values())
+    assert project.id in params and spec.id in params and "completed" in params
+    assert any(isinstance(p, (tuple, list)) and set(p) == {"pending", "running"} for p in params)
+    # A run whose server died stays "running" for good. It must not hide the last finished run.
+    assert "design_runs.created_at > now() -" in _sql(db, 1)
+    assert bundles.RUN_IN_PROGRESS_LIMIT in params
+
+
+async def test_package_lookup_still_accepts_only_completed_runs() -> None:
+    db = _session(SimpleNamespace(id=uuid4()), None)
+    assert await bundles._get_latest_design_run_or_none(db, uuid4()) is None
+    assert "completed" in db.execute.await_args_list[1].args[0].compile().params.values()
+
+
 async def test_boq_access_loads_one_snapshot_and_rejects_cross_run_reuse() -> None:
     from app.services.exports import ExportService
 

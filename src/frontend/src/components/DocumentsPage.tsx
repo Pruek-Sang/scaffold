@@ -132,7 +132,10 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     : !readOnly || draftsHeld
       ? designRunId
       : null;
-  const inputsHeld = ownVersion ? scheduleQuery.isError : readOnly;
+  const calculating = scheduleQuery.data?.run_in_progress === true;
+  const inputsHeld = ownVersion
+    ? scheduleQuery.isError || calculating
+    : readOnly;
   // Another run or a refusal ends this for good, even when no run follows later.
   if (savedFrom !== null && inputsRun !== savedFrom) setSavedFrom(null);
 
@@ -145,13 +148,16 @@ const DocumentSession: FC<DocumentsPageProps> = ({
   }
 
   // An unanswered schedule does not mean the project needs another calculation.
+  const noResult = calculating
+    ? "กำลังคำนวณแบบร่าง รอผลที่หน้านี้ได้เลย…"
+    : "ยังไม่มีผลคำนวณแบบจำลอง กรุณากลับไปหน้า Brief Mode เพื่อยืนยันข้อมูลและกด Run design model ก่อนสร้างเอกสาร";
   const missingRunReason = designRunId
     ? undefined
     : scheduleQuery.isError
       ? "โหลดข้อมูลรุ่นแบบไม่สำเร็จ กรุณาลองเปิดหน้าเอกสารอีกครั้ง"
       : scheduleQuery.isPending || !scheduleQuery.isFetchedAfterMount
         ? "กำลังตรวจสอบรุ่นแบบของโครงการ…"
-        : "ยังไม่มีผลคำนวณแบบจำลอง กรุณากลับไปหน้า Brief Mode เพื่อยืนยันข้อมูลและกด Run design model ก่อนสร้างเอกสาร";
+        : noResult;
   const fileCount =
     designRunId && exportsQuery.isSuccess
       ? `${documents.filter((doc) => doc.status === "live").length}/${documents.length} รายการ`
@@ -309,7 +315,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
         </aside>
 
         <section className="documents-content" aria-label="Generated documents">
-          {(draftsHeld || (ownVersion && inputsHeld)) && (
+          {(draftsHeld || (ownVersion && scheduleQuery.isError)) && (
             <p role="status">
               อ่านรุ่นปัจจุบันไม่ได้ชั่วคราว ค่าที่กรอกยังอยู่
               แต่แก้หรือส่งไม่ได้จนกว่าจะยืนยันรุ่นนี้ได้{" "}

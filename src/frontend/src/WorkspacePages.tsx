@@ -856,6 +856,8 @@ export function SchedulePage() {
     enabled: Boolean(projectId),
     queryFn: ({ signal }) => fetchProjectSchedule(projectId, signal),
     queryKey: ["project-schedule", projectId],
+    refetchInterval: ({ state }) =>
+      !state.error && state.data?.run_in_progress ? 5000 : false,
   });
 
   const rows = useMemo(
@@ -922,7 +924,14 @@ export function SchedulePage() {
       </section>
       <section className="panel schedule-table-panel">
         {filteredRows.length === 0 ? (
-          <DataState label="No schedule rows" tone="info" />
+          <DataState
+            label={
+              scheduleQuery.data?.run_in_progress
+                ? "กำลังคำนวณแบบร่าง รอผลที่หน้านี้ได้เลย…"
+                : "No schedule rows"
+            }
+            tone="info"
+          />
         ) : (
           <table className="schedule-table">
             <thead>

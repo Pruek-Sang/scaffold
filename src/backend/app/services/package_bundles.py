@@ -5,9 +5,10 @@ import io
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -618,7 +619,17 @@ async def list_project_schedule(
     project_id: uuid.UUID,
 ) -> dict[str, object]:
     project = await _get_project_or_error(db, project_id)
-    design_run = await _get_latest_design_run_or_none(db, project_id)
+    design_run = await _get_latest_design_run_or_none(db, project_id, include_in_progress=True)
+    # A fresh tab cannot observe Brief's mutation. Do not offer an older run
+    # for export while a newer one is being calculated on the current spec.
+    if design_run is not None and design_run.status in ("pending", "running"):
+        return {
+            "project_id": str(project.id),
+            "project_name": project.name,
+            "design_run_id": None,
+            "run_in_progress": True,
+            "rows": [],
+        }
     export_map = await _load_export_index(db, design_run.id) if design_run else {}
 
     floors_result = await db.execute(
@@ -694,11 +705,17 @@ async def _get_project_or_error(db: AsyncSession, project_id: uuid.UUID) -> Proj
     return project
 
 
+# A calculation runs inside one request, which the gateway stops after five minutes. A row
+# still marked running after twice that time lost its server and will never complete.
+RUN_IN_PROGRESS_LIMIT = timedelta(minutes=10)
+
+
 async def _get_latest_design_run_or_none(
     db: AsyncSession,
     project_id: uuid.UUID,
     *,
     include_snapshot: bool = False,
+    include_in_progress: bool = False,
 ) -> DesignRun | None:
     spec_result = await db.execute(
         select(ProjectSpec).options(load_only(ProjectSpec.id, raiseload=True))
@@ -711,7 +728,10 @@ async def _get_latest_design_run_or_none(
     if latest_spec is None:
         return None
 
-    fields = (DesignRun.id, DesignRun.spec_id, DesignRun.created_at, DesignRun.finished_at)
+    fields = (
+        DesignRun.id, DesignRun.spec_id, DesignRun.created_at, DesignRun.finished_at,
+        DesignRun.status,
+    )
     projection = (
         load_only(*fields, DesignRun.input_snapshot, raiseload=True)
         if include_snapshot else load_only(*fields, raiseload=True)
@@ -720,7 +740,16 @@ async def _get_latest_design_run_or_none(
         select(DesignRun).options(projection)
         .where(DesignRun.project_id == project_id)
         .where(DesignRun.spec_id == latest_spec.id)
-        .where(DesignRun.status == "completed")
+        .where(
+            or_(
+                DesignRun.status == "completed",
+                and_(
+                    DesignRun.status.in_(("pending", "running")),
+                    DesignRun.created_at > func.now() - RUN_IN_PROGRESS_LIMIT,
+                ),
+            )
+            if include_in_progress else DesignRun.status == "completed"
+        )
         .order_by(DesignRun.created_at.desc(), DesignRun.id.desc())
         .limit(1)
     )
