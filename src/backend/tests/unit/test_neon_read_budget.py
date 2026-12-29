@@ -137,7 +137,19 @@ async def test_canvas_reuses_scoped_spec_and_only_reads_room_array(monkeypatch, 
     assert result.is_latest is not explicit  # An older run says so, and the page then only reads it.
     assert [f.floor_id for f in result.floors] == [floor.id]
     assert db.execute.await_count == 3
-    assert _projection(db, 0 if explicit else 1) == {"id", "spec_id", "status", "input_snapshot"}
+    run_index = 0 if explicit else 1
+    run_sql = _sql(db, run_index)
+    run_projection = run_sql.split(" FROM ", 1)[0]
+    assert "bim.design_runs.id" in run_projection
+    assert "bim.design_runs.spec_id" in run_projection
+    assert "bim.design_runs.status" in run_projection
+    assert "jsonb_build_object(" in run_projection
+    assert "bim.design_runs.input_snapshot," not in run_projection
+    assert "result_summary" not in run_projection
+    run_params = set(db.execute.await_args_list[run_index].args[0].compile(dialect=postgresql.dialect()).params.values())
+    assert {
+        "architecture_geometry", "civil_method_version", "hip_plan_review", "sanitary_layout", "brief_configuration",
+    } <= run_params
     assert "bim.project_specs.project_id =" in _sql(db, 1 if explicit else 0)
     room_sql = _sql(db, 2)
     assert "input_data" not in room_sql

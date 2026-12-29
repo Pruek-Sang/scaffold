@@ -328,24 +328,41 @@ def bindings(name: str) -> dict[str, str]:
 
 
 def service_bindings(name: str) -> dict[str, str]:
-    """The 3D store is optional and only the isolated test gateway needs it."""
+    """The 3D and document R2 stores are optional and only the isolated test gateway needs them."""
     mapping = bindings(name)
     version = os.environ.get("AGY_R2_SECRET_VERSION", "")
     if name == GATEWAY and agy_test() and version:
         require(bool(re.fullmatch(r"[1-9][0-9]*", version)), "Pin an explicit AGY viewer secret version")
         mapping["SCAFFOLD_AGY_SCENE_R2"] = f"scaffold-agy-scene-r2:{version}"
+    docs_version = os.environ.get("AGY_DOCS_R2_SECRET_VERSION", "")
+    if name == GATEWAY and agy_test() and docs_version:
+        require(bool(re.fullmatch(r"[1-9][0-9]*", docs_version)), "Pin an explicit AGY docs R2 secret version")
+        mapping["SCAFFOLD_AGY_DOCS_R2"] = f"scaffold-agy-docs-r2:{docs_version}"
     return mapping
+
+
+def docs_r2_mode() -> str:
+    """Write mode for the document store. Always explicit, because Cloud Run keeps old variables.
+
+    Without the pinned secret the gateway is told `read_only`, so a mode left by an
+    earlier isolated release never carries over to another target.
+    """
+    if "SCAFFOLD_AGY_DOCS_R2" not in service_bindings(GATEWAY):
+        return "read_only"
+    mode = os.environ.get("AGY_DOCS_R2_MODE") or "dual"
+    require(mode in ("read_only", "dual", "r2_primary"), "Unknown AGY docs R2 mode")
+    return mode
 
 
 def verify_bindings(name: str, container: dict) -> None:
     actual = {}
     for item in container["env"]:
         key = item["name"]
-        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL", "SCAFFOLD_AGY_SCENE_R2"):
+        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL", "SCAFFOLD_AGY_SCENE_R2", "SCAFFOLD_AGY_DOCS_R2"):
             ref = item["valueFrom"]["secretKeyRef"]
             require(key not in actual, "Duplicate secret binding")
             actual[key] = f"{ref['name']}:{ref['key']}"
-    require(actual == service_bindings(name), "Unexpected database, session, Redis or 3D store binding")
+    require(actual == service_bindings(name), "Unexpected database, session, Redis or R2 store binding")
 
 
 def migrate(gateway: dict, image: str, tag: str) -> None:
@@ -554,6 +571,8 @@ def verify_revision(name: str, revision: str, digest: str) -> None:
         if name == GATEWAY:
             values = [e.get("value") for e in container["env"] if e["name"] == "TRUSTED_PROXY_IPS"]
             require(values == ['["169.254.169.126"]'], "Unexpected trusted ingress")
+            modes = [e.get("value") for e in container["env"] if e["name"] == "SCAFFOLD_AGY_DOCS_R2_MODE"]
+            require(modes == [docs_r2_mode()], "Unexpected document store mode")
     if name == GATEWAY:
         require(
             container["resources"]["limits"]["memory"] in {"1Gi", "1024Mi"},
@@ -576,7 +595,10 @@ def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]
         ]
     if name == GATEWAY and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         # Only the direct Cloud Run ingress peer observed on this service.
-        extra.append('--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"]')
+        extra.append(
+            '--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"],'
+            f"SCAFFOLD_AGY_DOCS_R2_MODE={docs_r2_mode()}"
+        )
     if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         extra.append("--set-secrets=" + ",".join(f"{k}={v}" for k, v in service_bindings(name).items()))
     cloud(

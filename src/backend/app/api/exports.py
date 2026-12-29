@@ -31,6 +31,7 @@ from app.security.project_access import (
     require_export_access,
     require_project_access,
 )
+from app.services.export_store import ExportStorageUnavailableError
 from app.services.exports import (
     DOCUMENT_GENERATORS,
     ExportNotFoundError,
@@ -278,6 +279,11 @@ async def download_export(
     except ExportNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    except ExportStorageUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         )
 

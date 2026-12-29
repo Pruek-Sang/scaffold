@@ -438,6 +438,84 @@ def test_3d_binding_requires_explicit_version_on_isolated_gateway(monkeypatch):
     assert key not in r.service_bindings(r.GATEWAY)
 
 
+def test_docs_r2_binding_requires_explicit_version_on_isolated_gateway(monkeypatch):
+    monkeypatch.setenv("AGY_TEST", "true")
+    monkeypatch.setenv("RELEASE_PROVIDER", "github-actions")
+    monkeypatch.setenv("RELEASE_MODE", "deploy")
+    monkeypatch.setenv("DEPLOY_PRODUCTION", "true")
+    key = "SCAFFOLD_AGY_DOCS_R2"
+    monkeypatch.delenv("AGY_DOCS_R2_SECRET_VERSION", raising=False)
+    assert key not in r.service_bindings(r.GATEWAY)
+    monkeypatch.setenv("AGY_DOCS_R2_SECRET_VERSION", "latest")
+    with pytest.raises(RuntimeError):
+        r.service_bindings(r.GATEWAY)
+    monkeypatch.setenv("AGY_DOCS_R2_SECRET_VERSION", "1")
+    assert r.service_bindings(r.GATEWAY)[key] == "scaffold-agy-docs-r2:1"
+    assert all(key not in r.service_bindings(name) for name in (r.RAG, r.WEB))
+    assert key not in r.bindings(r.GATEWAY)
+    monkeypatch.setenv("AGY_TEST", "false")
+    assert key not in r.service_bindings(r.GATEWAY)
+
+
+def test_docs_r2_mode_reaches_only_the_bound_gateway(monkeypatch):
+    for key, value in {"AGY_TEST": "true", "RELEASE_PROVIDER": "github-actions",
+                       "RELEASE_MODE": "deploy", "DEPLOY_PRODUCTION": "true",
+                       "AGY_DOCS_R2_SECRET_VERSION": "1"}.items():
+        monkeypatch.setenv(key, value)
+    # An unset Actions variable arrives as an empty string.
+    monkeypatch.setenv("AGY_DOCS_R2_MODE", "")
+    assert r.docs_r2_mode() == "dual"
+    monkeypatch.setenv("AGY_DOCS_R2_MODE", "r2_primary")
+    assert r.docs_r2_mode() == "r2_primary"
+    monkeypatch.setenv("AGY_DOCS_R2_SECRET_VERSION", "")
+    assert r.docs_r2_mode() == "read_only"
+    monkeypatch.setenv("AGY_DOCS_R2_SECRET_VERSION", "1")
+    monkeypatch.setenv("AGY_TEST", "false")
+    assert r.docs_r2_mode() == "read_only"
+    monkeypatch.setenv("AGY_TEST", "true")
+    monkeypatch.setenv("AGY_DOCS_R2_MODE", "primary")
+    with pytest.raises(RuntimeError):
+        r.docs_r2_mode()
+
+    monkeypatch.setenv("AGY_DOCS_R2_MODE", "dual")
+    calls = []
+    revision = r.GATEWAY + "-t1"
+    states = iter([
+        resource("old"),
+        {"status": {"traffic": [{"revisionName": "old", "percent": 100},
+                                {"revisionName": revision, "tag": "t1", "url": "https://t1.run.app"}]}},
+    ])
+    monkeypatch.setattr(r, "service", lambda name: next(states))
+    monkeypatch.setattr(r, "cloud", lambda *args: calls.append(args))
+    monkeypatch.setattr(r, "verify_revision", Mock())
+    monkeypatch.setattr(r, "probe", Mock())
+    assert r.candidate(r.GATEWAY, "image", "t1", "old") == (revision, "https://t1.run.app")
+    flags = [arg for arg in calls[0] if arg.startswith("--update-env-vars=")]
+    assert flags == ['--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"],SCAFFOLD_AGY_DOCS_R2_MODE=dual']
+
+
+@pytest.mark.parametrize("live,allowed", [("dual", True), ("read_only", False), (None, False)])
+def test_gateway_revision_must_run_the_requested_docs_mode(monkeypatch, live, allowed):
+    for key, value in {"AGY_TEST": "true", "RELEASE_PROVIDER": "github-actions",
+                       "RELEASE_MODE": "deploy", "DEPLOY_PRODUCTION": "true",
+                       "AGY_DOCS_R2_SECRET_VERSION": "1", "AGY_DOCS_R2_MODE": "dual"}.items():
+        monkeypatch.setenv(key, value)
+    env = [{"name": k, "valueFrom": {"secretKeyRef": {"name": v.split(":")[0], "key": v.split(":")[1]}}}
+           for k, v in r.service_bindings(r.GATEWAY).items()]
+    env.append({"name": "TRUSTED_PROXY_IPS", "value": '["169.254.169.126"]'})
+    if live:
+        env.append({"name": "SCAFFOLD_AGY_DOCS_R2_MODE", "value": live})
+    monkeypatch.setattr(r, "cloud", lambda *args: {
+        "status": {"conditions": [{"type": "Ready", "status": "True"}], "imageDigest": "digest"},
+        "spec": {"containers": [{"env": env, "resources": {"limits": {"memory": "1Gi"}}}]},
+    })
+    if allowed:
+        r.verify_revision(r.GATEWAY, "rev", "digest")
+    else:
+        with pytest.raises(RuntimeError, match="document store mode"):
+            r.verify_revision(r.GATEWAY, "rev", "digest")
+
+
 @pytest.fixture
 def preview_module(monkeypatch, tmp_path):
     import sys
