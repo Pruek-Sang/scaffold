@@ -327,6 +327,7 @@ export function buildModel(s: Scene, study = true) {
     data_tv: colors.communication!,
     wifi: "#2e7d32",
     cctv: "#b3261e",
+    entry: "#6a1b9a",
     rack: "#37474f",
   };
   for (const [layer, routes] of [
@@ -343,7 +344,12 @@ export function buildModel(s: Scene, study = true) {
             ? "#bd7814"
             : colors.conduits;
       // Bare copper is under 1 cm. Draw the wrapped pair, so that it can be seen.
-      const radius = layer === "cooling" ? 0.02 : r.dn_mm / 2000;
+      const radius =
+        layer === "cooling"
+          ? 0.02
+          : layer === "communication"
+            ? Math.max(r.dn_mm / 2000, 0.01)
+            : r.dn_mm / 2000;
       for (let i = 1; i < r.points.length; i++) {
         const m = add(
           metricCylinder(r.points[i - 1]!, r.points[i]!, radius),

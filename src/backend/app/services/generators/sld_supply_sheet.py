@@ -86,6 +86,8 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
     bus, ways = basis["bus_rating_a"]["value"], basis["usable_ways"]["value"]
     main, load = topology.main_breaker_a, topology.main_current_a
     used = sum(len(slots) for slots in topology.panel_layout.get("circuit_slots", {}).values())
+    surge = electrical.get("surge_protection")
+    held = len(((surge or {}).get("place") or {}).get("spare_ways") or [])
     unplaced = topology.panel_layout.get("unplaced_circuit_ids") or []
     wrong, waiting = protection_problems(topology)
     heaters = [c for c in topology.circuits if c.load_type == "water_heater"]
@@ -111,7 +113,8 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
          WAIT if bus is None else KEEP if bus >= main else FIX, "ยืนยันกับรุ่นตู้ที่เลือก"],
         ["โหลดรายเฟสหลังคิดดีมานด์", phases or "ไม่มีค่ารายเฟส", KEEP if phases else WAIT,
          "เฟสที่มากที่สุดใช้เทียบกับเมน" if topology.phase_count == 3 else "ระบบหนึ่งเฟส"],
-        ["ช่องตู้", "ไม่มีผังช่อง" if ways is None or not used else f"ทั้งหมด {ways} ใช้ {used} ว่าง {ways - used}",
+        ["ช่องตู้", "ไม่มีผังช่อง" if ways is None or not used else f"ทั้งหมด {ways} ใช้ {used} "
+         + (f"SPD {held} " if held else "") + f"ว่าง {ways - used - held}",
          WAIT if ways is None or not used else FIX if unplaced or used > ways else KEEP,
          "วงจรที่ยังไม่มีช่อง " + " ".join(unplaced) if unplaced and used else "ช่องว่างไม่ใช่กำลังไฟสำรอง"],
         ["โหลด CB และสาย ทุกวงจร",
@@ -141,9 +144,18 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
          + (f" ข้อมูลไม่ครบ {' '.join(unknown)}" if unknown else ""),
          drop_state, "วัดถึงปลายทางที่ไกลสุดของวงจร ยังไม่รวมสายป้อนจากมิเตอร์"],
     ]
-    if "communication_layout" in electrical:
-        rows.append(["อุปกรณ์กันไฟกระชาก (SPD)", "ไม่มีในตู้ของ Run", WAIT,
-                     "วิศวกรเลือกชนิด พิกัด ตัวป้องกัน และช่องตู้ ให้เข้ากับสายดินและตู้ที่ซื้อ"])
+    if surge:
+        cb, place = surge["breaker"], surge["place"]
+        rows.append(["อุปกรณ์กันไฟกระชาก (SPD)",
+                     f"{surge['type']} {surge['name']} In {surge['in_ka']} kA Imax {surge['imax_ka']} kA "
+                     f"Uc {surge['uc_v']} V Up {surge['up_kv']:g} kV", KEEP, "รุ่นตั้งต้นของแบบร่าง " + " ".join(surge["holds"])])
+        rows.append(["เบรกเกอร์และช่องของ SPD", f"{cb['name']} ใช้ {surge['total_modules']} โมดูล " + (
+            "ยังไม่มีช่องติดกันในตู้" if place is None else
+            f"แถว {place['row']} โมดูล {place['first_module']} ถึง {place['last_module']}"),
+            WAIT if place is None else KEEP,
+            "ใช้กล่องแยกข้างตู้ หรือเลือกตู้ที่มีช่องพอ" if place is None else
+            f"CB นี้ {cb['amps']} A ไม่เล็กกว่าเมน {main:g} A วิศวกรตรวจลำดับการตัด" if cb["amps"] >= main else
+            "เบรกเกอร์ตามคู่มือของ SPD"])
     lost = sorted((electrical.get("unresolved_terminals") or {}).keys())
     if lost:
         rows.append(["วงจรที่ยังไม่มีแนว", " ".join(lost), WAIT, "ไม่มีระดับหรือตำแหน่งอุปกรณ์"])

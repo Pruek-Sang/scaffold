@@ -2274,7 +2274,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         assert sum(n for word, n in printed.items() if word.startswith("VF-")) == 2 * fans, (case, title)
                     if title.startswith("COMMUNICATION"):
                         data = calculations["electrical"]["communication_layout"]
-                        printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK)-\d+", w[4]))
+                        printed = Counter(w[4] for w in words if re.fullmatch(r"(DT|AP|CAM|RK|IN)-\d+", w[4]))
                         level = {f"COMMUNICATION PLAN L{f['floor_number']}": f["id"] for f in geometry["floors"]}.get(title)
                         # A plan and its table both name a point. The riser names it once.
                         assert printed == {row["mark"]: 2 if level else 1 for row in [data["rack"], *data["points"]]
@@ -2608,8 +2608,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert Counter(p["kind"] for p in points) == Counter(totals["points"]), case
             assert {p["id"]: (p["x_m"], p["y_m"]) for p in layers["communication_points"]} == {
                 p["mark"]: (p["x_m"], p["y_m"]) for p in [data["rack"], *points]}, case
-            assert {r["to"]: r["length_m"] for r in layers["communication_routes"]} == {
-                p["mark"]: p["length_m"] for p in points}, case
+            entry, = (p for p in points if p["kind"] == "entry")
+            assert {r["id"]: r["length_m"] for r in layers["communication_routes"]} == {
+                f"{p['mark']}:CD": p["length_m"] for p in points} | {
+                f"{entry['mark']}:DROP": entry["drop"]["length_m"]}, case
+            # The conduits keep clear of the bodies that the power conduits of this Run keep clear of.
+            assert not [(p["mark"], p["crosses"]) for p in points if p["crosses"]], case
+            lot = Polygon([(v["x_m"], v["y_m"]) for v in sorted(
+                geometry["ancillary_geometry"]["site_boundary_vertices"], key=lambda v: v["vertex_order"])])
+            road, wall = entry["drop"]["path"]
+            assert lot.exterior.distance(Point(road[:2])) < .001 and lot.covers(Point(wall[:2])), case
+            surge = electrical["surge_protection"]
+            assert surge["breaker"]["poles"] == (3 if electrical["phase_count"] == 3 else 2) and surge["place"], case
+            assert surge["place"]["last_module"] - surge["place"]["first_module"] + 1 == surge["total_modules"], case
+            assert {r["ref"]: r["quantity"] for r in run["input_snapshot"]["boq_budget"]["items"]
+                    if r["ref"].startswith("surge.")} == {"surge.spd": 1, "surge.breaker": 1}, case
             wired = [d for d in devices if d["type"] not in {"light"}]
             for p in points:
                 if p["kind"] == "data_tv":

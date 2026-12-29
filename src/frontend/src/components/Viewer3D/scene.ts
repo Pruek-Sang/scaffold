@@ -61,13 +61,16 @@ export type CoolingRoute = CoordinationRoute & {
   system: "refrigerant" | "condensate";
   liquid_mm?: number;
 };
-export type CommunicationKind = "data_tv" | "wifi" | "cctv";
-/** A draft conduit from the rack to one internet, television, WiFi or camera point. */
+export type CommunicationKind = "data_tv" | "wifi" | "cctv" | "entry";
+/** A draft conduit from the rack to one point, or the provider line that reaches the entry point. */
 export type CommunicationRoute = CoordinationRoute & {
   point_id: string;
   system: CommunicationKind;
   cables: number;
 };
+/** The line of the internet provider from the lot boundary. It is not a conduit of the house. */
+export const isProviderLine = (r: CommunicationRoute) =>
+  r.system === "entry" && r.from === "ROAD";
 export interface CommunicationPoint extends Position {
   id: string;
   design_run_id?: string;
@@ -246,15 +249,16 @@ export function invalidRoutes(
     spots.some(
       (p) =>
         !validId(p) ||
-        !["rack", "data_tv", "wifi", "cctv"].includes(p.kind) ||
+        !["rack", "data_tv", "wifi", "cctv", "entry"].includes(p.kind) ||
         ![p.x_m, p.y_m, p.z_m].every(Number.isFinite),
     ) ||
     (s.layers.communication_routes ?? []).some(
       (r) =>
         !Number.isInteger(r.cables) ||
-        r.cables <= 0 ||
+        r.cables < (r.system === "entry" ? 0 : 1) ||
         !spots.some((p) => p.id === r.point_id && p.kind === r.system) ||
-        !spots.some((p) => p.id === r.from && p.kind === "rack"),
+        (!isProviderLine(r) &&
+          !spots.some((p) => p.id === r.from && p.kind === "rack")),
     )
   )
     return true;

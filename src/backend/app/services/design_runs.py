@@ -1885,13 +1885,19 @@ async def execute_design_run(
                     if runtime_snapshot.get("equipment_edition"):
                         runtime_snapshot["luminaire_budget_version"] = 1
                     from app.services.communication_layout import communication_layout
+                    from app.services.electrical_choices import surge_protection
 
                     frame = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
                     points = communication_layout(
                         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], coordination_devices, run_id=str(run.id),
                         columns=[(float(c["x_m"]), float(c["y_m"])) for c in frame
                                  if isinstance(c, dict) and "x_m" in c and "y_m" in c],
+                        run_levels=calc_dict["electrical"].get("branch_run_levels"),
+                        obstacles=calc_dict["electrical"].get("branch_obstacles"),
                     )
+                    surge = surge_protection(calc_dict["electrical"])
+                    if surge:
+                        calc_dict["electrical"]["surge_protection"] = surge
                     if points:
                         calc_dict["electrical"]["communication_layout"] = points
                         waiting = [points["missing"]] if points.get("missing") else [

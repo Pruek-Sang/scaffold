@@ -1,4 +1,4 @@
-"""Preliminary internet, television, WiFi and camera points of one Run, with their cable lengths.
+"""Preliminary internet entry, internet, television, WiFi and camera points of one Run, with their cable lengths.
 
 Everything is read from the rooms, walls, openings and placed electrical devices of the Run, so a room
 swap moves the points with the rooms. Nothing here depends on the name of a house. The points add no
@@ -13,9 +13,15 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon
 
+from app.services.calculators.conduit_detour import (
+    TICKS_PER_MM, bodies_crossed, clear_path, read_obstacles, read_open_air, read_rooms,
+)
 from app.services.calculators.wall_span_ledger import free_wall_intervals
+from app.services.electrical_choices import CABLE_SPARE as SPARE, INTERNET_ENTRY
 from app.services.exhaust_fans import WALL_OFFSET_M, stair_outlines
-from app.services.split_ac_layout import OPEN_ROOMS, LayoutInputMissing, _Outline, _host, _polygon, _wall_axis
+from app.services.split_ac_layout import (
+    OPEN_ROOMS, LayoutInputMissing, _front_normal, _host, _Outline, _polygon, _wall_axis,
+)
 
 SCHEMA = "scaffold.communication_layout/1"
 XY = tuple[float, float]
@@ -27,26 +33,27 @@ RACK_ROOMS = ("living_room", "family_room", "office", "home_office", "study", "h
               "utility", "bedroom", "master_bedroom")
 WET_ROOMS = frozenset({"bathroom", "toilet", "wc", "kitchen", "laundry", "utility", "storage"})
 CAR_ROOMS = frozenset({"parking", "carport", "garage"})
-KINDS = {"data_tv": "DT", "wifi": "AP", "cctv": "CAM"}
-CABLES = {"data_tv": 2, "wifi": 1, "cctv": 1}
+KINDS = {"data_tv": "DT", "wifi": "AP", "cctv": "CAM", "entry": "IN"}
+CABLES = {"data_tv": 2, "wifi": 1, "cctv": 1, "entry": 0}  # The provider brings its own fibre.
 OUTLET_HEIGHT_M, RACK_HEIGHT_M, CAMERA_HEIGHT_M = 0.30, 1.80, 2.50
 OUTLET_GAP_M, RACK_GAP_M, LIGHT_GAP_M = 0.25, 0.45, 0.60
 OUTLET_HALF_M, RACK_HALF_M = 0.10, 0.30
 COLUMN_HALF_M = 0.15
 STEP_M = 0.10
-SPARE = 0.10
+FACE_OFFSET_M = 0.09  # From the outer face of the wall.
 ASSUMPTIONS = {
     "cable": "Cat6 UTP, one cable per device and two per internet/TV outlet, each run back to the rack",
     "conduit": "1/2 in uPVC, one conduit per point",
-    "heights_m": {"outlet": OUTLET_HEIGHT_M, "rack": RACK_HEIGHT_M, "camera": CAMERA_HEIGHT_M},
+    "heights_m": {"outlet": OUTLET_HEIGHT_M, "rack": RACK_HEIGHT_M, "camera": CAMERA_HEIGHT_M,
+                  "internet_entry": INTERNET_ENTRY["wall_height_m"], "line_at_boundary": INTERNET_ENTRY["boundary_height_m"]},
     "gap_from_power_m": OUTLET_GAP_M,
-    "length": f"square distance at ceiling level with both drops, {SPARE:.0%} spare cable, not a coordinated route",
+    "length": f"square route over the ceiling, clear of the beams, columns, pipes and stairs of the Run, {SPARE:.0%} spare cable",
     "basis": "draft of this program after an owner-supplied example of a data and CCTV riser, not a code value",
 }
 HOLDS = [
     "เจ้าของบ้านยืนยันจำนวนจุด ตำแหน่งทีวี และจุดที่ต้องการกล้อง",
-    "ผู้ให้บริการอินเทอร์เน็ตยืนยันจุดนำสายเข้าบ้าน",
-    "ตรวจแนวท่อจริงกับคาน ท่อน้ำ และท่อไฟฟ้าก่อนฝังท่อ",
+    "ผู้ให้บริการอินเทอร์เน็ตยืนยันเสาต้นทาง จุดนำสายเข้าบ้าน และความสูงสาย",
+    "แนวท่อหลบคาน เสา ท่อน้ำ และบันไดในแบบแล้ว ช่างตรวจกับท่อไฟฟ้าและหน้างานก่อนฝังท่อ",
     "ตู้พักสายใช้เต้ารับเดิมข้างตู้ ตรวจโหลดของอุปกรณ์ที่ซื้อกับวงจรนั้นก่อนใช้",
 ]
 
@@ -173,8 +180,12 @@ def _cameras(geometry: Mapping[str, Any], floor_id: str, outline: _Outline, shap
 
 def communication_layout(
     geometry: Mapping[str, Any], devices: Iterable[Mapping[str, Any]], *, run_id: str, columns: Sequence[XY] = (),
+    run_levels: Mapping[str, float] | None = None, obstacles: Mapping[str, Any] | None = None,
 ) -> Row | None:
-    """Place the points of every floor and the rack that all cables return to. None without placed outlets."""
+    """Place the points of every floor and the rack that all cables return to. None without placed outlets.
+
+    `run_levels` and `obstacles` are the frozen records that the power conduits of the same Run follow.
+    """
     devices = [d for d in devices if d.get("room_id")]
     outlets = [d for d in devices if d["type"] == "receptacle"]
     if not outlets or not geometry.get("rooms") or not geometry.get("walls"):
@@ -183,13 +194,14 @@ def communication_layout(
                  "assumptions": ASSUMPTIONS, "holds": HOLDS}
     sign = -1.0 if (geometry.get("pilot_layout") or {}).get("mirror_x") is True else 1.0
     try:
-        return {**head, **_place(geometry, devices, outlets, columns, sign)}
+        return {**head, **_place(geometry, devices, outlets, columns, sign, run_levels, obstacles)}
     except LayoutInputMissing as error:
         return {**head, "rack": None, "points": [], "gaps": [], "missing": str(error)}
 
 
 def _place(geometry: Mapping[str, Any], devices: Sequence[Mapping[str, Any]], outlets: Sequence[Mapping[str, Any]],
-           columns: Sequence[XY], sign: float) -> Row:
+           columns: Sequence[XY], sign: float, run_levels: Mapping[str, float] | None,
+           obstacles: Mapping[str, Any] | None) -> Row:
     floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
     kinds = {str(r["id"]): _kind(r) for r in geometry["rooms"]}
     names = {str(r["id"]): str(r["name"]) for r in geometry["rooms"]}
@@ -252,10 +264,16 @@ def _place(geometry: Mapping[str, Any], devices: Sequence[Mapping[str, Any]], ou
         here.sort(key=lambda row: (round(sign * row["x_m"], 3), round(row["y_m"], 3)))
         if floor is ground:
             own = {key: shapes[key] for key in on_floor[fid]}
-            here += [{**row, "kind": "cctv"} for row in _cameras(geometry, fid, outline, own, kinds, sign)]
+            cameras = [{**row, "kind": "cctv"} for row in _cameras(geometry, fid, outline, own, kinds, sign)]
+            here += cameras
+            try:
+                here.append(_internet_entry(geometry, floor, outline, rack, spans[fid], cameras, own, kinds, sign))
+            except LayoutInputMissing as error:
+                gaps.append({"kind": "entry", "room_id": None, "floor_id": fid, "reason": f"จุดนำสายเน็ตเข้าบ้าน {error}"})
         for row in here:
-            path = _path(row, floor, rack, ground, lights)
+            path = _path(row, floor, rack, ground, lights, run_levels, obstacles)
             points.append({**row, "floor_id": fid, "cables": CABLES[row["kind"]], "path": path,
+                           "crosses": bodies_crossed(path, obstacles) if path else [],
                            "length_m": round(math.fsum(math.dist(a, b) for a, b in pairwise(path)), 3) if path else None})
     counts = dict.fromkeys(KINDS, 0)
     for point in points:
@@ -264,23 +282,71 @@ def _place(geometry: Mapping[str, Any], devices: Sequence[Mapping[str, Any]], ou
     return {"rack": rack, "points": points, "gaps": gaps, "quantities": quantities(points)}
 
 
-def _path(point: Row, floor: Mapping[str, Any], rack: Row, ground: Mapping[str, Any],
-          lights: Sequence[Mapping[str, Any]]) -> list[list[float]] | None:
-    """Up from the rack to the ceiling of the floor, square across, then to the point. House levels in metres."""
+def _internet_entry(geometry: Mapping[str, Any], ground: Mapping[str, Any], outline: _Outline, rack: Row,
+                    spans: Sequence[LineString], cameras: Sequence[Row], shapes: Mapping[str, Polygon],
+                    kinds: Mapping[str, str], sign: float) -> Row:
+    """A place on the outer wall that faces the road, close to the rack, and the provider's line from the lot boundary.
+
+    A place whose line would pass over or through a part of the house is only taken when there is no other.
+    """
+    site = sorted((geometry.get("ancillary_geometry") or {}).get("site_boundary_vertices") or [],
+                  key=lambda row: row["vertex_order"])
+    _lot, (nx, ny) = _front_normal(site)
+    corner = next(_xy(row) for row in site if (row.get("properties") or {}).get("is_road_frontage"))
+    bodies = [_Outline(geometry, floor["id"]).everything for floor in geometry["floors"]]
+    turns = [Point(point) for point in outline.ring.coords]
+    ranked = []
+    for step in range(-32, 33):
+        x, y = rack["x_m"] - ny * step * 0.25, rack["y_m"] + nx * step * 0.25
+        if not outline.body.covers(Point(x, y)):
+            continue
+        ray = LineString([(x, y), (x + nx * 100, y + ny * 100)])
+        met = ray.intersection(outline.ring)
+        reach = max((float(ray.project(Point(at))) for part in getattr(met, "geoms", [met]) for at in part.coords), default=None)
+        if reach is None:
+            continue
+        face = Point(x + nx * reach, y + ny * reach)
+        u, v = round(face.x + nx * FACE_OFFSET_M, 4), round(face.y + ny * FACE_OFFSET_M, 4)
+        run = (corner[0] - u) * nx + (corner[1] - v) * ny
+        if (run <= 0 or min(face.distance(turn) for turn in turns) < 0.30
+                or any(face.distance(span) < INTERNET_ENTRY["from_opening_m"] for span in spans)
+                or any(math.dist((u, v), _xy(camera)) < INTERNET_ENTRY["from_camera_m"] for camera in cameras)):
+            continue
+        end = u + nx * run, v + ny * run
+        line = LineString([(u + nx * min(run, 0.2), v + ny * min(run, 0.2)), end])
+        over = any(line.intersects(body) for body in bodies)
+        ranked.append(((over, abs(step), round(sign * u, 3), round(v, 3)), (u, v), end, over))
+    if not ranked:
+        raise LayoutInputMissing("ไม่มีผนังด้านถนนที่ว่าง")
+    _rank, (u, v), end, over = min(ranked, key=lambda item: item[0])
+    level = float(ground["level_z_m"])
+    height = INTERNET_ENTRY["wall_height_m"]
+    drop = [[round(end[0], 4), round(end[1], 4), round(level + INTERNET_ENTRY["boundary_height_m"], 4)],
+            [u, v, round(level + height, 4)]]
+    inside = min((key for key in shapes if kinds[key] not in OPEN_ROOMS),
+                 key=lambda key: (round(shapes[key].distance(Point(u - nx * 0.35, v - ny * 0.35)), 3), key))
+    return {"id": "IN-ENTRY", "kind": "entry", "room_id": inside, "host_wall_id": None, "x_m": u, "y_m": v,
+            "height_m": height, "drop": {"path": drop, "length_m": round(math.dist(*drop), 3), "over_house": over}}
+
+
+def _path(point: Row, floor: Mapping[str, Any], rack: Row, ground: Mapping[str, Any], lights: Sequence[Mapping[str, Any]],
+          run_levels: Mapping[str, float] | None, obstacles: Mapping[str, Any] | None) -> list[list[float]] | None:
+    """From the rack over the ceiling of the floor to the point, around the bodies of the Run. House levels in metres."""
     heights = [float(light["mounting_height_m"]) for light in lights if light["floor_id"] == floor["id"]]
-    if not heights:
+    run = (run_levels or {}).get(floor["id"], max(heights, default=None))
+    if run is None:
         return None
     level = float(floor["level_z_m"])
-    ceiling = round(level + max(heights), 4)
-    x, y = _xy(rack)
-    u, v = _xy(point)
-    corners = [(x, y, round(float(ground["level_z_m"]) + rack["height_m"], 4)), (x, y, ceiling), (u, y, ceiling),
-               (u, v, ceiling), (u, v, round(level + point["height_m"], 4))]
-    path = [corners[0]]
-    for corner in corners[1:]:
-        if math.dist(corner, path[-1]) > 1e-3:
-            path.append(corner)
-    return [list(corner) for corner in path] if len(path) > 1 else None
+
+    def ticks(*metres: float) -> tuple[int, ...]:
+        return tuple(round(value * 1000 * TICKS_PER_MM) for value in metres)
+
+    start = ticks(*_xy(rack), float(ground["level_z_m"]) + rack["height_m"])
+    end = ticks(*_xy(point), level + point["height_m"])
+    bodies, area = read_obstacles(obstacles)
+    path = clear_path((start[0], start[1], start[2]), (end[0], end[1], end[2]), ticks(level + float(run))[0], bodies, area,
+                      (*read_rooms(obstacles), *read_open_air(obstacles)))
+    return [[value / (1000 * TICKS_PER_MM) for value in corner] for corner in path] if len(path) > 1 else None
 
 
 def quantities(points: Sequence[Mapping[str, Any]]) -> Row:

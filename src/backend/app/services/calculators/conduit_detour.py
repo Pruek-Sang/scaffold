@@ -180,6 +180,13 @@ def clear_path(a: Point, b: Point, run: int, bodies: tuple[Box, ...], area: Area
     return covered or base
 
 
+def bodies_crossed(path: Sequence[Sequence[float]], frozen: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """The recorded bodies that a path in metres still passes through, for a drawing to report."""
+    legs = [(tuple(map(_ticks, p)), tuple(map(_ticks, q))) for p, q in pairwise(path)]
+    return [{"kind": row["kind"], "id": row["id"]} for row in (frozen or {}).get("rows") or []
+            if any(_hits((a[0], a[1], a[2]), (b[0], b[1], b[2]), tuple(row["box"])) for a, b in legs)]
+
+
 def _ticks(metres: float) -> int:
     return round(float(metres) * 1000 * TICKS_PER_MM)
 

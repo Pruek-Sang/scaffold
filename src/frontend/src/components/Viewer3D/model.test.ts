@@ -251,6 +251,32 @@ describe("3D coordination", () => {
     applyView(root, { ...view, communication: true });
     expect(parts.map((part) => part.visible)).toEqual([true, true, true]);
     disposeModel(root);
+    // The provider's line comes from the road, not from the rack.
+    s.layers.communication_points.push({
+      ...spot,
+      id: "IN-01",
+      kind: "entry",
+      x_m: 5,
+    });
+    s.layers.communication_routes.push({
+      id: "IN-01:DROP",
+      point_id: "IN-01",
+      system: "entry",
+      cables: 0,
+      floor_id: "f",
+      from: "ROAD",
+      to: "IN-01",
+      dn_mm: 5,
+      length_m: 5,
+      points: [
+        [8, 1, 5.8],
+        [5, 1, 1.8],
+      ],
+    });
+    expect(() => validateScene(s, "p", "r")).not.toThrow();
+    s.layers.communication_routes[1]!.from = "elsewhere";
+    expect(() => validateScene(s, "p", "r")).toThrow();
+    s.layers.communication_routes.pop();
     s.layers.communication_routes[0]!.system = "wifi";
     expect(() => validateScene(s, "p", "r")).toThrow();
   });
