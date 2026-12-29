@@ -376,7 +376,7 @@ def quantities(points: Sequence[Mapping[str, Any]]) -> Row:
     }
 
 
-def scope_note(layout: Mapping[str, Any] | None, code: str, *, priced: bool = False) -> str:
+def scope_note(layout: Mapping[str, Any] | None, code: str, *, priced: bool = False, below_minimum: bool = False) -> str:
     """The drawn quantity of one optional price scope. The owner still chooses whether to add it."""
     if not layout or not layout.get("points"):
         return ""
@@ -389,6 +389,10 @@ def scope_note(layout: Mapping[str, Any] | None, code: str, *, priced: bool = Fa
     text = f" แบบ E4 วางร่างไว้ {sum(counts[kind] for kind in chosen)} จุด"
     if total["cable_m"] is not None:
         text += f" สาย Cat6 รวมเผื่อประมาณ {total['cable_with_spare_m']} ม."
-    if priced:
+    if layout.get("gaps"):
+        text += " ยังวางจุดสื่อสารไม่ครบ ตรวจจุดที่ขาดใน E4 ก่อนสรุปงบ"
+    if below_minimum:
+        text += " ยังไม่รวมค่าเดินสาย Cat6 เพราะมีน้อยกว่า 3 จุด ต้องขอราคาเฉพาะงาน"
+    elif priced and not layout.get("gaps"):
         text += " งบรวมตู้ เต้ารับ สาย ท่อ และค่าเดินสายแล้ว เพิ่มเฉพาะตัวอุปกรณ์หรือจุดใหม่"
     return text

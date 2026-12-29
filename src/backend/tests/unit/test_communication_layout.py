@@ -276,11 +276,15 @@ def test_the_provider_entry_does_not_add_cat6_work_or_hide_a_missing_point():
     lines, gaps = _equipment_lines(spec, calc, [], [])
     assert not gaps
     assert [r["quantity"] for r, _, _ in lines if r["ref"] == "communication.work_extra"] == [1.0]
-    layout.update(points=[entry, *wired[:2]], gaps=[{"kind": "wifi"}])
+    outlets = [p for p in wired if p["kind"] == "data_tv"]
+    layout.update(points=[entry, *outlets[:2]], gaps=[{"kind": "wifi"}])
     layout["quantities"] = quantities(layout["points"])
     lines, gaps = _equipment_lines(spec, calc, [], [])
     assert gaps == ["communication", "communication.work.minimum_three_points"]
     assert not any(r["ref"].startswith("communication.work") for r, _, _ in lines)
+    note = scope_note(layout, "DATA", priced=True, below_minimum=True)
+    assert "งบรวมตู้" not in note and "ยังวางจุดสื่อสารไม่ครบ" in note and "น้อยกว่า 3 จุด" in note
+    assert "งบรวมตู้" not in scope_note(layout, "DATA", priced=True)
 
 
 def _scene(geometry: dict, layout: dict | None, **extra: object) -> dict:
