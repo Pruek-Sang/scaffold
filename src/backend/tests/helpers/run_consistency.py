@@ -3166,6 +3166,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert room["room_type"] == "utility" and "UTILITY ROOM DETAIL" in texts["utility"]
         inside = [d for d in calculations["electrical"]["coordination_devices"] if str(d.get("room_id")) == utility["room_id"]]
         assert inside and {d["id"] for d in inside} == set(utility["device_ids"]) >= set(utility["behind_counter"])
+        # An outlet that the counter hides cannot be used or inspected.
+        assert not utility["behind_counter"], utility["behind_counter"]
         assert {p["system"] for p in utility["nearest_pipes"]} == {"supply", "drain"}
         for option in utility["machine"].values():
             assert option["fits"] == (option["short_mm"] == 0), option

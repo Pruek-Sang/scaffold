@@ -4,8 +4,15 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import pytest
+
 from app.services.electrical_placement_model import ElectricalPlacementDraft, ElectricalPlacementModel
-from app.services.wall_outlet_review import covered_devices, with_counter_outlets, with_wet_room_outlets
+from app.services.wall_outlet_review import (
+    covered_devices,
+    with_counter_outlets,
+    with_utility_outlets,
+    with_wet_room_outlets,
+)
 
 LAYOUT = {"assumed_mm": {"counter_top": 850.0}, "fixtures": [
     {"room_id": "kitchen", "counters_m": {"back": [0.0, 2.4, 3.0, 3.0], "side": None, "hob": None}}, {"room_id": "bath"}]}
@@ -42,6 +49,82 @@ def test_bathroom_outlets_rise_and_the_other_rooms_keep_their_level() -> None:
     assert [d.properties.get("wet_room_review", {}).get("result") for d in model.placements] == ["RAISED", "WINDOW_ABOVE", None]
     assert [(d.id, d.x_m, d.y_m) for d in model.placements] == [(d.id, d.x_m, d.y_m) for d in drafts]
     assert model.model_hash != "old"
+
+
+def _utility_house(bathroom: str, door_start: float = 0.725) -> dict[str, Any]:
+    """A room of 1.25 x 2.2 m with a door on both sides and a window over the counter at the back."""
+    corners = [(0.0, 0.0), (1.25, 0.0), (1.25, 2.2), (0.0, 2.2)]
+    walls = [{"id": name, "floor_id": "f1", "room_id": "utility", "start_x_m": a[0], "start_y_m": a[1],
+              "end_x_m": b[0], "end_y_m": b[1], "thickness_m": 0.15}
+             for name, a, b in zip(("front", "right", "back", "left"), corners, corners[1:] + corners[:1], strict=True)]
+    for side, x in (("left", 0.0), ("right", 1.25)):
+        host = next(wall for wall in walls if wall["id"] == side)
+        host["adjacent_wall_segment_id"] = f"beside-{side}"
+        walls.append({**host, "id": f"beside-{side}", "room_id": f"room-{side}", "adjacent_wall_segment_id": side,
+                      "start_x_m": x, "start_y_m": host["end_y_m"], "end_x_m": x, "end_y_m": host["start_y_m"]})
+
+    def opening(wall: str, kind: str, start: float, width: float, height: float, sill: float) -> dict[str, Any]:
+        return {"id": f"{kind}-{wall}", "floor_id": "f1", "room_id": "utility", "connects_to_room_id": None,
+                "wall_segment_id": wall, "opening_type": kind, "position_along_wall_m": start, "width_m": width,
+                "opening_subtype": "single_swing" if kind == "door" else "sliding", "height_m": height,
+                "sill_height_m": sill, "swing_side": "left" if kind == "door" else None,
+                "swing_direction": "inward" if kind == "door" else None}
+
+    return {
+        "floors": [{"id": "f1", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15}],
+        "rooms": [{"id": "utility", "floor_id": "f1", "room_type": "utility", "name": "Utility"},
+                  *({"id": f"room-{side}", "floor_id": "f1", "name": side,
+                     "room_type": "bathroom" if side == bathroom else "kitchen"} for side in ("left", "right"))],
+        "boundaries": [{"room_id": "utility", "vertex_order": i, "x_m": x, "y_m": y} for i, (x, y) in enumerate(corners)],
+        "walls": walls, "ancillary_geometry": {},
+        # The left wall runs from the back to the front.
+        "openings": [opening("right", "door", door_start, 0.9, 2.0, 0.0),
+                     opening("left", "door", 2.2 - door_start - 0.9, 0.9, 2.0, 0.0),
+                     opening("back", "window", 0.2, 0.85, 1.2, 0.9)]}
+
+
+UTILITY_ROOM = {"id": "utility", "floor_id": "f1", "boundary_points": [
+    {"x_m": x, "y_m": y} for x, y in ((0.0, 0.0), (1.25, 0.0), (1.25, 2.2), (0.0, 2.2))]}
+
+
+@pytest.mark.parametrize("bathroom", ["left", "right"])
+def test_utility_outlet_under_a_window_moves_to_the_dry_side_wall(bathroom: str) -> None:
+    from app.services.calculators.utility_room import utility_rooms
+
+    house = _utility_house(bathroom)
+    low, hidden = _outlet(0.4, 0.165, "utility"), _outlet(0.8, 2.035, "utility")
+    model = with_utility_outlets(ElectricalPlacementModel((low, hidden), (), "old"), house, [UTILITY_ROOM], {})
+    kept, moved = model.placements
+    assert kept == low and (moved.id, moved.circuit_key, moved.label) == (hidden.id, hidden.circuit_key, hidden.label)
+    dry = "right" if bathroom == "left" else "left"
+    assert moved.properties["host_wall_segment_id"] == dry
+    assert moved.x_m == pytest.approx(1.085 if dry == "right" else 0.165)
+    # Clear of the door end at 1.625 and of the back corner, and still beside the counter.
+    assert 1.9 < moved.y_m <= 2.0
+    review = moved.properties["counter_review"]
+    assert review["result"] == "MOVED_TO_SIDE_WALL" and review["from_xy_m"] == [0.8, 2.035]
+    assert moved.properties["mounting_height_m"] == pytest.approx(review["counter_top_m"] + 0.25)
+    (room,) = utility_rooms(house, [{
+        "id": str(d.id), "label": d.label, "device_type": d.device_type, "room_id": d.room_id, "x_mm": 1000 * d.x_m,
+        "y_mm": 1000 * d.y_m, "mounting_height_mm": 1000 * d.properties["mounting_height_m"]} for d in model.placements], [])
+    assert not any(d["behind_counter"] for d in room["devices"])
+    assert model.model_hash != "old"
+
+
+def test_utility_outlet_stays_named_without_a_clear_side_wall_and_rises_without_a_window() -> None:
+    hidden = _outlet(0.8, 2.035, "utility")
+    blocked = with_utility_outlets(
+        ElectricalPlacementModel((hidden,), (), "old"), _utility_house("left", 1.1), [UTILITY_ROOM], {}).placements[0]
+    assert (blocked.x_m, blocked.y_m, blocked.properties["mounting_height_m"]) == (0.8, 2.035, 0.3)
+    assert blocked.properties["counter_review"]["result"] == "WINDOW_ABOVE"
+    house = _utility_house("left")
+    house["openings"].pop()
+    raised = with_utility_outlets(
+        ElectricalPlacementModel((hidden,), (), "old"), house, [UTILITY_ROOM], {}).placements[0]
+    assert (raised.x_m, raised.y_m) == (0.8, 2.035) and raised.properties["mounting_height_m"] > 0.9
+    assert raised.properties["counter_review"]["result"] == "RAISED"
+    clear = ElectricalPlacementModel((_outlet(0.4, 0.165, "utility"),), (), "old")
+    assert with_utility_outlets(clear, house, [UTILITY_ROOM], {}) is clear
 
 
 def test_furniture_hides_a_device_only_at_its_level_and_in_front_of_it() -> None:
