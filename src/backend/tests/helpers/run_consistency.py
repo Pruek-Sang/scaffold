@@ -2,6 +2,7 @@
 from collections import Counter
 from decimal import Decimal
 import io
+from itertools import pairwise
 import json
 import logging
 import math
@@ -953,6 +954,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert (fixture["fixture_id"], "drainage") in ports
                     if supply:
                         assert f"+{supply['above_floor_mm']:.0f}" in room_walls, (case, fixture["tag"])
+                # The walls also carry the electrical devices and the pipes, with the codes of E4 and of the 3D model.
+                corners = [(v["x_m"], v["y_m"]) for v in geometry["boundaries"] if v["room_id"] == room_id]
+                (x0, x1), (y0, y1) = ((min(axis), max(axis)) for axis in zip(*corners, strict=True))
+                storey, = (f for f in geometry["floors"] if f["id"] == next(
+                    r["floor_id"] for r in geometry["rooms"] if r["id"] == room_id))
+                shown = [d for d in calculations["electrical"]["coordination_devices"] if d["room_id"] == room_id
+                         and d["type"] in ("switch", "receptacle", "ventilation_fan", "water_heater")]
+                assert {"switch", "receptacle", "ventilation_fan"} <= {d["type"] for d in shown}, (case, room_id)
+                for device in shown:
+                    assert f"{device['label']} +{device['mounting_height_m'] * 1000:.0f}" in room_walls, (case, device["label"])
+                upright = {
+                    pipe["mark"] for pipe in viewer["layers"]["xyz"] if not pipe["missing_z"]
+                    for a, b in pairwise(pipe["points"])
+                    if math.dist(a[:2], b[:2]) < 0.002 and x0 < a[0] < x1 and y0 < a[1] < y1
+                    and min(max(a[2], b[2]), storey["level_z_m"] + 2.0) - max(min(a[2], b[2]), storey["level_z_m"]) > 0.1}
+                assert upright and all(mark in room_walls for mark in upright), (case, room_id, upright)
+                assert "รหัสที่ไม่มีที่ว่างในรูป" not in room_walls, (case, room_id)
         with _pdf(files["PIPE-LAYOUT"]) as plan:
             for page, floor in enumerate(sorted(f["floor_number"] for f in geometry["floors"])):
                 total = sum(row["length_m"] for row in rows.values() if (row["floor"] or row["from_floor"]) == floor)

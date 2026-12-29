@@ -3,6 +3,7 @@ import io
 import math
 from copy import deepcopy
 from dataclasses import replace
+from itertools import pairwise
 from types import SimpleNamespace
 
 import fitz
@@ -12,7 +13,9 @@ from reportlab.pdfgen import canvas
 
 from app.services.generators.ceiling_finish_model import SCHEMA as CEILING_SCHEMA
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+from app.services.generators.pipe_line_sheet import route_marks
 from app.services.generators.wet_room_sheet import (
+    WALL_VIEWS,
     draw_wet_room_elevations,
     draw_wet_room_plan,
     room_notes,
@@ -20,6 +23,7 @@ from app.services.generators.wet_room_sheet import (
 )
 from app.services.sanitary_fixture_bodies import freeze_layout
 from app.services.sanitary_route_design import declared_ports
+from tests.helpers.text_overlap import covered_words
 from tests.unit.test_sanitary_fixture_bodies import _geometry
 from tests.unit.test_sanitary_wall_layout import DATA, HOUSES, RULE, _designed
 
@@ -188,6 +192,91 @@ def test_the_ceiling_comes_from_the_finish_of_the_room(monkeypatch):
         (start, end, height), = room["ceiling_m"][side]
         assert (start, end, height) == pytest.approx((0, size, 2.45))
     assert other["ceiling_m"] is None
+
+
+def _with_devices(source, model):
+    """One device of each kind in every bathroom: three on the back wall and the heater on the front wall."""
+    devices = []
+    for index, room in enumerate(wet_room_views(source, model), 1):
+        x0, y0, x1, y1 = room["clear_m"]
+        for kind, code, x, y, height, normal in (
+                ("switch", "SW", x0 + 0.5, y1 + 0.01, 1.2, [0.0, -1.0]),
+                ("receptacle", "R", x0 + 0.8, y1 + 0.01, 1.2, [0.0, -1.0]),
+                ("ventilation_fan", "EF", x0 + 0.5, y1 + 0.01, 2.1, [0.0, -1.0]),
+                ("water_heater", "WH", x1 - 0.4, y0 + 0.05, 1.6, None),
+                ("light", "L", (x0 + x1) / 2, (y0 + y1) / 2, 2.6, None)):
+            devices.append({"id": f"{code}{index}", "label": f"{code}-C-{index:02d}-1", "type": kind, "room_id": room["room_id"],
+                            "x_m": x, "y_m": y, "mounting_height_m": height, "inward_normal_xy": normal})
+    source.calc_results["electrical"] = {"coordination_devices": devices}
+    source.calc_results["sanitary"]["route_measurements"].update(printed_marks=route_marks(model), wall_views=WALL_VIEWS)
+
+
+def _printed_walls(source, rooms, size=A3):
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=size)
+    scales = []
+    for index, room in enumerate(rooms, 1):
+        scales.append(draw_wet_room_elevations(
+            PipeLayoutGenerator(), c, *size, source, room, {"audit_tag": "audit"}, True, sheet_number=index))
+        c.showPage()
+    c.save()
+    return fitz.open(stream=buffer.getvalue(), filetype="pdf"), scales
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_a_new_run_shows_devices_and_pipes_on_the_walls(house, monkeypatch):
+    source, model = _source(house, monkeypatch)
+    before = wet_room_views(source, model)
+    assert not any({"devices", "pipes"} & room.keys() for room in before)  # An earlier Run keeps its sheet.
+    _with_devices(source, model)
+    rooms = wet_room_views(source, model)
+    marks = route_marks(model)
+    for size in (A3, landscape(A3)):
+        pdf, scales = _printed_walls(source, rooms, size)
+        with pdf:
+            for page, room, scale in zip(pdf, rooms, scales, strict=True):
+                text = " ".join(page.get_text().split())
+                assert [(d["type"], d["side"]) for d in room["devices"]] == [
+                    ("ventilation_fan", "A"), ("receptacle", "A"), ("switch", "A"), ("water_heater", "C")]
+                for device in room["devices"]:
+                    assert f"{device['label']} +{device['height_m'] * 1000:.0f}" in text
+                assert "L-C-" not in text
+                # Read from the route model, not from the collected rows.
+                x0, y0, x1, y1 = room["clear_m"]
+                upright = {
+                    marks[s.segment_id] for s in model.segments for (a, za), (b, zb) in pairwise(zip(s.points, s.elevations_m, strict=True))
+                    if math.dist(a, b) < 0.002 and x0 < a[0] < x1 and y0 < a[1] < y1
+                    and min(max(za, zb), room["level_m"] + 2) - max(min(za, zb), room["level_m"]) > 0.1}
+                assert upright and all(mark in text for mark in upright), upright
+                assert not covered_words([page])
+                unit = 72 / 25.4 / scale
+                boxes = [d["rect"] for d in page.get_drawings()]
+
+                def faces(wide, tall, boxes=boxes, unit=unit):
+                    return [b for b in boxes if abs(b.width - wide * unit) < 0.2 and abs(b.height - tall * unit) < 0.2]
+
+                fan, plates = faces(300, 240)[0], faces(120, 120)
+                assert len(plates) == 2
+                above, = (p for p in plates if abs(p.x0 + p.x1 - fan.x0 - fan.x1) < 0.4)
+                assert (above.y0 + above.y1 - fan.y0 - fan.y1) / 2 == pytest.approx(900 * unit, abs=0.3)
+
+
+def test_a_device_without_a_height_is_named_and_the_upper_stack_is_on_the_wall(monkeypatch):
+    source, model = _source("hip-left", monkeypatch)
+    _with_devices(source, model)
+    source.calc_results["electrical"]["coordination_devices"][0]["mounting_height_m"] = None
+    room = wet_room_views(source, model)[0]
+    assert room["findings"] == ["SW-C-01-1 ขาดระดับติดตั้ง"]
+    pdf, _ = _printed_walls(source, [room])
+    with pdf:
+        text = " ".join(pdf[0].get_text().split())
+    assert "SW-C-01-1" not in text and "R-C-01-1 +1200" in text
+    # The stack from the upper floor stands in this room and keeps its real place on the side wall.
+    stack = [p for p in room["pipes"] if p["mark"] == "R01-02-DR-01" and p["upright"]]
+    assert {p["side"] for p in stack} == {"D"}
+    for pipe in stack:
+        t0, low, t1, high = pipe["line_m"]
+        assert (t0, min(low, high), max(low, high)) == pytest.approx((t1, 0, room["top_m"]), abs=2e-3)
 
 
 @pytest.mark.parametrize("size", [A3, landscape(A3)])
