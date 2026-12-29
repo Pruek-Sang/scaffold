@@ -98,7 +98,8 @@ if (input && output) {
     "hipback-right",
   ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
-      test.setTimeout(240_000);
+      // HIP takes about 190 s; a slow runner took over 240 s without any picture failing.
+      test.setTimeout(360_000);
       const paths = (await readdir(input, { recursive: true })).filter((name) =>
         name.endsWith(`/viewer-${hand}.json`),
       );

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
 from typing import Any
 
@@ -12,6 +13,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Point, box
 
+from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.roof_support_register import roof_supports
 from app.services.generators.base import GeneratorInput
 from app.services.generators.pdf_design_system import (
@@ -541,6 +543,46 @@ def c200_quote_rows(roof: Row) -> Iterable[tuple[Any, ...]]:
                    round(length * pieces / 1000, 3), basis, "รอใบเสนอราคา")
 
 
+_C200_SOURCE = "https://www.wongguru.com/content/7325/ราคาเหล็กตัวซี-8-นิ้ว-เหล็กตัวซีราคาถูก-ขนาดเหล็กตัวซี-เหล็กตัวซี-8-นิ้ว-ราคาถูก"
+_C200_BAHT = Decimal("1131.97")
+_C200_KG = Decimal("36.75")
+
+
+def append_c200_comparison(detail: Any, quotes: list[tuple[Any, ...]]) -> None:
+    """Non-additive material comparison after the final PR4 subtotal, outside E–I and K–L."""
+    if not quotes:
+        return
+    # The listed stick is lighter than the model. Compare by mass, never by a presumed splice.
+    section = "C200x75x20x2.3"
+    kg_m = Decimal(str(PURLIN_CATALOG[section].weight_kg_m))
+    first = detail.max_row + 2
+
+    def note(row: int, value: str) -> None:
+        detail.merge_cells(start_row=row, start_column=2, end_row=row, end_column=10)
+        cell = detail.cell(row, 2, value)
+        cell.font = Font(name="Sarabun", bold=True)
+        cell.alignment = Alignment(wrap_text=True, vertical="center")
+        detail.row_dimensions[row].height = 36
+
+    note(first, f"เทียบค่าวัสดุ {section} · PRELIMINARY · รหัสชิ้นงานตามแบบ · ห้ามบวกซ้ำกับงบโครงหลังคา")
+    note(first + 1, f"Wongguru 29 ธ.ค. 2569 · {_C200_BAHT:,.2f} บาท/เส้น น้ำหนัก {_C200_KG} กก. "
+         f"· เทียบตามน้ำหนักแบบ {kg_m} กก./ม. · ยังไม่ยืนยันเกรด ภาษี ค่าตัด ค่าส่ง และราคาสั่งยาว")
+    detail.cell(first + 1, 2).hyperlink = _C200_SOURCE
+    for row, quote in enumerate(quotes, first + 2):
+        label, plane, profile, pieces, length, _, basis, _ = quote
+        if profile != section or pieces <= 0 or length <= 0:
+            raise ValueError("Invalid C200 comparison member")
+        net_kg = Decimal(str(length)) * pieces * kg_m / 1000
+        total = (net_kg * _C200_BAHT / _C200_KG).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        detail.cell(row, 2, f"{label.removeprefix('ขอราคา ')} · {plane} · {length:g} มม./ชิ้น · {basis}")
+        detail.cell(row, 3, pieces).number_format = "0"
+        detail.cell(row, 4, "ชิ้น")
+        detail.cell(row, 10, f"วัสดุสุทธิ {net_kg:,.3f} กก. ≈ {total:,.2f} บาท · รอใบเสนอราคา")
+        detail.row_dimensions[row].height = 54
+    last_col = "L" if detail.max_column >= 12 and detail.cell(7, 11).value else "J"
+    detail.print_area = f"A1:{last_col}{detail.max_row}"
+
+
 def roof_support_book_sheet(book: Any, data: GeneratorInput) -> None:
     """List the roof members, the ring beam and the open bearings. Nothing here enters a price."""
     roof = roof_supports(data.spec_json)
@@ -579,6 +621,10 @@ def roof_support_book_sheet(book: Any, data: GeneratorInput) -> None:
         line(row)
     quotes = list(c200_quote_rows(roof))
     if quotes:
+        from app.services.generators.thai_boq_forms import PR4
+
+        if PR4 in book.sheetnames:
+            append_c200_comparison(book[PR4], quotes)
         line()
         line(("ขอราคาเหล็กตัวซีแยกรายชิ้น · ปริมาณจากตารางเดิม ไม่บวกซ้ำ ไม่รวมในยอดงบ",), title=True)
         page.merge_cells(start_row=page.max_row, start_column=1, end_row=page.max_row, end_column=8)
