@@ -1,15 +1,19 @@
 """The site pipes, the network and the air conditioning in CAD: same parts, same lengths, readable sheets."""
 from __future__ import annotations
 
+import io
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
 from app.services import split_ac_layout as mech
+from app.services.bim_lapin import render_ifc4_step
+from app.services.electrical_choices import surge_protection
 from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator
 from app.services.generators.system_drawings import build_system_drawings
-from tests.helpers.cad_system_readback import read_drawing
-from tests.unit.test_communication_layout import RUN, SPEC, _layout
+from tests.helpers.cad_system_readback import check_surge_device, read_drawing
+from tests.unit.test_communication_layout import RUN, SPEC, _layout, _scene
 from tests.unit.test_sanitary_site_parts import SOIL, _works
 from tests.unit.test_split_ac_layout import _site, _units
 
@@ -72,3 +76,28 @@ def test_the_network_and_the_cooling_are_drawn_once_on_their_plans(mirror):
                      for u in units for system, code in (("refrigerant", "RF"), ("condensate", "CD"))}
     # Cooling alone is an earlier Run.
     assert _build(geometry, {"hvac": {"split_layout": {"units": units}}}) == {}
+
+
+@pytest.mark.parametrize("floor, phases", [("f1", 1), ("f2", 3)])
+def test_the_surge_device_is_on_the_main_panel_in_cad_and_in_the_ifc(floor, phases):
+    geometry, _devices, layout = _layout()
+    panel = {"id": "panel", "type": "distribution_panel", "label": "LP-1", "floor_id": floor, "circuit_id": None,
+             "room_id": "Living" if floor == "f1" else "Hall", "x_m": 0.2, "y_m": 1.5 if floor == "f1" else 5.0,
+             "mounting": "wall", "mounting_height_m": 1.5, "source_status": "derived_preliminary", "host_wall_id": None,
+             "inward_normal_xy": [1.0, 0.0], "controlled_device_ids": []}
+    electrical = {"communication_layout": layout, "coordination_devices": [panel],
+                  "surge_protection": surge_protection({"phase_count": phases})}
+    package = io.BytesIO()
+    with ZipFile(package, "w") as archive:
+        for name, drawing in _build(geometry, {"electrical": electrical}).items():
+            read_drawing(name, drawing.content)
+            archive.writestr(name, drawing.content)
+    floors = {f["id"]: (f["floor_number"], f["level_z_m"]) for f in geometry["floors"]}
+    scene = _scene(geometry, layout, electrical_devices=[panel], surge=electrical["surge_protection"])
+    ifc = render_ifc4_step(scene)
+    assert check_surge_device(package.getvalue(), ifc, electrical, floors).endswith("on LP-1")
+    panel["x_m"] += 0.01
+    with pytest.raises(AssertionError):
+        check_surge_device(package.getvalue(), ifc, electrical, floors)
+    # A Run without the device keeps its panel as it was.
+    assert "Pset_ScaffoldSurgeProtection" not in render_ifc4_step(_scene(geometry, layout, electrical_devices=[panel]))

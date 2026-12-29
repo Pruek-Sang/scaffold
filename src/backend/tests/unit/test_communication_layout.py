@@ -223,9 +223,9 @@ def test_the_budget_bills_the_drawn_points_once_and_an_earlier_book_does_not():
     assert "1 จุด" in scope_note(layout, "CCTV") and "งบรวมตู้" in scope_note(layout, "DATA", priced=True)
 
 
-def _scene(geometry: dict, layout: dict | None) -> dict:
+def _scene(geometry: dict, layout: dict | None, **extra: object) -> dict:
     return compile_bim_3d_scene(design_run_id=RUN, spec_id=SPEC, project_name="Test", project_code="P",
-                                input_snapshot={"architecture_geometry": geometry}, communication=layout)
+                                input_snapshot={"architecture_geometry": geometry}, communication=layout, **extra)
 
 
 def test_the_viewer_and_the_ifc_hold_the_same_points_and_conduits():

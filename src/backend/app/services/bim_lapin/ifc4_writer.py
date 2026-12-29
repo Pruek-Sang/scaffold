@@ -1589,6 +1589,22 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
         prop_list = ",".join(f"#{prop_id}" for prop_id in prop_ids)
         prop_set = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'Pset_ScaffoldElectricalCoordination',$,({prop_list}))")
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{prop_set})")
+        surge = scene.get("surge_protection")
+        if surge and item["type"] == "distribution_panel":
+            # The device sits inside this panel, so it is a property of the panel and not a second body.
+            place = surge["place"]
+            texts = {"Model": surge["model"], "Name": surge["name"], "DeviceType": surge["type"],
+                     "BreakerModel": surge["breaker"]["model"], "BreakerName": surge["breaker"]["name"],
+                     "Modules": f"row {place['row']}, {place['first_module']}-{place['last_module']}" if place else "NO_FREE_PLACE",
+                     "SourceStatus": surge["status"]}
+            reals = {"NominalCurrentKiloampere": surge["in_ka"], "MaximumCurrentKiloampere": surge["imax_ka"],
+                     "ContinuousVoltage": surge["uc_v"], "ProtectionLevelKilovolt": surge["up_kv"],
+                     "BreakerAmpere": surge["breaker"]["amps"]}
+            ids = [b.add(f"IFCPROPERTYSINGLEVALUE('{name}',$,IFCTEXT({_step_str(value)}),$)") for name, value in texts.items()]
+            ids += [b.add(f"IFCPROPERTYSINGLEVALUE('{name}',$,IFCREAL({float(value):.3f}),$)") for name, value in reals.items()]
+            surge_set = b.add(f"IFCPROPERTYSET('{b.guid(key + ':surge')}',#{owner},'Pset_ScaffoldSurgeProtection',$,"
+                              f"({','.join(f'#{i}' for i in ids)}))")
+            b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':surge-rel')}',#{owner},$,$,(#{entity}),#{surge_set})")
 
     _write_sanitary(b, scene.get("sanitary", {}), owner, geom_ctx,
                     storey_pl_by_id, storey_elev_by_id, storey_elements)

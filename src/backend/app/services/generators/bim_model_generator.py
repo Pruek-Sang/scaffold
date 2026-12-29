@@ -36,6 +36,7 @@ class BIMModelGenerator(BaseGenerator):
             electrical_devices=electrical.get("coordination_devices") if isinstance(electrical, dict) else None,
             cooling=(input_data.calc_results.get("hvac") or {}).get("split_layout"),
             communication=electrical.get("communication_layout") if isinstance(electrical, dict) else None,
+            surge=electrical.get("surge_protection") if isinstance(electrical, dict) else None,
         )
         content = render_ifc4_step(scene, source_time=input_data.design_source_time).encode("utf-8")
         return GeneratorResult(

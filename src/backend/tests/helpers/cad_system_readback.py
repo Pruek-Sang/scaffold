@@ -65,6 +65,31 @@ def read_drawing(name: str, content: bytes) -> tuple[Items, dict[str, float]]:
     return items, lines
 
 
+def check_surge_device(content: bytes, ifc: str, electrical: dict[str, Any], floors: dict[str, tuple[int, float]]) -> str:
+    """The frozen surge device is once in CAD on the main panel and once in the IFC as properties of that panel."""
+    surge = electrical["surge_protection"]
+    panel, = (d for d in electrical["coordination_devices"] if d["type"] == "distribution_panel")
+    number, level = floors[panel["floor_id"]]
+    found = []
+    with ZipFile(io.BytesIO(content)) as package:
+        for name in sorted(name for name in package.namelist() if SYSTEM_FILE.fullmatch(name)):
+            space = ezdxf.read(io.StringIO(package.read(name).decode("utf8"))).modelspace()
+            texts = [str(entity.dxf.text) for entity in space.query("TEXT")]
+            for entity in space:
+                if "SURGE_PROTECTION" in markers(entity):
+                    found.append((name, entity.dxf.insert, data(entity), texts))
+    (name, spot, own, texts), = found
+    assert name == f"E-NETWORK-F{number}.dxf"
+    place = panel["x_m"], panel["y_m"], level + float(panel["mounting_height_m"] or 0)
+    assert math.dist(tuple(value / 1000 for value in spot), place) < 0.001, (tuple(spot), place)
+    assert (own["model"], own["breaker"], own["panel"]) == (surge["model"], surge["breaker"]["model"], panel["label"])
+    # Once beside the sign and once in the table, with the names of the single line diagram.
+    assert texts.count("SPD") == 2 and {surge["name"], surge["breaker"]["name"]} <= set(texts)
+    assert ifc.count("'Pset_ScaffoldSurgeProtection'") == 1, "The IFC panel has no surge device"
+    assert f"IFCTEXT('{surge['model']}')" in ifc and f"IFCTEXT('{surge['breaker']['model']}')" in ifc
+    return f"SPD {surge['model']} on {panel['label']}"
+
+
 def check_cad_systems(content: bytes, layers: dict[str, Any], run_id: str) -> str:
     """Every part and line of the 3D view is in one drawing, at the same place and with the same length."""
     with ZipFile(io.BytesIO(content)) as package:
