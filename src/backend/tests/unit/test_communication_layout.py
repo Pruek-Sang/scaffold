@@ -116,7 +116,7 @@ def test_the_internet_line_reaches_the_road_wall_clear_of_the_openings(mirror):
     entry, = (p for p in layout["points"] if p["kind"] == "entry")
     camera, = (p for p in layout["points"] if p["kind"] == "cctv")
     spot = entry["x_m"], entry["y_m"]
-    assert entry["y_m"] == pytest.approx(-0.165) and entry["cables"] == 0 and entry["mark"] == "IN-01"
+    assert entry["y_m"] == pytest.approx(-0.165) and entry["cables"] == 0 and entry["mark"] == "NET-01"
     for low, high in ([(6.1, 7.0), (2.0, 3.0)] if mirror else [(1.0, 1.9), (5.0, 6.0)]):
         assert not low - 0.3 < spot[0] < high + 0.3
     assert math.dist(spot, (camera["x_m"], camera["y_m"])) >= 0.5
@@ -237,7 +237,7 @@ def test_the_viewer_and_the_ifc_hold_the_same_points_and_conduits():
     entry, = (p for p in layout["points"] if p["kind"] == "entry")
     assert {r["id"]: (r["length_m"], r["cables"]) for r in layers["communication_routes"]} == {
         f"{p['mark']}:CD": (p["length_m"], p["cables"]) for p in layout["points"]} | {
-        "IN-01:DROP": (entry["drop"]["length_m"], 0)}
+        "NET-01:DROP": (entry["drop"]["length_m"], 0)}
     text = render_ifc4_step(scene)
     assert [text.count(f"={name}(") for name in (
         "IFCOUTLET", "IFCCOMMUNICATIONSAPPLIANCE", "IFCAUDIOVISUALAPPLIANCE", "IFCJUNCTIONBOX",

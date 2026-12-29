@@ -280,18 +280,18 @@ describe("3D coordination", () => {
     // The provider's line comes from the road, not from the rack.
     s.layers.communication_points.push({
       ...spot,
-      id: "IN-01",
+      id: "NET-01",
       kind: "entry",
       x_m: 5,
     });
     s.layers.communication_routes.push({
-      id: "IN-01:DROP",
-      point_id: "IN-01",
+      id: "NET-01:DROP",
+      point_id: "NET-01",
       system: "entry",
       cables: 0,
       floor_id: "f",
       from: "ROAD",
-      to: "IN-01",
+      to: "NET-01",
       dn_mm: 5,
       length_m: 5,
       points: [
@@ -300,6 +300,15 @@ describe("3D coordination", () => {
       ],
     });
     expect(() => validateScene(s, "p", "r")).not.toThrow();
+    // One code for two parts would make a click name the wrong one.
+    s.layers.communication_points.push({
+      ...spot,
+      id: "CAM-01",
+      kind: "cctv",
+      x_m: 6,
+    });
+    expect(() => validateScene(s, "p", "r")).toThrow();
+    s.layers.communication_points.pop();
     s.layers.communication_routes[1]!.from = "elsewhere";
     expect(() => validateScene(s, "p", "r")).toThrow();
     s.layers.communication_routes.pop();
