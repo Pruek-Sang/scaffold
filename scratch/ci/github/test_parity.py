@@ -1,4 +1,5 @@
 """Fail-closed production comparison contracts. No network requests."""
+from datetime import UTC, datetime, timedelta
 import importlib.util
 import io
 import json
@@ -321,3 +322,20 @@ def test_short_release_check_finds_a_broken_site(monkeypatch, tmp_path, fault, r
     assert len(made) == (0 if fault == "login" else len(audit.SMOKE_CODES))
     if fault != "login":
         assert ("DELETE", "/api/v1/projects/p") in calls
+
+
+@pytest.mark.parametrize("cad, slow", [(101, False), (146, False), (190, True), (None, True)])
+def test_a_drawing_too_slow_for_the_gateway_stops_ci(cad, slow):
+    import web_limits
+
+    release = (Path(__file__).parents[3] / "src/deploy/cloudbuild/release.py").read_text(encoding="utf8")
+    assert f'"--timeout={web_limits.GATEWAY_TIMEOUT}s"' in release
+    start = datetime(2026, 12, 29, tzinfo=UTC)
+    issued = {"BOQ-ARCH": {"exported_at": start.isoformat()}, "SLD": {"exported_at": (start + timedelta(seconds=4)).isoformat()}}
+    if cad:
+        issued["FLR-PLAN-DXF"] = {"exported_at": (start + timedelta(seconds=4 + cad)).isoformat()}
+        issued["A6"] = {"exported_at": (start + timedelta(seconds=9 + cad)).isoformat()}
+    seconds = web_limits.document_seconds(issued)
+    assert seconds.get("FLR-PLAN-DXF") == cad and seconds["SLD"] == 4 and "BOQ-ARCH" not in seconds
+    found = web_limits.slow_findings(seconds)
+    assert bool(found) == slow and all("FLR-PLAN-DXF" in line for line in found)
