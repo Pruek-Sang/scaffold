@@ -130,7 +130,7 @@ def _attach_embedded_files(
     for filename, (mime_type, payload) in embedded_files.items():
         ef_stream = DecodedStreamObject()
         ef_stream.set_data(payload)
-        subtype_escaped = "/" + mime_type.replace("/", "#2F")
+        subtype_escaped = "/" + mime_type  # The writer escapes the slash.
         ef_stream.update({
             NameObject("/Type"): NameObject("/EmbeddedFile"),
             NameObject("/Subtype"): NameObject(subtype_escaped),

@@ -40,7 +40,7 @@ class TestAllGeneratorsProduceContent:
             "BIM-MODEL", "BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN",
             "C3", "C4", "E3", "E4", "FIXTURE-SCHEDULE", "FLR-PLAN-DXF", "FLR-PLAN-PDF",
             "LOAD-SCHEDULE", "OWNER-SUMMARY", "PIPE-LAYOUT", "PUMP-CALC", "REBAR-SCHEDULE",
-            "SLD", "STR-CALC", "X2", "X3",
+            "SLD", "STR-CALC", "X2", "X3", "ASSUMPTION-REGISTER",
         }
         assert set(DOCUMENT_GENERATORS) == expected_codes
 

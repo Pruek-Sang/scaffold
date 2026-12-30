@@ -692,7 +692,7 @@ def test_measured_work_outside_the_bill_has_a_dated_rate_for_each_unit():
     # One driving charge for the site: a minimum, a rate per pile, then a ceiling.
     assert [round(rate("unbilled.pile", n)["labor"] * n) for n in (4, 15, 20, 90)] == [28800, 28800, 38400, 80500]
     for ref in ("unbilled.guard_bars", "unbilled.guard_glass", "unbilled.drive", "unbilled.site_chamber",
-                "unbilled.terrace_seal", "unbilled.cladding"):
+                "unbilled.terrace_seal", "unbilled.cladding", "unbilled.site_storm_chamber"):
         assert rate(ref)["url"].startswith("https://") and rate(ref)["version"] == book["version"]
     for ref in (*book["regional"], *book["site_pipes"]):
         rate(ref)
@@ -700,7 +700,8 @@ def test_measured_work_outside_the_bill_has_a_dated_rate_for_each_unit():
     # A Run that froze the first edition still reads the rates it was issued with.
     first = unbilled_price_snapshot(1)
     assert first["version"] != book["version"] and "unbilled.porch" not in first["regional"]
-    assert set(book["rates"]) - set(first["rates"]) == {"unbilled.terrace_seal", "unbilled.cladding"}
+    assert set(book["rates"]) - set(first["rates"]) == {
+        "unbilled.terrace_seal", "unbilled.cladding", "unbilled.site_storm_chamber"}
     brick = rate("unbilled.gable_wall", spec={"masonry_price_reference": masonry_price_snapshot()})
     assert (brick["material"], brick["labor"]) == (1306, 195)
 

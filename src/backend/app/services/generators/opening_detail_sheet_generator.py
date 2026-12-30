@@ -7,6 +7,8 @@ import math
 from typing import Any
 
 from app.services.calculators.opening_detail import opening_details
+from app.services.calculators.entry_stair import read_basis
+from app.services.calculators.stair_components import entry_stairs, internal_stairs
 from app.services.calculators.stair_detail import stair_details
 from app.services.calculators.terrace_deck import terrace_decks
 from app.services.calculators.utility_room import utility_rooms
@@ -43,8 +45,10 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.house_locator import (
     build_house_locator_context,
     draw_chrome_house_locator,
+    with_printed_codes,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.entry_stair_sheet import draw_entry_sheets
 from app.services.generators.stair_detail_sheet import draw_stair_sheets
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
@@ -173,6 +177,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         decks: list[dict[str, Any]] = []
         utilities: list[dict[str, Any]] = []
         stairs: list[dict[str, Any]] = []
+        entries: list[dict[str, Any]] = []
         numbered: list[dict[str, Any]] = []
         if composition is not None and geometry.get("floors"):
             decks = terrace_decks(geometry, frozenset(
@@ -181,10 +186,17 @@ class OpeningDetailSheetGenerator(BaseGenerator):
             from app.services.hip_preliminary import read_stair_clearance
 
             stairs = stair_details(geometry, read_stair_clearance(input_data.spec_json or {}, input_data.design_run_id))
+            # A Run without frozen entry levels keeps the sheets that it was issued with.
+            if read_basis(input_data.spec_json or {}):
+                from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+
+                entries = entry_stairs(compile_plan_scene(input_data))
             numbered = opening_details(geometry, [
                 d.properties["placement_review"] for d in composition.devices
                 if d.device_type == "distribution_panel" and (d.properties or {}).get("placement_review")])
-        locator_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, composition)
+        locator_ctx = with_printed_codes(
+            build_house_locator_context(input_data.spec_json, input_data.calc_results, composition),
+            {key: group["code"] for group in groups for key in group["ids"]})
         locator_receipts: list[dict[str, Any]] = []
         hands = {r["id"]: r["swing"]["hand"] for r in numbered if r["swing"]}
         for group in groups:
@@ -195,6 +207,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         # Keep the existing card, deck, stair and numbered opening references stable.
         frames = any(r["type"] in {"door", "window"} and r["face"] and r["section"] for r in numbered)
         total_pages = (len(chunks) + len(decks) + len(utilities) + len(stairs)
+                       + sum(bool(row["steps"]) for row in entries)
                        + len({r["floor"] for r in numbered}) + int(frames))
         first_finish_page = total_pages + 1
         total_pages += sum(math.ceil(len(r["faces"]) / 4) for r in finishes)
@@ -295,9 +308,16 @@ class OpeningDetailSheetGenerator(BaseGenerator):
             c, page_size, audit_tag, stairs, project_name=input_data.project_name, project_code=input_data.project_code,
             first_page=len(chunks) + len(details) + 1,
             locator_ctx=locator_ctx, locator_receipts=locator_receipts)
+        entry_pages = draw_entry_sheets(
+            c, page_size, audit_tag, [row for row in entries if row["steps"]], project_name=input_data.project_name,
+            project_code=input_data.project_code, first_page=len(chunks) + len(details) + len(stair_pages) + 1,
+            locator_ctx=locator_ctx, locator_receipts=locator_receipts)
+        sheet_of = {**{p["shaft_id"]: p["page"] for p in stair_pages}, **{p["opening_id"]: p["page"] for p in entry_pages}}
+        register = [{**row, "page": sheet_of.get(row.get("shaft_id") or row.get("opening_id"))}
+                    for row in (*(internal_stairs(geometry) if stairs else ()), *entries)]
         plan_pages = draw_opening_plans(
             c, page_size, audit_tag, numbered, geometry.get("walls") or [], project_name=input_data.project_name,
-            project_code=input_data.project_code, first_page=len(chunks) + len(details) + len(stair_pages) + 1)
+            project_code=input_data.project_code, first_page=len(chunks) + len(details) + len(stair_pages) + len(entry_pages) + 1)
         finish_pages = draw_finish_sheets(
             c, page_size, audit_tag, finishes, project_name=input_data.project_name,
             project_code=input_data.project_code, first_page=first_finish_page)
@@ -319,6 +339,8 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 "house_locators": locator_receipts,
                 **({"open_area_details": details} if details else {}),
                 **({"stair_details": stair_pages} if stair_pages else {}),
+                **({"entry_stair_details": entry_pages} if entry_pages else {}),
+                **({"stairs": register} if register else {}),
                 **({"opening_plans": plan_pages} if plan_pages else {}),
                 **({"finish_sheets": finish_pages} if finish_pages else {}),
                 "source_status": "preliminary",

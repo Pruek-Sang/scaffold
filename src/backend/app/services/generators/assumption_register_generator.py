@@ -20,7 +20,7 @@ import io
 import json
 from typing import Any
 import uuid
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape as xml_escape
 
 from pypdf import PdfReader
 from reportlab.lib.enums import TA_LEFT
@@ -30,7 +30,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from app.services.calculators.boq_budget import build_budget
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
-from app.services.generators.document_labels import project_label
+from app.services.generators.document_labels import project_label, short_ids
 from app.services.generators.estimate_review import _assumption_document, estimate_review
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
@@ -76,10 +76,127 @@ def resolve_complete_review(input_data: GeneratorInput) -> dict[str, Any]:
     return review
 
 
+def escape(text: str) -> str:
+    """Text for a printed cell. Full record ids stay in the attached JSON file."""
+    return xml_escape(short_ids(text))
+
+
 def _unwrap(val: Any) -> Any:
     if isinstance(val, dict) and "value" in val:
         return val["value"]
     return val
+
+
+GROUND_SOURCES = {
+    "assumed_ground": "ระดับดินสมมติของระบบ ยังไม่มีผลสำรวจ",
+    "house_draft_filled_ground": "ร่างบ้านถมดินเสมอพื้นชั้นล่าง ยังไม่มีผลสำรวจ",
+}
+
+
+def _run_date(input_data: GeneratorInput) -> str:
+    """The day this Run froze its values."""
+    return input_data.design_source_time.date().isoformat() if input_data.design_source_time else "-"
+
+
+def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """The assumed values that this Run really holds. A value that the Run does not hold gets no row."""
+    spec, calc = input_data.spec_json or {}, input_data.calc_results or {}
+    version, day = f"spec-v{input_data.spec_version}", _run_date(input_data)
+    rows: list[dict[str, Any]] = []
+
+    def add(code: str, category: str, name: str, value: Any, unit: str, source: str, field: str,
+            replace: str, outputs: list[str], **more: Any) -> None:
+        rows.append({
+            "id": code, "category": category, "name_th": name, "value": value, "unit": unit, "tier": "OWNER_DEFAULT",
+            "source": source, "version": version, "effective_date": day, "vat_basis": "N/A",
+            "replaceable_options": replace, "source_field": field, "affected_outputs": outputs, **more,
+        })
+
+    site = spec.get("site")
+    site = site if isinstance(site, dict) else {}
+    for field, raw in (("land_area_sqw", spec.get("land_area_sqw")), ("site.area_sqw", site.get("area_sqw"))):
+        if _unwrap(raw) is None:
+            continue
+        given = isinstance(raw, dict) and (raw.get("provenance") or {}).get("source") == "user"
+        add("PARAM-SITE-LOT-AREA", "site", "ขนาดแปลงที่ดิน", _unwrap(raw), "sq.w.",
+            "ผู้ใช้ระบุใน Brief" if given else "ค่าตั้งต้นของระบบ", f"spec_json.{field}",
+            "ขนาดที่ดินจริงตามโฉนด (ตร.ว.) และระยะแนวเขต", ["X3", "FLR-PLAN-PDF", "PIPE-LAYOUT", "BOQ-SAN"],
+            tier="PROJECT_INPUT" if given else "OWNER_DEFAULT")
+        break
+
+    entry = spec.get("entry_stair") or {}
+    if entry.get("ground_level_m") is not None:
+        source = str(entry.get("ground_source") or "-")
+        add("PARAM-SITE-GROUND-DATUM", "site", "ระดับดินเทียบพื้นชั้นล่าง ±0.000", entry["ground_level_m"], "m",
+            GROUND_SOURCES.get(source, source), "spec_json.entry_stair.ground_level_m",
+            "ระดับถนนและระดับดินจากผลสำรวจ", ["A2", "A6", "X3", "A-11", "PIPE-LAYOUT", "BIM-MODEL"])
+        for key, name in (("target_rise_m", "ลูกตั้งเป้าหมายของบันไดทางเข้า"), ("tread_m", "ลูกนอนของบันไดทางเข้า")):
+            if entry.get(key) is not None:
+                add(f"PARAM-ENTRY-STAIR-{key.split('_')[-2].upper()}", "stair", name, entry[key], "m",
+                    str(entry.get("rule") or "-"), f"spec_json.entry_stair.{key}", "ขนาดขั้นที่ผู้ออกแบบกำหนด",
+                    ["A-11", "FLR-PLAN-PDF", "BOQ-CONC", "BIM-MODEL"])
+
+    civil = (calc.get("civil") or {}).get("civil_v2") or {}
+    soil = (civil.get("profile") or {}).get("soil") or {}
+    if soil.get("allowable_bearing_kpa") is not None:
+        add("PARAM-SOIL-BEARING", "structural", "กำลังรับน้ำหนักดินใต้ฐานราก", soil["allowable_bearing_kpa"], "kPa",
+            str(soil.get("note") or soil.get("basis") or "-"), "calc_results.civil.civil_v2.profile.soil.allowable_bearing_kpa",
+            "ผลเจาะสำรวจดิน (Boring Log)", ["C4", "STR-CALC", "REBAR-SCHEDULE", "BOQ-CONC", "X2"],
+            tier="ASSUMED_HOLD", version="civil_v2")
+    piles = [f for f in civil.get("foundations") or [] if f.get("pile_count")]
+    if piles:
+        loads = sorted({round(float(f["pile_safe_load_kn"]), 2) for f in piles if f.get("pile_safe_load_kn")})
+        add("PARAM-PILE-COUNT", "structural", "เสาเข็มเบื้องต้น",
+            f"{int(sum(float(f['pile_count']) for f in piles))} ต้น"
+            + (f" · {', '.join(f'{v:g}' for v in loads)} kN/ต้น" if loads else ""), "ต้น",
+            str(soil.get("note") or "-"), "calc_results.civil.civil_v2.foundations[].pile_count",
+            "กำลังรับน้ำหนักเสาเข็มที่วิศวกรรับรอง", ["C4", "STR-CALC", "BOQ-CONC"],
+            tier="ASSUMED_HOLD", version="civil_v2")
+
+    names = {"dry_cf1": "ห้องแห้ง", "humid_cf1m": "ห้องชื้น", "exterior": "ภายนอก"}
+    parts = [(names.get(key, key), part) for key, part in (summary.get("ceiling_split") or {}).items()
+             if isinstance(part, dict) and part.get("code")]
+    if parts:
+        reference = spec.get("ceiling_price_reference") or {}
+        add("PARAM-CEIL-FINISH-SPLIT", "architecture", "ชนิดฝ้าเพดานแยกตามห้อง",
+            " · ".join(f"{name}={part['code']} {float(part.get('area_m2') or 0):g}" for name, part in parts), "m2",
+            "; ".join(dict.fromkeys(str(part.get("source") or "-") for _, part in parts)),
+            "spec_json.architecture.ceiling_finishes", "ชนิดแผ่นฝ้า โครงคร่าว หรือราคาต่อ ตร.ม. ของโครงการ",
+            ["E3", "BOQ-ARCH", "OWNER-SUMMARY"], version=str(reference.get("version") or version),
+            effective_date=str(reference.get("source_date") or day), vat_basis="VAT_EXCLUDED")
+
+    # What the stair sheet still needs, so the main sheet does not have to carry it.
+    from app.services.calculators.stair_detail import stair_details
+    from app.services.generators.stair_detail_sheet import OPEN_TEXT
+    from app.services.hip_preliminary import read_stair_clearance
+
+    geometry = spec.get("architecture_geometry") or {}
+    if (geometry.get("ancillary_geometry") or {}).get("stair_shafts"):
+        for number, stair in enumerate(stair_details(geometry, read_stair_clearance(spec, input_data.design_run_id)), 1):
+            for item in stair["open"]:
+                name, action = OPEN_TEXT[item["code"]]
+                value = "-" if item["value"] is None else f"{round(item['value'], 2):g}"
+                add(f"STAIR-ST{number}-{item['code'].upper().replace('_', '-')}", "stair", f"ST{number} {name}",
+                    value, item["unit"], "ผลคำนวณเบื้องต้นของ Run นี้",
+                    f"spec_json.architecture_geometry.ancillary_geometry.stair_shafts[{number - 1}]", action,
+                    ["A-11", "C4", "BOQ-ARCH", "BIM-MODEL"], tier="ASSUMED_HOLD")
+
+    if entry and any(o.get("opening_subtype") == "entry_single_swing" for o in geometry.get("openings") or ()):
+        from app.services.calculators.stair_components import entry_stairs
+        from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+
+        for row in entry_stairs(compile_plan_scene(input_data)):
+            if row["steps"]:
+                add(f"STAIR-{row['code']}-STRUCTURE", "stair", f"{row['code']} เหล็กเสริมและดินรองรับบันไดทางเข้า",
+                    "ยังไม่ได้คำนวณ", "-", "แบบจำลองมีขนาดและปริมาตรคอนกรีตเท่านั้น",
+                    "calc_results.civil.civil_v2", "แบบเหล็กเสริมและฐานรองจากวิศวกร", ["A-11", "C4", "BOQ-CONC"],
+                    tier="ASSUMED_HOLD")
+
+    for item in spec.get("source_assumptions") or ():
+        add(f"ASSUME-{item['field_path']}", "design", str(item["field_path"]), str(item["assumption_text"]), "-",
+            str(item.get("source") or "-"), f"spec_json.source_assumptions[field_path={item['field_path']}]",
+            "ค่าที่เจ้าของบ้านหรือผู้ออกแบบกำหนด", ["FLR-PLAN-PDF", "A2", "A6"])
+    return rows
 
 
 def build_assumption_register_payload(input_data: GeneratorInput) -> dict[str, Any]:
@@ -101,90 +218,7 @@ def build_assumption_register_payload(input_data: GeneratorInput) -> dict[str, A
     summary = budget.get("pricing_summary") or {}
     companion = review.get("assumption_document") or {}
 
-    # 1. Core Run Design & Site Assumptions
-    site = spec.get("site") if isinstance(spec.get("site"), dict) else {}
-    lot_sqw = _unwrap(spec.get("land_area_sqw")) or _unwrap(site.get("area_sqw"))
-    ground_m = _unwrap(site.get("ground_level_m"))
-    if ground_m is None:
-        arch_geom = spec.get("architecture_geometry") or {}
-        floors = arch_geom.get("floors") or []
-        if floors:
-            f0 = min(floors, key=lambda f: int(f.get("floor_number", 1)))
-            ground_m = round(float(f0.get("level_z_m", 0.0)) - float(f0.get("slab_thickness_m", 0.15)), 3)
-        else:
-            ground_m = -0.15
-
-    civil_v2 = (calc.get("civil") or {}).get("civil_v2") or {}
-    profile = civil_v2.get("profile") or {}
-    soil = profile.get("soil") or {}
-    soil_kpa = soil.get("allowable_bearing_kpa", 50.0)
-    foundations = civil_v2.get("foundations") or []
-    pile_count = int(round(sum(float(f.get("pile_count") or 0) for f in foundations)))
-    pile_loads = sorted({round(float(f["pile_safe_load_kn"]), 2) for f in foundations if f.get("pile_safe_load_kn")})
-
-    parameter_rows: list[dict[str, Any]] = [
-        {
-            "id": "PARAM-SITE-LOT-AREA",
-            "category": "site",
-            "name_th": "ขนาดแปลงที่ดินตั้งต้น",
-            "value": lot_sqw if lot_sqw is not None else "auto_envelope",
-            "unit": "sq.w." if lot_sqw is not None else "mode",
-            "tier": "OWNER_DEFAULT",
-            "source": "SCAFFOLD Owner Site Default / Brief",
-            "version": f"spec-v{input_data.spec_version}",
-            "effective_date": "2026-12-30",
-            "vat_basis": "N/A",
-            "replaceable_options": "ขนาดที่ดินจริงตามโฉนด (ตร.ว.) และระยะแนวเขต",
-            "source_field": "spec_json.site.area_sqw",
-            "affected_outputs": ["X3", "FLR-PLAN-PDF", "PIPE-LAYOUT", "BOQ-SAN"],
-        },
-        {
-            "id": "PARAM-SITE-GROUND-DATUM",
-            "category": "site",
-            "name_th": "ระดับดินอ้างอิงเทียบพื้นชั้นล่าง (GL vs FFL)",
-            "value": ground_m,
-            "unit": "m",
-            "tier": "OWNER_DEFAULT",
-            "source": "SCAFFOLD Datum Default (รอค่าระดับสำรวจจริง)",
-            "version": f"spec-v{input_data.spec_version}",
-            "effective_date": "2026-12-30",
-            "vat_basis": "N/A",
-            "replaceable_options": "ค่าระดับถนนและระดับดินสำรวจจริง (ม. รทก. หรือเทียบ ±0.000)",
-            "source_field": "spec_json.site.ground_level_m",
-            "affected_outputs": ["A2", "A6", "X3", "A-11", "PIPE-LAYOUT", "BIM-MODEL"],
-        },
-        {
-            "id": "PARAM-SOIL-BEARING",
-            "category": "structural",
-            "name_th": "กำลังรับน้ำหนักดินและฐานรากเสาเข็มสมมติ",
-            "value": f"{soil_kpa:g} kPa · เข็ม {pile_count} ต้น"
-            + (f" ({', '.join(f'{v:g}' for v in pile_loads)} kN/ต้น)" if pile_loads else ""),
-            "unit": "kPa / pile",
-            "tier": "ASSUMED_HOLD",
-            "source": str(soil.get("basis") or "Bangkok soft-clay preliminary profile (รอผลเจาะสำรวจดิน)"),
-            "version": "civil_v2",
-            "effective_date": "2026-12-30",
-            "vat_basis": "N/A",
-            "replaceable_options": "ผลเจาะสำรวจดิน (Boring Log) และกำลังรับน้ำหนักเสาเข็มที่วิศวกรรับรอง",
-            "source_field": "spec_json.civil.soil_allowable_bearing_kpa",
-            "affected_outputs": ["C4", "STR-CALC", "REBAR-SCHEDULE", "BOQ-CONC", "X2"],
-        },
-        {
-            "id": "PARAM-CEIL-FINISH-SPLIT",
-            "category": "architecture",
-            "name_th": "ระบบฝ้าเพดานแยกส่วนแห้ง (CF1) ห้องชื้น (CF1-M) และภายนอก (CF2)",
-            "value": "CF1=CEIL-GYP9-STD · CF1-M=CEIL-GYP9-MOIST · CF2=CEIL-FC4-VENTED",
-            "unit": "m2",
-            "tier": "OWNER_DEFAULT",
-            "source": "OBEC FY2570 Public Construction Price Reference",
-            "version": str((spec.get("ceiling_price_reference") or {}).get("version") or "fy2570-v1"),
-            "effective_date": "2026-10-01",
-            "vat_basis": "VAT_EXCLUDED",
-            "replaceable_options": "เปลี่ยนชนิดแผ่นฝ้า/โครงคร่าว หรือระบุราคาต่อ ตร.ม. เฉพาะโครงการ",
-            "source_field": "spec_json.architecture.ceiling_finishes",
-            "affected_outputs": ["E3", "BOQ-ARCH", "OWNER-SUMMARY"],
-        },
-    ]
+    parameter_rows = _design_parameters(input_data, summary)
 
     # 2. All Priced & Comparable Rows (ungrouped per reference so AI can trace exact source_field)
     price_rows: list[dict[str, Any]] = []
@@ -203,7 +237,7 @@ def build_assumption_register_payload(input_data: GeneratorInput) -> dict[str, A
             "vat_basis": str(item.get("vat_basis") or "VAT_EXCLUDED"),
             "source": str(item.get("source") or "Project catalog snapshot"),
             "version": str(item.get("version") or review.get("edition") or "-"),
-            "effective_date": str(item.get("effective_date") or "2026-12-29"),
+            "effective_date": str(item.get("effective_date") or _run_date(input_data)),
             "source_field": f"boq_items[quantity_evidence_id={item['ref']}].unit_price_thb",
             "replaceable_options": "แทนด้วยใบเสนอราคาผู้รับเหมา (ตรวจหน่วย วันที่ และ VAT)",
             "affected_outputs": ["BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW", "OWNER-SUMMARY"],
@@ -224,7 +258,7 @@ def build_assumption_register_payload(input_data: GeneratorInput) -> dict[str, A
             "vat_basis": str(item["vat_basis"]),
             "source": str(item["source"]),
             "version": str(item["version"]),
-            "effective_date": "2026-10-01",
+            "effective_date": str(item.get("effective_date") or _run_date(input_data)),
             "basis": str(item.get("basis") or ""),
             "source_field": f"spec_json.project_price_overrides[{item['ref']}]",
             "replaceable_options": f"แทนราคาต่อหน่วย ({item['unit']}) พร้อมระบุ VAT_INCLUDED หรือ VAT_EXCLUDED",
@@ -397,7 +431,7 @@ class AssumptionRegisterGenerator(BaseGenerator):
                 Paragraph(escape(p["source"]), compact_td),
                 Paragraph(escape(p["replaceable_options"]), compact_td),
             ]
-            for p in payload["parameters"]
+            for p in payload["parameters"] if p["category"] != "design"
         ]
         story.append(build_fullwidth_table(
             ["หมวดค่าสมมติ", "ค่าที่ใช้จริงใน Run", "แหล่งที่มาและเหตุผล", "สิ่งที่ลูกค้าแทนค่าได้"],
@@ -458,7 +492,7 @@ class AssumptionRegisterGenerator(BaseGenerator):
             base_styles["h1"],
         ))
         story.append(Paragraph(
-            f"ไฟล์ JSON แนบภายใน PDF เดียวกัน: {EMBEDDED_JSON_FILENAME} · SHA-256: {json_sha256} · "
+            f"ไฟล์ JSON แนบภายใน PDF เดียวกัน: {EMBEDDED_JSON_FILENAME} · SHA-256 ขึ้นต้น {json_sha256[:12]} · "
             f"ข้อความที่ย้ายออกจากเล่มหลัก: {payload['moved_main_doc_phrases_count']} จุด",
             base_styles["muted"],
         ))
@@ -520,7 +554,7 @@ class AssumptionRegisterGenerator(BaseGenerator):
                 "schema": payload["schema"],
                 "design_run_id": payload["project"]["design_run_id"],
                 "embedded_file": EMBEDDED_JSON_FILENAME,
-                "embedded_sha256": json_sha256,
+                "embedded_sha256_start": json_sha256[:12],
                 "whole_house_total_thb": whole_total,
                 "parameter_count": len(payload["parameters"]),
                 "price_row_count": len(payload["price_register"]),

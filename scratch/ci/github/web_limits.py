@@ -70,7 +70,7 @@ class Watch(threading.Thread):
             row = {"s": round(time.monotonic() - start, 1), "mib": memory, "restarts": state[1:] and int(state[1])}
             if self.stacks and memory:
                 dump = subprocess.run(["sudo", self.stacks, "dump", "--nonblocking", "--pid", state[0]],
-                                      capture_output=True, text=True, check=False).stdout
+                                      capture_output=True, encoding="utf-8", errors="replace", check=False).stdout
                 block = next((b for b in dump.split("\nThread ") if "export-render" in b[:200]), "")
                 found = [FRAME.match(line) for line in block.splitlines()]
                 row["at"] = [f"{m[1]} {m[2]}" for m in found if m][:14]

@@ -45,7 +45,7 @@ def _source(house, monkeypatch):
     return SimpleNamespace(
         project_name="Test", project_code="T-1", design_run_id=run, spec_id=None,
         spec_json={"sanitary_layout": freeze_layout(sanitary["fixtures"], run), "architecture_geometry": _geometry(house)},
-        calc_results={"sanitary": sanitary}), model
+        calc_results={"sanitary": sanitary}, dxf_composition=None), model
 
 
 def _named(house, views):
