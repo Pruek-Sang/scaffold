@@ -1393,6 +1393,7 @@ def _verify_structural_footings(
             evidence={"actual_anchor_mm": actual_center, "expected_anchor_mm": expected_center})
 
     if isinstance(civil_v2, Mapping):
+        _verify_pile_centres(document, file_name, civil_v2, tolerance_mm, checks, errors)
         _verify_civil_v2_column_and_beam_outlines(
             document=document, file_name=file_name, source=civil_v2,
             tolerance_mm=tolerance_mm, checks=checks, errors=errors,
@@ -1422,6 +1423,42 @@ def _plan_symbol_parts(entity: Any) -> tuple[Any, ...]:
         role = list(part.get_xdata(APPID_SCAFFOLD)) if part.has_xdata(APPID_SCAFFOLD) else []
         part.set_xdata(APPID_SCAFFOLD, [*tags, *(tag for tag in role if tag not in tags)])
     return parts
+
+
+def _verify_pile_centres(
+    document: Any, file_name: str, source: Mapping[str, Any], tolerance_mm: float,
+    checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Check both visible diagonals against each projected centre, including their parent cap."""
+    expected = {(str(cap["id"]), str(pile["id"])): (pile, float(cap["pile_size_mm"]) / 2)
+                for cap in _rows(source.get("footings")) for pile in _rows(cap.get("pile_centres"))}
+    actual: dict[tuple[str, str], list[Any]] = {}
+    for entity in document.modelspace():
+        if "STRUCTURAL_PILE_CENTRE" in _xdata_markers(entity):
+            tags = _xdata_mapping(entity)
+            actual.setdefault((tags.get("footing_id", ""), tags.get("pile_id", "")), []).append(entity)
+    if not expected and not actual:
+        return
+    invalid = set(expected).symmetric_difference(actual)
+    for key, (pile, half) in expected.items():
+        strokes = actual.get(key, [])
+        x, y = float(pile["x_mm"]), float(pile["y_mm"])
+        signs = set()
+        for line in strokes:
+            if (line.dxftype() != "LINE" or line.dxf.layer != "S-FOOT" or line.dxf.get("invisible", 0)
+                    or _xdata_mapping(line).get("cad_sheet_id") != "S-101"):
+                continue
+            a, b = sorted((line.dxf.start, line.dxf.end), key=lambda point: point.x)
+            sign = 1 if b.y > a.y else -1
+            if (math.dist(a, (x - half, y - sign * half, 0.0)) <= tolerance_mm
+                    and math.dist(b, (x + half, y + sign * half, 0.0)) <= tolerance_mm):
+                signs.add(sign)
+        if len(strokes) != 2 or signs != {-1, 1}:
+            invalid.add(key)
+    _record_check(checks, errors, name=f"{file_name}:civil_v2_pile_centres",
+                  passed=not invalid, error=f"{file_name}: Civil V2 pile centre marks differ from source",
+                  evidence={"expected": len(expected), "rendered": len(actual),
+                            "mismatches": [list(key) for key in sorted(invalid)]})
 
 
 def _verify_civil_v2_column_and_beam_outlines(

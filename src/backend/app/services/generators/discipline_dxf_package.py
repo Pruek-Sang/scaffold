@@ -7001,6 +7001,19 @@ def _draw_structural_v2(
         add_properties(pad, FOOTING_ATTRS, xdata_strings(
             *identity, f"width_mm={width:g}", f"length_mm={length:g}", f"source_status={sheet.source_status}",
         ), width, length)
+        for pile in _rows(row.get("pile_centres")):
+            px, py = float(pile["x_mm"]), float(pile["y_mm"])
+            half = float(row["pile_size_mm"]) / 2
+            for sign in (-1, 1):
+                stroke = modelspace.add_line(
+                    (px - half, py - sign * half), (px + half, py + sign * half),
+                    dxfattribs={"layer": layers["S-FOOT"], "linetype": "CONTINUOUS"},
+                )
+                _tag_direct_entity(
+                    stroke, marker="STRUCTURAL_PILE_CENTRE", sheet=sheet, discipline="structural",
+                    source_layer="S-FOOT", extra=("coordinate_frame=WCS", "civil_source=V2",
+                                                  f"footing_id={code}", f"pile_id={pile['id']}"),
+                )
         _draw_text(document, modelspace, code, (x + width / 2.0, y + length / 2.0),
                    height=165.0, base_layer="S-ANNO", marker="STRUCTURAL_FOOTING_LABEL",
                    sheet=sheet, discipline="structural", extra=identity)
@@ -7089,6 +7102,10 @@ def _draw_structural_v2(
         _draw_text(document, modelspace, str(row["label"]), a, height=180.0, base_layer="S-ANNO",
                    marker="STRUCTURAL_GRID_LABEL", sheet=sheet, discipline="structural", extra=identity)
 
+    if floor == ground and any(row.get("pile_centres") for row in _rows(source.get("footings"))):
+        _draw_text(document, modelspace, "X = PILE CENTRE / SEE C4 S-05-T",
+                   (left, top + 3.0 * margin), height=200.0, base_layer="S-ANNO",
+                   marker="STRUCTURAL_PILE_LEGEND", sheet=sheet, discipline="structural")
     _draw_text(document, modelspace, "CIVIL V2 PRELIMINARY - ENGINEER REVIEW REQUIRED",
                (left, top + 2.0 * margin), height=200.0, base_layer="S-ANNO",
                marker="ENGINEERING_GAP", sheet=sheet, discipline="structural",
