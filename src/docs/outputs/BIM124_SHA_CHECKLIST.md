@@ -2,7 +2,7 @@
 
 PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 
-18 scoped Local checks passed out of 46. REF05 withdrawn. 27 open. Frozen runs and original archives remain unchanged.
+21 scoped Local checks passed out of 46. REF05 withdrawn. 24 open. Frozen runs and original archives remain unchanged.
 
 - [x] Board · 47/53 previously complete · Q01–06, Q09, Q11–22, Q24–39, Q41–45, Q47–53.
 - [x] `05d88321` Opening marks and native CAD inventory · 20/20
@@ -32,6 +32,15 @@ PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 - [x] 0d6d2ee7 · REF07 · 48 pile centres, 20 caps, 13 grids and 13 dimension labels reconciled in two supplemental S-101 DXFs and C4 against IFC and CAD. 47 tests passed.
 - [x] 5c27ca85 · REF14 · HIP counter corner overlap 25 by 25 mm to zero on IFC/PDF trial. 14 focused tests. Finished levels and construction clearances pending.
 - [x] d1afa2e1 · REF25 · kitchen outlets checked against E4, IFC and BOQ. Blocked points 7 to 0 out of 16. Assumed minimum grouped pitch 200 mm pending engineer confirmation.
+- [x] c639827c · REF19 · 10/10 tests, 28/28 HIP terrace parts, GR-04 section at 0–30 mm consistent with IFC. SHA-256 prefix 3dd3e2682b4c4610.
+- [x] REF38 · W110 radii 600 and 560 mm checked in CADCraft and reconciled with A2, W03 and IFC. SHA-256 prefix 8042972172ffed7c.
+- [x] REF46 · MUJI 8 braces, 16 ends and 17 piles on 11 caps. Anchorage and pile length remain under review. SHA-256 prefix 077a3b23e1e48e43.
+- [x] Q07 · 4/4 local swap and restore cases, HIP and MUJI on both sides. Verified 12 plans. No SHA in the simulated briefs. Receipt SHA-256 prefix 28324f050eb4f1ab.
+- [x] 724fd428 · DocumentsPage 157/157. A-11 trial used assumed ground 0.00 m and floor +0.50 m.
+- [x] ced69e15 · 24/24 guard, IFC and adjudication tests. Pile envelope replay matched 48/48 counts and locations.
+- [x] 03097e86 · A3 portrait and landscape title clearance 2/2 with both languages retained.
+- [x] D08 · CADCraft readback of all 15 flagged sheets, 111/111 source markers accounted for. ZIPs still require evidence. SHA-256 prefix 7d7b8813577525a9.
+- [ ] b85c92aa and a1389a58 · REF20 · recognise quoted STEP descriptions and identify assumed I-22 envelopes. Physical section, length and capacity require confirmation.
 - [ ] `e05eb16f` CAD acceptance · MUJI 166/167 and HIP 260/261. Roof, elevations, sections and the original issued system sheets need evidence.
 - [ ] Q07 · 60 pairs, 20 missing V2 runs. Q08 · 8 HIP and 7 MUJI sheets need review, including source checks.
 - [ ] Q10 · physical touch and GPU. Q23 · both orientations and owner review. Q46 · 22 outstanding.
