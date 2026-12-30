@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readAroundSheet } from "./planPixels";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import {
   Box3,
@@ -850,6 +850,31 @@ if (input && output) {
       }
       // The exploded view: apart and back, by storey, element and system.
       const exploded: Record<string, unknown> = {};
+      // Every version, swapped rooms included, sends each storey's walls and the
+      // same roof area as its own BOQ budget.
+      const budget = JSON.parse(
+        await readFile(
+          join(input, dirname(paths[0]!), `budget-${hand}.json`),
+          "utf8",
+        ),
+      ) as { run: string; items: { ref: string; quantity: number }[] };
+      expect(budget.run).toBe(run);
+      const sent = (scene as Scene).takeoff!.lines;
+      const sum = (rows: { quantity: number }[]) =>
+        rows.reduce((total, row) => total + row.quantity, 0);
+      const roof = sum(sent.filter((l) => l.section === "roof_covering"));
+      expect(roof).toBeGreaterThan(0);
+      expect(roof).toBeCloseTo(
+        sum(budget.items.filter((i) => i.ref.startsWith("finish.roof."))),
+        2,
+      );
+      expect(
+        sent
+          .filter((l) => l.section === "wall_volume" && l.quantity > 0)
+          .map((l) => l.floor_id)
+          .sort(),
+      ).toEqual((scene as Scene).storeys.map((f) => f.id).sort());
+      exploded.roof_m2 = roof;
       if (!explodes) {
         // Without pictures: the parts of this version move the same way, and a
         // ray on every moved part still finds its own ID.

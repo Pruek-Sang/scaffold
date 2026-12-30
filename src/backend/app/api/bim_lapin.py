@@ -110,24 +110,29 @@ def _surface_lines(geometry: dict[str, Any]) -> list[dict[str, Any]]:
         # A label without a quantity says that it is pending. It must not take the whole model down.
         logger.warning("3D wall quantities unavailable", exc_info=True)
         walls = {}
-    for row in walls.get("wall_assembly_volumes", []):
-        if row["net_volume_m3"]:
+    volumes = walls.get("wall_assembly_volumes", [])
+    # One storey without a volume would make the total of the house look complete.
+    if all(row["net_volume_m3"] for row in volumes):
+        for row in volumes:
             lines.append({"id": f"wall.volume.{row['floor_id']}", "section": "wall_volume",
                           "floor_id": row["floor_id"], "quantity": round(row["net_volume_m3"], 3), "unit": "m3"})
+    ancillary = geometry.get("ancillary_geometry") or {}
     corners: dict[str, list[tuple[int, float, float]]] = {}
-    for vertex in geometry.get("roof_plane_boundary_vertices") or []:
+    for vertex in ancillary.get("roof_plane_boundary_vertices") or []:
         corners.setdefault(str(vertex["roof_plane_id"]), []).append(
             (vertex["vertex_order"], float(vertex["x_m"]) * 1000.0, float(vertex["y_m"]) * 1000.0))
     planes = [{
         "id": plane["id"], "label": plane.get("plane_label"), "material": plane.get("material"),
         "properties": plane.get("properties"), "source_ref": {"source_table": "bim.roof_planes", "source_id": plane["id"]},
         "vertices": [(x, y) for _, x, y in sorted(corners.get(str(plane["id"]), []))],
-    } for plane in geometry.get("roof_planes") or []]
+    } for plane in ancillary.get("roof_planes") or []]
     try:
         roof = architectural_finish_takeoff(SimpleNamespace(  # type: ignore[arg-type]
             spec_id=str(geometry.get("spec_id") or ""), spec_json={},
             dxf_composition=SimpleNamespace(floors=[], roof=SimpleNamespace(planes=planes)),
         ))["rows"]
+        if len(roof) != len(planes):
+            raise ValueError("A roof plane has no measured surface")
     except (KeyError, TypeError, ValueError):
         logger.warning("3D roof quantities unavailable", exc_info=True)
         roof = []

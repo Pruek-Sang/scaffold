@@ -214,6 +214,7 @@ def test_viewer_does_not_publish_unrelated_snapshot_or_invent_axes():
 
 def test_viewer_sends_structure_and_quantities_without_prices_or_double_counting():
     import json
+    from hashlib import sha256
 
     from app.api.bim_lapin import _viewer_takeoff
 
@@ -236,7 +237,25 @@ def test_viewer_sends_structure_and_quantities_without_prices_or_double_counting
         ]},
     }
     takeoff = _viewer_takeoff(calculated)
-    broken = {"schema": "scaffold.architecture_geometry_snapshot/2", "roof_planes": [{"id": "r"}]}
+    broken = {"schema": "scaffold.architecture_geometry_snapshot/2",
+              "ancillary_geometry": {"roof_planes": [{"id": "r"}]}}
+    corners = [[0.0, 0.0, 3000.0], [4000.0, 0.0, 3000.0], [4000.0, 5000.0, 3000.0], [0.0, 5000.0, 3000.0]]
+    solved = {"schema_version": 1, "boundary_mm": corners, "surface_area_m2": 20.0,
+              "units": {"coordinates": "mm", "area": "m2", "angle": "deg"}}
+    solved["geometry_sha256"] = sha256(
+        json.dumps(solved, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    roofed = {"ancillary_geometry": {
+        "roof_planes": [{"id": "r", "plane_label": "R1", "material": "metal", "properties": {"solved_geometry": solved}}],
+        # Stored order does not matter. The vertex order does.
+        "roof_plane_boundary_vertices": [
+            {"roof_plane_id": "r", "vertex_order": i, "x_m": x / 1000, "y_m": y / 1000}
+            for i, (x, y, _) in reversed(list(enumerate(corners)))],
+    }}
+    roof_line = {"id": "finish.roof.r", "section": "roof_covering", "floor_id": None, "quantity": 20.0, "unit": "m2"}
+    assert _viewer_takeoff({}, roofed) == {"members": [], "steel_kg": {}, "lines": [roof_line]}
+    # A second plane without a surface would make the sum look complete, so nothing is shown.
+    roofed["ancillary_geometry"]["roof_planes"].append({"id": "r2"})
+    assert _viewer_takeoff({}, roofed) is None
     assert _viewer_takeoff({}, broken) is None and _viewer_takeoff({"boq": {"items": []}}) is None
     scene = {
         "schema": "scaffold.bim_3d_scene/1", "units": "m", "coordinate_system": "WCS",
