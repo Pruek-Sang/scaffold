@@ -168,9 +168,9 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
         }
     rows = opening_details(geom)
     designed = [r for r in rows if r.get("lintel") and (r["lintel"].get("design") or r["lintel"].get("post"))]
-    missing = [str(r["id"]) for r in rows if r.get("type") in {"door", "window"} and not r.get("lintel")]
+    missing = [str(r["number"]) for r in rows if r.get("type") in {"door", "window"} and not r.get("lintel")]
     failed = [
-        str(r["id"])
+        str(r["number"])
         for r in designed
         if (r["lintel"].get("design") and not r["lintel"]["design"].get("passed", True))
         or (r["lintel"].get("post") and not r["lintel"]["post"].get("passed", True))
@@ -643,7 +643,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
 
     openings = opening_details(geom) if geom.get("floors") and geom.get("openings") else []
     lintel_l5 = [
-        f"{r['id']}: {((r.get('lintel') or {}).get('design') or {}).get('section_mm')} {((r.get('lintel') or {}).get('design') or {}).get('bars')}"
+        f"{r['number']}: {((r.get('lintel') or {}).get('design') or {}).get('section_mm')} {((r.get('lintel') or {}).get('design') or {}).get('bars')}"
         for r in openings
         if ((r.get("lintel") or {}).get("design") or {}).get("code") == "L5"
     ]
