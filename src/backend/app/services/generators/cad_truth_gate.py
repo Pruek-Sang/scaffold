@@ -7428,7 +7428,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                                           max(p[0] for p in points) - ground_x,
                                           max(p[1] for p in points) - ground_y))
                 if not markers & {"ELEVATION_WALL", "ELEVATION_WALL_HEAD", "ELEVATION_SLAB", "ELEVATION_OPENING", "ELEVATION_FRAME_INNER",
-                                  "ELEVATION_PANE", "ELEVATION_LEAF", "ELEVATION_TERRACE_GUARD"}:
+                                  "ELEVATION_PANE", "ELEVATION_LEAF", "ELEVATION_TERRACE_GUARD", "ELEVATION_ENTRY_STAIR"}:
                     continue
                 if not isinstance(entity, LWPolyline):
                     check(f"{prefix}:source_contour_entity", False,
