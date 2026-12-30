@@ -1562,6 +1562,76 @@ class ScheduleGenerator(BaseGenerator):
                 )
                 for item in v2_rebar_rows
             ]
+            # REF06 (A5 fix): Keep the main REBAR-SCHEDULE sheet 1-to-1 with rebar_rows for column_readback.py,
+            # and write concrete roof ring beam (RB-*) rebar onto a dedicated second worksheet with anti-double-billing disclosure.
+            geometry = (input_data.spec_json or {}).get("architecture_geometry")
+            if isinstance(geometry, dict) and isinstance(civil_v2, dict):
+                from app.services.generators.structural_steel_sheets import ring_rows
+
+                rb_list = ring_rows(geometry, civil_v2)
+                if rb_list:
+                    materials = (civil_v2.get("profile") or {}).get("materials") or {}
+                    main_grade = str(materials.get("main_rebar_grade") or "SD40")
+                    tie_grade = str(materials.get("tie_rebar_grade") or "SR24")
+                    rb_ws = ws.parent.create_sheet("คานรัดหัวเสา RB")
+                    rb_ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=8)
+                    _write_text_cell(
+                        rb_ws, 1, 1,
+                        "รายการเหล็กคานรัดหัวเสารับหลังคา (Roof Ring Beams RB) · PRELIMINARY",
+                        font=HEADER_FONT, fill=HEADER_FILL, alignment=Alignment(horizontal="center"), border=THIN_BORDER,
+                    )
+                    rb_ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=8)
+                    _write_text_cell(
+                        rb_ws, 2, 1,
+                        "รหัสตรงกับ A7 และ C4 (แผ่น S-18) · งบประมาณคิดรวมอยู่ในรายการคานรับหลังคา (unbilled.ring_bars) แล้ว ห้ามบวกซ้ำกับแผ่นหลัก",
+                        font=BODY_FONT_MUTED,
+                    )
+                    for col_idx, hdr in enumerate(headers, 1):
+                        _write_text_cell(
+                            rb_ws, 3, col_idx, hdr,
+                            font=HEADER_FONT, fill=HEADER_FILL, alignment=Alignment(horizontal="center"), border=THIN_BORDER,
+                        )
+                    rb_row_idx = 4
+                    rb_no = 1
+                    rb_total_kg = 0.0
+                    for rb in rb_list:
+                        d = rb["design"]
+                        code = rb["code"]
+                        for elem_lbl, sz_mm, len_m, count_n, wt_kg, grd, rmk in (
+                            (
+                                f"{code} Roof Ring Beam Main (DB{d['bar_mm']})",
+                                int(d["bar_mm"]),
+                                float(rb["main_m"]),
+                                int(rb["main_count"]),
+                                round(float(rb["main_kg"]), 2),
+                                main_grade,
+                                f"คานรัดหัวเสา {code} เหล็กบน+ล่าง ฝังงอ {rb['embed_mm']} มม. (รวมในงบคานรับหลังคาแล้ว ไม่คิดซ้ำ)",
+                            ),
+                            (
+                                f"{code} Roof Ring Beam Stirrup (RB{d['link_mm']})",
+                                int(d["link_mm"]),
+                                float(rb["link_m"]),
+                                int(rb["link_count"]),
+                                round(float(rb["link_kg"]), 2),
+                                tie_grade,
+                                f"คานรัดหัวเสา {code} ปลอก @{d['link_pitch_mm']} มม. (รวมในงบคานรับหลังคาแล้ว ไม่คิดซ้ำ)",
+                            ),
+                        ):
+                            _write_numeric_cell(rb_ws, rb_row_idx, 1, rb_no, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+                            _write_text_cell(rb_ws, rb_row_idx, 2, elem_lbl, font=BODY_FONT, border=THIN_BORDER)
+                            _write_numeric_cell(rb_ws, rb_row_idx, 3, sz_mm, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+                            _write_numeric_cell(rb_ws, rb_row_idx, 4, len_m, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+                            _write_numeric_cell(rb_ws, rb_row_idx, 5, count_n, "#,##0", font=BODY_FONT, border=THIN_BORDER)
+                            _write_numeric_cell(rb_ws, rb_row_idx, 6, wt_kg, "#,##0.00", font=BODY_FONT, border=THIN_BORDER)
+                            _write_text_cell(rb_ws, rb_row_idx, 7, grd, font=BODY_FONT, border=THIN_BORDER)
+                            _write_text_cell(rb_ws, rb_row_idx, 8, rmk, font=BODY_FONT, border=THIN_BORDER)
+                            rb_row_idx += 1
+                            rb_no += 1
+                        rb_total_kg += float(rb["kg"])
+                    for i, w in enumerate([6, 30, 10, 10, 8, 12, 8, 44], 1):
+                        rb_ws.column_dimensions[chr(64 + i)].width = w
+                    ws.parent["metadata"].append(["ring_beam_rebar_kg", f"{rb_total_kg:.2f}"])
+                    ws.parent["metadata"].append(["ring_beam_codes", json.dumps([r["code"] for r in rb_list])])
         else:
             # Legacy V1 historical Run compatibility fallback
             footing_info: dict[str, Any] = {}

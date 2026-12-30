@@ -119,6 +119,7 @@ DOC_DISCIPLINE: dict[str, str] = {
     "VALIDATION-REPORT": "validation",
     "AUDIT-PACK": "audit",
     "CALC-APPENDIX": "calculation",
+    "ASSUMPTION-REGISTER": "architecture",
     "A-00": "architecture",
     "A-11": "architecture",
     "A-12": "architecture",

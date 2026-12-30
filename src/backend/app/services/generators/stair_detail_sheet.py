@@ -27,6 +27,7 @@ from app.services.generators.open_area_sheets import (
     fit_scale,
     level_text,
 )
+from app.services.generators.house_locator import HouseLocatorContext, draw_chrome_house_locator
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     INK_PRIMARY,
@@ -294,7 +295,9 @@ def _level_rows(steps: list[Row]) -> list[tuple[str, ...]]:
 
 
 def draw_stair_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, stairs: list[Row], *,
-                      project_name: str | None, project_code: str | None, first_page: int) -> list[Row]:
+                      project_name: str | None, project_code: str | None, first_page: int,
+                      locator_ctx: HouseLocatorContext | None = None,
+                      locator_receipts: list[dict[str, Any]] | None = None) -> list[Row]:
     """One sheet per stair. Returns what each page shows."""
     pages: list[Row] = []
     plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", "landscape", plan_width_ratio=PLAN_RATIO)
@@ -309,6 +312,14 @@ def draw_stair_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag
         scale = fit_scale(length + 300, tall, (plan_w - 44) * mm, (plan_h - low_h - 28) * mm)
         area, side, typo = detail_sheet(c, size, audit_tag, page, ("แบบขยายบันไดและราวกันตก", "STAIR SECTION AND LEVELS"),
                                         f"1:{scale} / 1:{plan_scale} / 1:15", project_name, project_code)
+        if locator_ctx is not None:
+            rec = draw_chrome_house_locator(
+                c, size, locator_ctx, sheet_no=f"A-11/{page}",
+                floor_number=1,
+                target_codes=[str(row.get("shaft_id") or "ST1"), "ST1"],
+            )
+            if locator_receipts is not None:
+                locator_receipts.append(rec)
         x, y, full, height = area
         c.saveState()
         draw_go_eng_view_title(c, x, y + height, "รูปตัดบันได", "STAIR SECTION", f"1:{scale}", typo, max_width=full)

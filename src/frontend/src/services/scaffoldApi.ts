@@ -1254,6 +1254,25 @@ export async function fetchDesignRunExports(
   });
 }
 
+export interface RunExportBatch {
+  batch_id: string;
+  status: string;
+  document_count: number;
+  failed_codes: string[];
+  reason?: string | null;
+}
+
+/** The batch of a run. A completed run starts one without a request from this page. */
+export async function fetchRunExportBatches(
+  designRunId: string,
+  signal?: AbortSignal,
+): Promise<RunExportBatch[]> {
+  return apiRequest<RunExportBatch[]>(
+    `${runExportsPath(designRunId)}/batches`,
+    signal ? { signal } : undefined,
+  );
+}
+
 export async function fetchExportBatchStatus(
   designRunId: string,
   batchId: string,

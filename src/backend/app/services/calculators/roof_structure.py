@@ -696,6 +696,71 @@ def _gable_frame(gable: Row, wind_kpa: float) -> Row:
             "top_fixing": "M12 one bolt through a cleat at every purlin", "passed": bool(post["passed"])}
 
 
+def bracing_plan_rods(plane: Row, design: Row) -> list[Row]:
+    """Compute exact 2D plan start/end coordinates (mm) for gable X-bracing rods (BR-01..), distinct from RB concrete ring beams (REF46)."""
+    solved = (plane.get("properties") or {}).get("solved_geometry") or {}
+    if solved.get("roof_family") != "gable":
+        return []
+    rafters = [m for m in (design.get("members") or ()) if m.get("role") == "rafter" and len(m.get("axis_mm") or ()) >= 2]
+    if len(rafters) < 4:
+        return []
+    # Determine ridge propagation axis (the coordinate that changes across rafters)
+    xs = sorted({round(float(m["axis_mm"][0][0]), 1) for m in rafters})
+    along_idx = 0 if len(xs) >= 3 else 1
+    across_idx = 1 - along_idx
+
+    # Group rafters by slope face (each gable has two slopes meeting at ridge)
+    slopes: dict[int, list[tuple[float, tuple[float, float], tuple[float, float]]]] = {0: [], 1: []}
+    mid_across = (
+        min(float(p[across_idx]) for m in rafters for p in m["axis_mm"])
+        + max(float(p[across_idx]) for m in rafters for p in m["axis_mm"])
+    ) / 2.0
+    for m in rafters:
+        a, b = m["axis_mm"][0], m["axis_mm"][1]
+        # High end is higher Z (or nearer mid_across if Z missing)
+        a_z = float(a[2]) if len(a) > 2 else -abs(float(a[across_idx]) - mid_across)
+        b_z = float(b[2]) if len(b) > 2 else -abs(float(b[across_idx]) - mid_across)
+        high, low = (a, b) if a_z >= b_z else (b, a)
+        slope_key = 0 if float(low[across_idx]) <= mid_across else 1
+        station = round(float(high[along_idx]), 1)
+        slopes[slope_key].append((station, (float(high[0]), float(high[1])), (float(low[0]), float(low[1]))))
+
+    rods: list[Row] = []
+    idx = 1
+    plane_lbl = str(plane.get("plane_label") or "R1")
+    for slope_key in (0, 1):
+        ordered = sorted(slopes[slope_key], key=lambda item: item[0])
+        if len(ordered) < 2:
+            continue
+        slope_len = max(float(m.get("length_mm") or 1000.0) for m in rafters)
+        # First end bay spanning >= slope_len / 3
+        k_first = next((i for i in range(1, len(ordered)) if ordered[i][0] - ordered[0][0] >= slope_len / 3.0), len(ordered) - 1)
+        # Last end bay spanning >= slope_len / 3 from far gable end
+        k_last = next(
+            (i for i in range(len(ordered) - 2, -1, -1) if ordered[-1][0] - ordered[i][0] >= slope_len / 3.0),
+            0,
+        )
+        bays = [(0, k_first, "ต้นผืน")]
+        if k_last > 0 and (k_last, len(ordered) - 1) != (0, k_first):
+            bays.append((k_last, len(ordered) - 1, "ท้ายผืน"))
+        for i0, i1, end_tag in bays:
+            _, h0, l0 = ordered[i0]
+            _, h1, l1 = ordered[i1]
+            for start_pt, end_pt, diag_tag in ((h0, l1, "สัน→เชิงชาย"), (l0, h1, "เชิงชาย→สัน")):
+                code = f"BR-{idx:02d}"
+                rods.append({
+                    "code": code,
+                    "plane": plane_lbl,
+                    "bay_end": end_tag,
+                    "direction": diag_tag,
+                    "spec": "เหล็กกลมค้ำยัน Ø12 (SR24) พร้อมเกลียวเร่ง",
+                    "start_mm": [round(start_pt[0], 1), round(start_pt[1], 1)],
+                    "end_mm": [round(end_pt[0], 1), round(end_pt[1], 1)],
+                })
+                idx += 1
+    return rods
+
+
 def _bracing(plane: Row, design: Row, gables: list[Row], wind_kpa: float) -> Row:
     """Crossed rods in the first bays of each slope take the wind on the gable ends to the ring beams."""
     rafters = [m for m in design["members"] if m["role"] == "rafter"]
@@ -710,10 +775,14 @@ def _bracing(plane: Row, design: Row, gables: list[Row], wind_kpa: float) -> Row
     # Half of the wind on one gable reaches the roof. Two slopes share it and only the tension rods work.
     force = 1.6 * wind_kpa * area / 2 / 2 * rod / bay
     strong = min(0.9 * 235 * math.pi * 12**2 / 4, 0.75 * 0.75 * 385 * math.pi * 12**2 / 4) / 1000
-    count = 2 * 2 * ends
-    return {"plane": str(plane.get("plane_label") or "R"), "rod": "RB12 SR24 พร้อมเกลียวเร่ง", "count": count,
+    rods = bracing_plan_rods(plane, design)
+    count = len(rods) or (2 * 2 * ends)
+    code_range = f"{rods[0]['code']}–{rods[-1]['code']}" if rods else f"BR-01–BR-{count:02d}"
+    return {"plane": str(plane.get("plane_label") or "R"), "code_range": code_range,
+            "rod": "เหล็กกลมค้ำยัน Ø12 (SR24) พร้อมเกลียวเร่ง", "count": count,
             "bay_mm": round(bay), "length_mm": round(rod), "tension_kn": round(force, 3), "capacity_kn": round(strong, 3),
-            "steel_kg": round(count * rod / 1000 * 0.888, 2), "ratio": round(force / strong, 3), "passed": force <= strong}
+            "steel_kg": round(count * rod / 1000 * 0.888, 2), "ratio": round(force / strong, 3), "passed": force <= strong,
+            "rods": rods}
 
 
 def _seats(structure: Row, rafters: list[Row], faces: list[Row], traces: list[tuple[Row, Row, Row]], fc: float) -> list[Row]:
@@ -802,4 +871,4 @@ def structure_supports(structure: Row) -> list[Row]:
             for key, value in structure["column_dead_kn"].items()]
 
 
-__all__ = ["BASIS", "KEY", "RoofTransferError", "plan_roof_structure", "ring_bars", "structure_supports"]
+__all__ = ["BASIS", "KEY", "RoofTransferError", "bracing_plan_rods", "plan_roof_structure", "ring_bars", "structure_supports"]
