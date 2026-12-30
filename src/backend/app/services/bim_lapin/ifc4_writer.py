@@ -597,6 +597,21 @@ def ifc_source_utc(source_time: datetime | None) -> datetime | None:
     return source_time.astimezone(timezone.utc)
 
 
+def _sloped_profile(
+    surface: list[list[float]], normal: list[float],
+) -> tuple[list[list[float]], tuple[float, float, float], tuple[float, float, float]]:
+    """Outline of a sloped face in its own plane, with the two axes of that plane."""
+    origin = surface[0]
+    nx, ny, nz = (float(value) for value in normal)
+    edge = [surface[1][i] - origin[i] for i in range(3)]
+    length = math.hypot(*edge)
+    ex, ey, ez = (value / length for value in edge)
+    x_axis = (ex, ey, ez)
+    y_axis = (ny * ez - nz * ey, nz * ex - nx * ez, nx * ey - ny * ex)
+    profile = [[sum((point[i] - origin[i]) * axis[i] for i in range(3)) for axis in (x_axis, y_axis)] for point in surface]
+    return profile, x_axis, y_axis
+
+
 def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = None) -> str:
     """Serialize a compiled 3D scene graph into deterministic IFC4 STEP text."""
     _validate_ceiling_hosts(scene)
@@ -1039,18 +1054,8 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
         extrude_dir = (0.0, 0.0, 1.0)
         extrude_depth = float(rp["thickness_m"])
         if surface:
-            origin = surface[0]
-            normal = tuple(float(value) for value in rp["normal"])
-            nx, ny, nz = normal
-            edge = [surface[1][i] - origin[i] for i in range(3)]
-            length = math.hypot(*edge)
-            ex, ey, ez = (value / length for value in edge)
-            x_axis = (ex, ey, ez)
-            y_axis = (ny * ez - nz * ey, nz * ex - nx * ez, nx * ey - ny * ex)
-            profile = [
-                [sum((point[i] - origin[i]) * axis[i] for i in range(3)) for axis in (x_axis, y_axis)]
-                for point in surface
-            ]
+            profile, x_axis, y_axis = _sloped_profile(surface, rp["normal"])
+            origin, (nx, ny, nz) = surface[0], (float(value) for value in rp["normal"])
             rp_pl = b.placement(
                 (origin[0], origin[1], origin[2] - roof_floor_z),
                 rel_to=storey_pl_by_id[roof_sid],
@@ -1144,13 +1149,24 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
     for sof in scene.get("roof_soffit") or []:
         sid = sof["floor_id"] if sof["floor_id"] in storey_pl_by_id else top_sid
         st_elev = storey_elev_by_id[sid]
-        s_pl = b.placement((0.0, 0.0, float(sof["z_bottom_m"]) - st_elev), rel_to=storey_pl_by_id[sid])
-        s_shape = b.extruded_polygon_shape(
-            geom_ctx, sof["exterior_m"], float(sof["thickness_m"]), sof.get("holes_m"), style_key="soffit"
-        )
+        surface = sof.get("vertices_wcs_m")
+        if surface:
+            profile, x_axis, y_axis = _sloped_profile(surface, sof["normal"])
+            nx, ny, nz = (float(value) for value in sof["normal"])
+            s_pl = b.placement((surface[0][0], surface[0][1], surface[0][2] - st_elev), rel_to=storey_pl_by_id[sid],
+                               x_dir=x_axis, z_dir=(nx, ny, nz))
+            s_shape = b.extruded_polygon_shape(
+                geom_ctx, profile, float(sof["thickness_m"]), extrude_dir=(x_axis[2], y_axis[2], nz), style_key="soffit"
+            )
+        else:
+            s_pl = b.placement((0.0, 0.0, float(sof["z_bottom_m"]) - st_elev), rel_to=storey_pl_by_id[sid])
+            s_shape = b.extruded_polygon_shape(
+                geom_ctx, sof["exterior_m"], float(sof["thickness_m"]), sof.get("holes_m"), style_key="soffit"
+            )
+        note = _step_str(sof["description"]) if sof.get("description") else "$"
         s_ent = b.add(
             f"IFCCOVERING('{b.guid('soffit:' + sof['id'])}',#{owner},{_step_str(sof['name'])},"
-            f"$,$,#{s_pl},#{s_shape},$,.CEILING.)"
+            f"{note},$,#{s_pl},#{s_shape},$,.CEILING.)"
         )
         storey_elements[sid].append(s_ent)
 

@@ -165,6 +165,27 @@ def _box_triangles(
     return out
 
 
+def _sloped_prism_triangles(
+    verts: list[list[float]], thickness_m: float,
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """A sloped plate given by its underside, with plumb edges."""
+    pts_xy = [(float(v[0]), float(v[1])) for v in verts]
+    n_v = len(verts)
+    area2 = sum(pts_xy[i][0] * pts_xy[(i + 1) % n_v][1] - pts_xy[(i + 1) % n_v][0] * pts_xy[i][1] for i in range(n_v))
+    ordered_v = list(verts) if area2 >= 0 else list(reversed(verts))
+    bot = [np.array([float(v[0]), float(v[1]), float(v[2])], dtype=np.float64) for v in ordered_v]
+    top = [np.array([float(v[0]), float(v[1]), float(v[2]) + thickness_m], dtype=np.float64) for v in ordered_v]
+    tris: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for ia, ib, ic in _triangulate_polygon_2d([(float(v[0]), float(v[1])) for v in ordered_v]):
+        tris.append((top[ia], top[ib], top[ic]))
+        tris.append((bot[ia], bot[ic], bot[ib]))
+    for i in range(n_v):
+        j = (i + 1) % n_v
+        tris.append((bot[i], bot[j], top[j]))
+        tris.append((bot[i], top[j], top[i]))
+    return tris
+
+
 def _extruded_poly_z_triangles(
     poly_xy: list[list[float]], z0: float, hz: float
 ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
@@ -624,23 +645,7 @@ def _build_scene_mesh(
             _set_meta(rp.get("id"), "roof", rp.get("floor_id"))
             verts = rp.get("vertices_wcs_m")
             if verts and len(verts) >= 3:
-                th = float(rp.get("thickness_m", 0.12))
-                pts_xy = [(float(v[0]), float(v[1])) for v in verts]
-                area2 = sum(pts_xy[i][0] * pts_xy[(i + 1) % len(pts_xy)][1] - pts_xy[(i + 1) % len(pts_xy)][0] * pts_xy[i][1] for i in range(len(pts_xy)))
-                ordered_v = list(verts) if area2 >= 0 else list(reversed(verts))
-                ordered_xy = [(float(v[0]), float(v[1])) for v in ordered_v]
-                bot = [np.array([float(v[0]), float(v[1]), float(v[2])], dtype=np.float64) for v in ordered_v]
-                top = [np.array([float(v[0]), float(v[1]), float(v[2]) + th], dtype=np.float64) for v in ordered_v]
-                r_tris: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
-                for ia, ib, ic in _triangulate_polygon_2d(ordered_xy):
-                    r_tris.append((top[ia], top[ib], top[ic]))
-                    r_tris.append((bot[ia], bot[ic], bot[ib]))
-                n_v = len(ordered_v)
-                for i in range(n_v):
-                    j = (i + 1) % n_v
-                    r_tris.append((bot[i], bot[j], top[j]))
-                    r_tris.append((bot[i], top[j], top[i]))
-                _emit(r_tris, "roof")
+                _emit(_sloped_prism_triangles(verts, float(rp.get("thickness_m", 0.12))), "roof")
             elif len(rp.get("polygon_m") or []) >= 3:
                 _emit(_extruded_poly_z_triangles(rp["polygon_m"], float(rp["eave_z_m"]), float(rp.get("thickness_m", 0.15))), "roof")
         for part in scene.get("roof_details") or []:
@@ -672,6 +677,9 @@ def _build_scene_mesh(
                 _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, float(fas["z_bottom_m"]), flen + 0.03, float(fas["thickness_m"]), float(fas["height_m"]), (ex - sx) / flen, (ey - sy) / flen), "frame")
         for sof in scene.get("roof_soffit") or []:
             _set_meta(sof.get("id"), "roof_soffit", sof.get("floor_id"))
+            if sof.get("vertices_wcs_m"):
+                _emit(_sloped_prism_triangles(sof["vertices_wcs_m"], float(sof["thickness_m"])), "soffit")
+                continue
             holes = sof.get("holes_m") or []
             if holes:
                 sof_poly = Polygon(sof["exterior_m"], holes)
