@@ -142,6 +142,9 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
     },
 }
 
+# Ties through the joint, bars whose hooks fit the edge column, then a larger column where the plan is free.
+EDGE_HOOK_RULE = "scaffold.edge_hook/1"
+
 # Representative Thai DPT 1301/1302-61 provincial Ss/S1 table (g) when user explicitly
 # specifies a province in Brief/Prompt. Always flagged as preliminary site-class check.
 # No value is below the largest district of the province on site class D (province_basis.site_seismic).
@@ -219,6 +222,13 @@ def resolve_civil_v2_profile(spec: dict[str, Any], *, storeys: int = 2) -> dict[
     ).strip().lower()
     if parking_mode in {"slab_on_ground", "suspended"}:
         profile["framing_policy"]["parking_slab_mode"] = parking_mode
+
+    hook_rule = civil_spec.get("edge_hook_rule")
+    if hook_rule is not None:
+        if hook_rule != EDGE_HOOK_RULE:
+            raise ValueError("Unknown edge hook rule: " + str(hook_rule))
+        # A Run from before the rule has no key, so its profile and its hash stay the same.
+        profile["framing_policy"]["edge_hook_rule"] = hook_rule
 
     slab_t = _finite_positive(civil_spec.get("slab_thickness_m"))
     if slab_t is not None:

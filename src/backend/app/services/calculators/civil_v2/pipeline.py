@@ -17,13 +17,19 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from copy import deepcopy
 from functools import partial
 from typing import Any
 
-from app.services.calculators.civil_v2.column_design import columns_to_help, deepest_beams_mm, design_columns, moment_strength_knm
+from app.services.calculators.civil_v2.column_design import (
+    SECTIONS_MM,
+    columns_to_help,
+    deepest_beams_mm,
+    design_columns,
+    moment_strength_knm,
+)
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
@@ -31,6 +37,7 @@ from app.services.calculators.civil_v2.footing_aci318 import (
 )
 from app.services.calculators.civil_v2.foundation_levels import (
     LEVEL_STATUS,
+    TIE_PITCH_MM,
     default_top_m,
     design_pedestal,
     least_pad_depth_m,
@@ -60,14 +67,18 @@ from app.services.calculators.civil_v2.profile_v2 import (
     resolve_civil_v2_profile,
     resolve_equipment_loads,
 )
-from app.services.calculators.civil_v2.rc_detailing import BASIS as DETAILING_BASIS, detailing_schedule
-from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
+from app.services.calculators.civil_v2.rc_detailing import (
+    BASIS as DETAILING_BASIS,
+    detailing_schedule,
+)
+from app.services.calculators.civil_v2.rc_slab_and_beam import beam_hook_side_mm, design_rc_beam, design_rc_slab_panel
 from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_rebar_and_concrete_takeoff
 from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays, panel_areas
 from app.services.calculators.sway_review import lateral_verdict
 
 
 MAX_HELP_ROUNDS = 3
+MAX_HOOK_SIDE_MM = 350  # A larger column for a beam hook alone needs the engineer's own detail.
 MAX_EXTRA_BEAM_DEPTH_MM = 150  # A beam grows this far for joints and drift before its columns have to.
 
 
@@ -175,6 +186,73 @@ def _stiffer_beams(framing: dict[str, Any], record: dict[str, Any], joints: list
             if int(beam["floor_number"]) in levels and beam["axis"] == storey["axis"]:
                 step(beam)
     return deeper, stuck
+
+
+def _edge_hooks(framing: dict[str, Any]) -> dict[str, list[tuple[str, int]]]:
+    """The columns that hold a hooked end of each beam, with 0 for the X side and 1 for the Y side."""
+    ground = min(int(c["floor_number"]) for c in framing["columns"])
+    ids = {(str(c["stack_id"]), int(c["floor_number"])): str(c["id"]) for c in framing["columns"]}
+    passing = Counter((str(stack), int(b["floor_number"]), b["axis"])
+                      for b in framing["beams"] for stack in set(b["support_stack_ids"]) if stack)
+    result: dict[str, list[tuple[str, int]]] = {}
+    for beam in framing["beams"]:
+        number = int(beam["floor_number"])
+        for stack in beam["support_stack_ids"]:
+            # A second beam on the same line takes the bars as a splice, so nothing hooks there.
+            if stack and passing[str(stack), number, beam["axis"]] == 1:
+                result.setdefault(str(beam["id"]), []).append((ids[str(stack), max(ground, number - 1)], int(beam["axis"] == "Y")))
+    return result
+
+
+def _hook_requests(framing: dict[str, Any], column_designs: list[dict[str, Any]], profile: dict[str, Any],
+                   demands: dict[str, dict[str, Any]], room: dict[str, tuple[int, bool]],
+                   least: dict[str, tuple[int, int]], bars: dict[str, int], rings: list[dict[str, Any]]) -> bool:
+    """Bars that fit the edge columns first, then the smallest larger column that lets some bars fit.
+
+    Updates the three maps and returns whether the frame has to be solved again. Every value moves one way only, so
+    this settles. A column that the plan holds back keeps its section, and the hook stays on the list of open items.
+    """
+    sides = {row["column_id"]: (row["width_mm"], row["depth_mm"]) for row in column_designs}
+    designs = {str(row["beam_id"]): row for row in framing["beam_designs"] if row["passed"]}
+    hooks = _edge_hooks(framing)
+    changed = False
+    for column, dia in ((str(key), int(ring["design"]["bar_mm"])) for ring in rings for key in ring["column_ids"]):
+        if bars.get(column, 99) > dia:
+            bars[column], changed = dia, True
+    for beam in framing["beams"]:
+        key = str(beam["id"])
+        if key not in designs or key not in hooks:
+            continue
+        design = designs[key]
+        for column, _ in hooks[key]:
+            dia = int(design["main_bar_diameter_mm"])
+            if bars.get(column, 99) > dia:
+                bars[column], changed = dia, True
+        need, now = beam_hook_side_mm(design, profile), min(sides[column][way] for column, way in hooks[key])
+        known = room.get(key, (0, False))
+        if need <= now:
+            continue
+        if now > known[0]:
+            room[key], changed = (now, known[1]), True
+            continue
+        if known[1]:
+            continue
+        trial = {**beam, **({"lateral_demand": demands[key]} if key in demands else {})}
+        target = next((side for side in SECTIONS_MM if now < side <= MAX_HOOK_SIDE_MM and beam_hook_side_mm(
+            design_rc_beam({**trial, "hook_room": (side, False)}, profile), profile) <= side), MAX_HOOK_SIDE_MM)
+        stuck = False
+        for column, way in hooks[key]:
+            if sides[column][way] >= target:
+                continue
+            asked = least.get(column, (0, 0))
+            if asked[way] >= target:
+                stuck = True  # The last round asked for this side and the plan had no room for it.
+                continue
+            least[column] = (target, asked[1]) if way == 0 else (asked[0], target)
+            changed = True
+        if stuck:
+            room[key], changed = (now, True), True
+    return changed
 
 
 def _combine_foundations(
@@ -508,7 +586,10 @@ def run_civil_v2_pipeline(
             pad["pedestals"] = [design_pedestal(
                 label=label, column=base_columns[label], design=base_designs[label], pad=pad, underside_m=underside_m,
                 side=pedestal_sides[label], factored_pu_kn=column_evals[label]["governing_uls"]["p_kn"],
-                factored_min_kn=column_evals[label]["governing_uls_uplift"]["p_kn"], material=profile["materials"], covers=profile["covers_mm"]) for label in labels]
+                factored_min_kn=column_evals[label]["governing_uls_uplift"]["p_kn"], material=profile["materials"], covers=profile["covers_mm"],
+                # The grade beam hooks reach into the pedestal head, so its ties keep the pitch of the column.
+                **({"tie_pitch_mm": min(TIE_PITCH_MM, base_designs[label]["tie_spacing_mm"])} if hook_rule else {}))
+                for label in labels]
             pad["hold_down"] = hold_down(pad, labels, tops)
             pad["passed"] = pad["passed"] and pad["hold_down"]["passed"]
             for post in pad["pedestals"]:
@@ -532,6 +613,10 @@ def run_civil_v2_pipeline(
     sections: dict[tuple[str, int], tuple[float, float]] = {}
     beam_demand: dict[str, dict[str, Any]] = {}
     beam_depth: dict[str, int] = {}
+    hook_rule = "edge_hook_rule" in profile["framing_policy"]
+    hook_room: dict[str, tuple[int, bool]] = {}
+    least_sides: dict[str, tuple[int, int]] = {}
+    hook_bars: dict[str, int] = {}
     first_depth: dict[str, int] = {}
     deeper_arms: dict[str, float] = {}
     grow: frozenset[str] = frozenset()
@@ -552,15 +637,17 @@ def run_civil_v2_pipeline(
             prepare_roof=prepare_roof if prepare_draft_frame else None,
             roof_supports=roof_supports,
             column_sections_m=sections,
-            beam_lateral={key: {**row, **({"min_depth_mm": beam_depth[key]} if key in beam_depth else {}),
+            beam_lateral=(demands := {key: {**row, **({"min_depth_mm": beam_depth[key]} if key in beam_depth else {}),
                                 **({"max_depth_mm": deepest[key]} if key in deepest else {})}
-                          for key, row in beam_demand.items()},
+                          for key, row in beam_demand.items()}),
+            hook_room=hook_room,
         )
         deepest = deepest_beams_mm(framing["beams"], architecture_geometry)
         arms = pad_arms(framing)
         lateral = analyse_lateral(framing=framing, profile=profile, combinations=combos, geometry=updated_geometry,
                                   wind_kpa=float(roof_wind_pressure_kn_m2 or 0.0), pad_arms_m=arms)
-        column_designs = design_columns(framing, combos, profile, architecture_geometry, lateral=lateral, grow=grow)
+        column_designs = design_columns(framing, combos, profile, architecture_geometry, lateral=lateral, grow=grow,
+                                        least=least_sides, hook_bar_mm=hook_bars)
         chosen = {(row["stack_id"], row["floor_number"]): (row["width_mm"] / 1000, row["depth_mm"] / 1000)
                   for row in column_designs}
         settled = all(chosen[c["stack_id"], c["floor_number"]] == (c["section_width_m"], c["section_depth_m"]) for c in framing["columns"])
@@ -570,6 +657,9 @@ def run_civil_v2_pipeline(
             if largest != known:
                 beam_demand[beam_id], settled = largest, False
         sections = chosen
+        rings = (anc.get("roof_structure_v2") or {}).get("ring_beams") or []
+        if hook_rule and _hook_requests(framing, column_designs, profile, demands, hook_room, least_sides, hook_bars, rings):
+            settled = False
         if not settled:
             grow = frozenset()
             continue

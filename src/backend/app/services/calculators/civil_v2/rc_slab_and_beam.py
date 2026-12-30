@@ -9,6 +9,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .rc_detailing import edge_hook_cover_mm, edge_hook_side_mm
+
+# A larger edge column is better than more depth than this. Beside a column that the plan holds back, a beam may use more.
+HOOK_EXTRA_DEPTH_M = (0.10, 0.20)
 PHI_FLEXURE = 0.90
 PHI_SHEAR = 0.75
 BETA1_C240 = 0.85
@@ -333,11 +337,32 @@ def _point_effects(span_m: float, loads: list[tuple[float, float]]) -> tuple[flo
     return max(moment, peak), max(ends), curve
 
 
-def design_rc_beam(
+def design_rc_beam(beam: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+    """Design a rectangular RC floor beam or grade beam per ACI 318-19 / Thai Reg. 2566.
+
+    ``hook_room`` is the side of the narrowest edge column that holds a hook of this beam, and whether that column
+    cannot grow. Bars whose hooks fit there are used while the beam stays near the depth of the free design.
+    """
+    free = _design_rc_beam(beam, profile)
+    if not beam.get("hook_room") or not free["passed"]:
+        return free
+    side_mm, stuck = beam["hook_room"]
+    held = _design_rc_beam(beam, profile, float(side_mm))
+    return held if held["passed"] and held["depth_m"] <= free["depth_m"] + HOOK_EXTRA_DEPTH_M[stuck] + 1e-9 else free
+
+
+def beam_hook_side_mm(design: dict[str, Any], profile: dict[str, Any]) -> int:
+    """Least side of an edge column for the hooks of the chosen bars."""
+    dia = int(design["main_bar_diameter_mm"])
+    return edge_hook_side_mm(dia, max(design["top_bar_count"], design["bottom_bar_count"]), profile["materials"],
+                             edge_hook_cover_mm(dia, profile["covers_mm"], int(design["floor_number"]) == 1))
+
+
+def _design_rc_beam(
     beam: dict[str, Any],
     profile: dict[str, Any],
+    hook_room_mm: float | None = None,
 ) -> dict[str, Any]:
-    """Design a rectangular RC floor beam or grade beam per ACI 318-19 / Thai Reg. 2566."""
     mat = profile["materials"]
     fc_mpa = float(mat["fc_mpa"])
     fy_mpa = float(mat["fy_main_mpa"])
@@ -413,6 +438,9 @@ def design_rc_beam(
             if width_mm - 2.0 * (cover_mm + link_dia) < 2.0 * bar_dia + clear_bar:
                 continue
             for n_bars in (2, 3, 4, 6):
+                if hook_room_mm is not None and edge_hook_side_mm(
+                        bar_dia, n_bars, mat, edge_hook_cover_mm(bar_dia, profile["covers_mm"], fl_num == 1)) > hook_room_mm:
+                    continue
                 top_bars = max(2, n_bars // 2)
                 if sway:
                     enough = [c for c in (2, 3, 4, 6) if top_bars <= c <= n_bars and end_strength(h_mm, bar_dia, c) >= sway["end_knm"]]

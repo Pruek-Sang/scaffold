@@ -15,6 +15,7 @@ from shapely.ops import unary_union
 
 from .foundation_levels import MIN_PEDESTAL_RATIO, pedestal_side_m
 from .load_combinations import evaluate_member_combinations
+from .rc_detailing import hook_tie_pitch_mm
 
 Row = dict[str, Any]
 SECTIONS_MM = (200, 250, 300, 350, 400)
@@ -314,10 +315,13 @@ def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:
 
 
 def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row | None = None, *,
-                   lateral: Row | None = None, grow: frozenset[str] = frozenset()) -> list[Row]:
+                   lateral: Row | None = None, grow: frozenset[str] = frozenset(),
+                   least: dict[str, tuple[int, int]] | None = None, hook_bar_mm: dict[str, int] | None = None) -> list[Row]:
     """The smallest section, then the least steel, that carries each segment. Upper segments never grow.
 
     ``lateral`` holds the factored lateral cases per column. The columns in ``grow`` start one section larger.
+    ``least`` is the section that the hooks of the edge beams ask for. It applies where the plan leaves room.
+    ``hook_bar_mm`` is the smallest hooked beam bar at each column. The ties of that column confine the hook.
     """
     lateral_cases = (lateral or {}).get("column_cases") or {}
     seismic = bool((((lateral or {}).get("record") or {}).get("seismic") or {}).get("applied"))
@@ -358,6 +362,12 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                         reach.append(min(x1 - x0, y1 - y0))
                 return math.fsum(reach) + math.fsum(body.intersection(door).length for door in doors)
 
+            wanted = (least or {}).get(str(column["id"]))
+            refused = False
+            if wanted:
+                roomy = (max(start[0], wanted[0]), max(start[1], wanted[1]))
+                refused = taken(roomy) > taken(start) + 1e-6
+                start = start if refused else roomy
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.
             stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))
@@ -403,12 +413,15 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             # A failed column whose square section would stand in the bay or an opening needs another position.
             blocked = not choice["passed"] and any(
                 taken((side, side)) > taken(start) + 1e-6 for side in SECTIONS_MM if side > min(start))
+            pitch = _tie_pitch(minimum[0], minimum[1], dia, tie, seismic and not stub)
+            hooked = (hook_bar_mm or {}).get(str(column["id"]))
             rows.append({
                 "column_id": str(column["id"]), "column_label": str(column["column_label"]), "stack_id": stack,
                 "floor_number": number, "width_mm": minimum[0], "depth_mm": minimum[1],
                 **{key: value for key, value in choice.items() if key != "side_mm"},
                 **({"blocked_by_plan": True} if blocked else {}),
-                "tie_diameter_mm": tie, "tie_spacing_mm": _tie_pitch(minimum[0], minimum[1], dia, tie, seismic and not stub),
+                **({"hook_side_blocked_mm": list(wanted)} if refused and wanted else {}),
+                "tie_diameter_mm": tie, "tie_spacing_mm": min(pitch, hook_tie_pitch_mm(hooked)) if hooked else pitch,
                 "clear_height_m": round(action["clear_m"], 3),
                 "service_dead_kn": round(action["dead_kn"], 3), "service_live_kn": round(action["live_kn"], 3),
                 "standard_ref": "ACI 318-19 6.6.4, 10.6, 22.4", "status": STATUS,
