@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from app.services.calculators.civil_v2.guard_design import guard_parts
-from app.services.generators.architectural_plan_geometry import ElevationFacade, elevation_region_rings
+from app.services.calculators.stair_components import entry_stairs
+from app.services.generators.architectural_plan_geometry import ElevationFacade, elevation_region_rings, wall_geometry
 from ezdxf.math import Vec2
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
 
 
 def visible_arcs(cx: float, cy: float, radius: float, host: BaseGeometry) -> Iterator[tuple[float, float]]:
@@ -94,6 +96,44 @@ def terrace_elevation(parts: list[TerracePart], facade: ElevationFacade) -> Iter
         patch = box(min(xs), part.bottom, max(xs), part.top).intersection(region)
         if patch.area > 1e-6:
             yield part, patch
+
+
+def entry_elevation(scene: Mapping[str, Any] | None, facade: ElevationFacade) -> Iterator[tuple[str, str, BaseGeometry]]:
+    """Code, model ID and visible outline of the platform and steps before each entry, from the parts of the 3D model."""
+    toward, across = (1.0 if facade.direction in {"NORTH", "EAST"} else -1.0), 1 - facade.axis
+    hides: list[tuple[float, BaseGeometry]] = []
+    for floor, wall in facade.walls:
+        ends = wall_geometry(wall)[:2]
+        left, right = sorted(facade.project(end) for end in ends)
+        # The ground closes the view below a wall, so nothing behind the house shows under it.
+        hides.append((max(toward * end[across] for end in ends) - float(wall.get("thickness_mm") or 0) / 2,
+                      box(left, -1e6, right, floor.level_z_mm + float(wall.get("height_mm") or 0))))
+    source = {str(part["id"]): part for part in (scene or {}).get("entry_porch") or ()}
+    faces = []
+    for row in entry_stairs(scene):
+        for component in row["components"]:
+            part = source[component["source_id"]]
+            angle = math.radians(float(part["angle_deg"]))
+            (cx, cy), w, d = part["center_m"], float(part["width_m"]) / 2, float(part["depth_m"]) / 2
+            corners = [(1000 * (cx + a * w * math.cos(angle) - b * d * math.sin(angle)),
+                        1000 * (cy + a * w * math.sin(angle) + b * d * math.cos(angle)))
+                       for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            along = [facade.project(corner) for corner in corners]
+            low = 1000 * float(part["z_bottom_m"])
+            faces.append((max(toward * corner[across] for corner in corners), component["code"], component["source_id"],
+                          box(min(along), low, max(along), low + 1000 * float(part["height_m"]))))
+    for depth, code, key, region in sorted(faces, key=lambda face: (-face[0], face[1])):
+        shown = region.difference(unary_union([cover for front, cover in hides if front >= depth - 1]))
+        hides.append((depth + 2, region))
+        if shown.area > 1:
+            yield code, key, shown
+
+
+def elevation_span_policy(steps: list[tuple[str, str, BaseGeometry]], base_mm: float, width_mm: float) -> str:
+    """Steps that go down in front of the wall need the overall width below them."""
+    deep = any(region.bounds[1] < base_mm - 300 and region.bounds[2] > 0 and region.bounds[0] < width_mm
+               for _, _, region in steps)
+    return "below_entry_steps" if deep else "readable_wall_span"
 
 
 def terrace_section(parts: list[TerracePart], cut: LineString) -> Iterator[tuple[TerracePart, BaseGeometry]]:

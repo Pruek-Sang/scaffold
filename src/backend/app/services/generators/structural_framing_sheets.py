@@ -168,6 +168,9 @@ def draw_framing_sheet(
         elif kind == "beam_table":
             fnum = int(sheet["rows"][0][0]["floor"]) if sheet["rows"] else 1
             codes = [str(sp["code"]) for _ln, sp in sheet["rows"][:6]]
+        elif kind in {"stair_sections", "stair_bends"}:
+            fnum = int(sheet["stair"]["frame"]["top_floor"])
+            codes = sheet["stair"]["beams"][:6]
         elif kind == "column_sections":
             fnum = 1
             codes = [str(code) for sec in sheet["sections"] for code in sec["codes"][:1]][:6]

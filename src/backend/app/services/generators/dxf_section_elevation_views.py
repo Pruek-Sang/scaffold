@@ -19,6 +19,8 @@ from app.services.calculators.vehicle_opening_source import (
 )
 from app.services.generators.architectural_plan_geometry import (
     SectionOpeningProfile,
+    ELEVATION_SPAN_LANES,
+    ElevationFacade,
     elevation_dimension_sources,
     elevation_facades,
     elevation_opening_spans,
@@ -118,6 +120,8 @@ from app.services.generators.stair_presentation import (
 )
 from app.services.generators.terrace_projection import (
     TerracePart,
+    elevation_span_policy,
+    entry_elevation,
     terrace_elevation,
     terrace_section,
     visible_arcs,
@@ -255,7 +259,7 @@ def fit_elevation_dimension_lanes(entities: Iterable[Any], scale: float) -> None
         entity.dxf.dimstyle = style_name
         first = entity.dxf.defpoint2
         if "dimension_kind=wall_span" in values:
-            lane = 10 if 'dimension_lane_policy=readable_wall_span' in values else 8
+            lane = next((mm for name, mm in ELEVATION_SPAN_LANES.items() if f'dimension_lane_policy={name}' in values), 8)
             entity.dxf.defpoint = (first.x, first.y-lane*scale, 0)
         else:
             lane = 16 if "dimension_kind=wall_height" in values else 8
@@ -366,6 +370,21 @@ def _draw_terrace_parts(
             ink.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, f"sheet_layout={layout}",
                 f"direction={direction}", f"guard_code={part.code}", f"opening_id={part.source_id}",
                 f"floor_id={part.floor_id}", f"part={part.style}", "source_ref=guards_v2",
+                "source_status=derived_preliminary", audit_tag))
+            count += 1
+    return count
+
+
+def _draw_entry_parts(
+    msp: Modelspace, scene: dict[str, Any] | None, facade: ElevationFacade, *, x: float, y: float, audit_tag: str,
+) -> int:
+    count = 0
+    for code, source_id, region in entry_elevation(scene, facade):
+        for ring, _ in elevation_region_rings(region):
+            ink = msp.add_lwpolyline([(x + u, y + v) for u, v in ring], close=True,
+                                     dxfattribs={"layer": "A-ELEV", "lineweight": 25})
+            ink.set_xdata(APPID_SCAFFOLD, xdata_strings("ELEVATION_ENTRY_STAIR", f"sheet_layout=ELEV-{facade.direction}",
+                f"direction={facade.direction}", f"part_code={code}", f"model_id={source_id}",
                 "source_status=derived_preliminary", audit_tag))
             count += 1
     return count
@@ -1625,6 +1644,7 @@ def draw_elevation_views(
     frame_reports: dict[str, dict[str, Any]] | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
     guards: list[TerracePart] | None = None,
+    entry_scene: dict[str, Any] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Create four source-driven facade projections from exterior walls."""
 
@@ -2035,14 +2055,17 @@ def draw_elevation_views(
             msp, terrace_elevation(guards or [], facade), x=cursor_x, y=offset_y,
             layout=f"ELEV-{direction}", audit_tag=audit_tag, direction=direction, source_refs=source_refs,
         )
+        entity_count += _draw_entry_parts(msp, entry_scene, facade, x=cursor_x, y=offset_y, audit_tag=audit_tag)
         dimensions = elevation_dimension_sources(floors, facade)
+        span_policy = elevation_span_policy(list(entry_elevation(entry_scene, facade)),
+                                            min(floor.level_z_mm for floor in floors), facade.width_mm)
         style_name = "SCAFFOLD-DIM-ELEV-1-50"
         if style_name not in msp.doc.dimstyles:
             msp.doc.dimstyles.new(style_name,
                 dxfattribs={**elevation_dimstyle_attributes(50), "dimtxsty": "Standard"})
         for source_dimension in dimensions:
             a, b = source_dimension.first, source_dimension.second
-            distance = -10*50 if source_dimension.kind == "wall_span" else (
+            distance = -50*ELEVATION_SPAN_LANES[span_policy] if source_dimension.kind == "wall_span" else (
                 16*50 if source_dimension.kind == "wall_height" else 8*50)
             dimension = msp.add_aligned_dim((cursor_x+a[0], offset_y+a[1]),
                 (cursor_x+b[0], offset_y+b[1]), distance=distance,
@@ -2051,7 +2074,7 @@ def draw_elevation_views(
             dimension.dimension.set_xdata(APPID_SCAFFOLD, xdata_strings("DIM", "ELEVATION_DIMENSION",
                 f"dim_id={source_dimension.dim_id}", f"direction={direction}",
                 f"dimension_kind={source_dimension.kind}", f"sheet_layout=ELEV-{direction}",
-                "dimension_lane_policy=readable_wall_span" if source_dimension.kind == "wall_span" else "",
+                f"dimension_lane_policy={span_policy}" if source_dimension.kind == "wall_span" else "",
                 *(f"source_id={identity}" for identity in source_dimension.source_ids),
                 "source_status=derived_preliminary", audit_tag))
             entity_count += 1

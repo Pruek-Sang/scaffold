@@ -299,6 +299,10 @@ class ElevationDimensionSource:
             "tolerance_mm": 1.0, "source_status": "preliminary", "discipline": "architecture"}
 
 
+# Paper distance in mm from the wall base to the overall width, by the policy named on the dimension.
+ELEVATION_SPAN_LANES = {"readable_wall_span": 10, "below_entry_steps": 20}
+
+
 def elevation_dimension_sources(
     floors: list[DXFFloorInput], facade: ElevationFacade,
 ) -> tuple[ElevationDimensionSource, ...]:

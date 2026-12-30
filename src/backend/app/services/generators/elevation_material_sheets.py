@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from app.services.calculators.entry_stair import read_basis as entry_stair_basis
 from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BELOW_LIP
 from app.services.calculators.roof_support_register import roof_tie_beams
 from app.services.generators.architectural_plan_geometry import (
@@ -118,6 +119,13 @@ def model_scene(source: GeneratorInput) -> dict[str, Any] | None:
         # The sheet states that the entry is missing instead of drawing a guess.
         logger.exception("A2 material views have no 3D scene")
         return None
+
+
+def entry_scene(source: GeneratorInput, scene: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The scene for the steps in a line elevation. A Run from before the entry step rule keeps its issued lines."""
+    if not (isinstance(source.spec_json, dict) and entry_stair_basis(source.spec_json)):
+        return None
+    return scene or model_scene(source)
 
 
 def numbered_openings(floors: Sequence[DXFFloorInput]) -> dict[str, tuple[str, str]]:

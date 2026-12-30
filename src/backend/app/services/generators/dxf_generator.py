@@ -4324,6 +4324,8 @@ class DXFGenerator(BaseGenerator):
                 cursor_x = section_views[-1].bounds[2] + aux_view_gap_mm
 
         if include_elevations and composition:
+            from app.services.generators.elevation_material_sheets import entry_scene
+
             elevation_views = draw_elevation_views(
                 asm.msp,
                 whole_building_floors,
@@ -4337,6 +4339,7 @@ class DXFGenerator(BaseGenerator):
                 frame_reports=assessed,
                 parapet_solids=parapets,
                 guards=guards,
+                entry_scene=entry_scene(input_data),
             )
             views.extend(elevation_views)
 
