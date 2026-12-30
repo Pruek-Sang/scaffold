@@ -126,9 +126,10 @@ export const DOCUMENTS: DocumentDefinition[] = [
     audience: "contractor",
     category: "CAD Set",
     code: "A-11",
-    description: "Door and window types with their dimensions and elevations.",
+    description:
+      "Door, window, stair and wall finish details with their place in the house.",
     format: "PDF",
-    title: "Door & Window Details",
+    title: "Doors, Windows & Stairs",
   },
   {
     audience: "owner",
@@ -306,6 +307,24 @@ export const GENERATE_ALL_CODES = DOCUMENTS.filter(
   (doc) => doc.generateAll !== false,
 ).map((doc) => doc.code);
 
+export const STAIR_FILTER = "บันได";
+
+/** The files that draw, reinforce, price or explain a stair. */
+const STAIR_CODES = new Set([
+  "A-11",
+  "A6",
+  "A-12",
+  "C4",
+  "REBAR-SCHEDULE",
+  "BOQ-CONC",
+  "ASSUMPTION-REGISTER",
+]);
+
+export function inFilter(document: DocumentDefinition, filter: string) {
+  if (filter === STAIR_FILTER) return STAIR_CODES.has(document.code);
+  return filter === "All" || document.category === filter;
+}
+
 export const FILTERS = [
   "All",
   "Owner Pack",
@@ -314,6 +333,7 @@ export const FILTERS = [
   "Sanitary",
   "Civil",
   "BOQ",
+  STAIR_FILTER,
 ];
 
 export function iconForFormat(

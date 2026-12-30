@@ -144,7 +144,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         return "A-11"
 
     def document_name(self) -> str:
-        return "แบบขยายและตารางประตู–หน้าต่าง (Door & Window Graphic Schedule)"
+        return "แบบขยายประตู หน้าต่าง และบันได (Doors, Windows & Stairs)"
 
     def file_format(self) -> str:
         return "pdf"
@@ -161,7 +161,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         page_w, page_h = page_size
         buf = io.BytesIO()
         c = pdf_canvas.Canvas(buf, pagesize=page_size)
-        c.setTitle(f"A-11 Door & Window Graphic Schedule - {input_data.project_code}")
+        c.setTitle(f"A-11 Doors, Windows & Stairs - {input_data.project_code}")
         c.setAuthor("SCAFFOLD")
         c.setCreator("SCAFFOLD")
         c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
@@ -340,7 +340,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 **({"open_area_details": details} if details else {}),
                 **({"stair_details": stair_pages} if stair_pages else {}),
                 **({"entry_stair_details": entry_pages} if entry_pages else {}),
-                **({"stairs": register} if register else {}),
+                "stairs": register,
                 **({"opening_plans": plan_pages} if plan_pages else {}),
                 **({"finish_sheets": finish_pages} if finish_pages else {}),
                 "source_status": "preliminary",

@@ -32,6 +32,7 @@ GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 interface PdfPreviewCanvasProps {
   blob: Blob;
   designRunId?: string;
+  firstPage?: number;
   title: string;
 }
 
@@ -72,6 +73,7 @@ const INITIAL_RENDER_STATE: PdfRenderState = {
 const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
   blob,
   designRunId,
+  firstPage = 1,
   title,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -136,6 +138,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
         if ([...config].length > 0) {
           setLayers({ config, promise: Promise.resolve(config) });
         }
+        setPageNumber(Math.min(Math.max(firstPage, 1), nextDocument.numPages));
         setDocument(nextDocument);
         setRenderState({
           error: null,
@@ -164,7 +167,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
         void loadingTask.destroy();
       }
     };
-  }, [blob, loadRevision]);
+  }, [blob, firstPage, loadRevision]);
 
   useEffect(() => {
     if (!document) return;

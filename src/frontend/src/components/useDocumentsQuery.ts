@@ -26,6 +26,7 @@ import {
   GENERATE_ALL_CODES,
   downloadBlob,
   hasDownloadableExport,
+  inFilter,
 } from "./documentsCatalog";
 import { revisionText } from "./revisionLabels";
 
@@ -657,8 +658,7 @@ export function useDocumentsQuery(
     return buildDocuments(exportsQuery.data ?? [], context);
   }, [exportsQuery.data, scheduleQuery.data, projectId, explicitRunId]);
   const filteredDocuments = documents.filter((document) => {
-    const matchesFilter =
-      activeFilter === "All" || document.category === activeFilter;
+    const matchesFilter = inFilter(document, activeFilter);
     const needle = search.trim().toLowerCase();
     const matchesSearch =
       !needle ||

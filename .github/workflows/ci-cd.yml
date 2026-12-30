@@ -1613,7 +1613,7 @@ jobs:
           if ($packages.Count -ne 4) {
             throw "Expected canonical plus A/B/C deployed CAD ZIPs, found $($packages.Count)."
           }
-          $env:PYTHONPATH = (Resolve-Path "src/backend").Path
+          $env:PYTHONPATH = (Resolve-Path "src/backend").Path + ";" + (Get-Location).Path
           python scratch/build_cad_rendered_drafting_evidence.py `
             --package-dir "post-test-evidence" `
             --native-dir "native-autocad-evidence" `
@@ -2186,7 +2186,7 @@ jobs:
           echo "==========================================="
           echo "POST-DEPLOY ANTI-FORGERY GATE"
           echo "==========================================="
-          PYTHONPATH="${GITHUB_WORKSPACE}/src/backend" python3 scratch/governance/assert_live_acceptance_evidence.py \
+          PYTHONPATH="${GITHUB_WORKSPACE}/src/backend:${GITHUB_WORKSPACE}" python3 scratch/governance/assert_live_acceptance_evidence.py \
             --evidence-dir post-test-evidence \
             --native-evidence-dir native-autocad-evidence \
             --commit-sha "${{ github.sha }}" \
