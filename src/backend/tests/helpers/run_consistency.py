@@ -907,8 +907,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             cleanouts = {row["id"] for row in parts["cleanouts"]}
             assert cleanouts == {n["id"] for n in works["nodes"] if n["kind"] == "cleanout"} and cleanouts
             for item in (*works["nodes"], *works["pipes"]):
-                assert item["id"] in outside_book and (item["id"] in site_plan or item["id"] in cleanouts)
-            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"] if node["id"] not in cleanouts)
+                assert item["id"] in outside_book
+                assert item["system"] == "storm" or item["id"] in site_plan or item["id"] in cleanouts
+            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"]
+                       if node["id"] not in cleanouts and node["system"] != "storm")
+            # Every rain pit of the roof falls to the frontage in a system of its own.
+            storm = works["storm"]
+            assert not storm.get("missing") and storm["receiver"] == "UNDECIDED", storm
+            rain_nodes = {n["id"]: n for n in works["nodes"] if n["system"] == "storm"}
+            rain_pipes = [p for p in works["pipes"] if p["system"] == "storm"]
+            assert {n["pit_id"] for n in rain_nodes.values() if n["kind"] == "rain_inlet"} == {
+                part["source_id"] for part in scene["roof_details"] if part["kind"] == "rain_pit"}
+            assert all(p["from"] in rain_nodes and p["to"] in rain_nodes and p["points"][0][2] > p["points"][-1][2]
+                       for p in rain_pipes)
+            assert {p["from"] for p in rain_pipes} == {k for k, n in rain_nodes.items() if n["kind"] != "storm_outfall"}
+            assert all(row["flow_lpm"] <= row["capacity_lpm"] for row in storm["lines"])
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                rain_page, = [text for page in plan if "SITE STORM DRAINAGE" in (
+                    text := " ".join(page.get_text().split()))]
+            assert all(item["id"] in rain_page for item in (*rain_nodes.values(), *rain_pipes))
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 parts_page, = [text for page in plan if "SITE PARTS AND CLEANOUTS" in (
                     text := " ".join(page.get_text().split())) and "บายพาส ท่ออากาศ และข้อต่ออ่อน" in text]

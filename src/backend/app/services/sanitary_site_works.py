@@ -51,12 +51,13 @@ BODIES: dict[tuple[str, int], tuple[str, float, float, str]] = {
     ("treatment", 1600): ("DOS HERO 1600", 1.56, 1.41, _SHOP + "1138197"),
     ("treatment", 2000): ("DOS HERO 2000", 1.66, 1.54, _SHOP + "1138140"),
 }
+NO_STORM = "น้ำฝนไม่ต่อรวมกับแนวน้ำทิ้งนี้ ต้องออกแบบแยก"
 HOLDS = [
     "ระดับและตำแหน่งท่อระบายสาธารณะ ถ้าไม่มีต้องออกแบบบ่อซึมจากผลทดสอบการซึม",
     "ระดับดินจริง ระดับฝาบ่อ และจุดต่อน้ำประปาจากการสำรวจ",
     "รุ่น ขนาดตัวถัง ปากท่อ ระดับติดตั้งและพื้นที่ซ่อมของถังน้ำ ปั๊ม ถังบำบัดและดักไขมัน",
     "วัสดุและชั้นท่อก่อนถังน้ำ ปลอกท่อใต้ทางรถ และระยะฝังกลบ",
-    "น้ำฝนไม่ต่อรวมกับแนวน้ำทิ้งนี้ ต้องออกแบบแยก",
+    NO_STORM,
     "วิศวกรสุขาภิบาลตรวจและลงนาม",
 ]
 
@@ -149,11 +150,12 @@ def _pump(electrical: dict[str, Any]) -> tuple[XY, str]:
 def design_site_works(
     rows: list[dict[str, Any]], scene: dict[str, Any], panel: dict[str, Any] | None,
     model: SanitaryRouteModel, sanitary: dict[str, Any], electrical: dict[str, Any],
-    choice: dict[str, Any] | None = None,
+    choice: dict[str, Any] | None = None, rain: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Draft drainage and water separately, so a missing input of one never hides the other.
 
     `choice` is the frozen `site_parts` of a Run. A Run without it keeps the works it was issued with.
+    `rain` is the design flow in litres per minute at each ground pit of the roof.
     """
     works: dict[str, Any] = {"nodes": [], "pipes": []}
     missing: dict[str, str] = {}
@@ -175,12 +177,15 @@ def design_site_works(
         if choice is not None and works["pipes"]:
             from app.services.sanitary_site_parts import add_site_parts
 
-            works = add_site_parts(site, works, sanitary, choice)
+            works = add_site_parts(site, works, sanitary, choice, rain)
     status = "DRAFTED" if not missing else "PARTIAL" if works["pipes"] else "NEEDS_INPUT"
     # A lot that drains to its own pits does not wait for a public drain.
     pits = any(row["kind"] == "soakaway_pit" for row in works["nodes"])
+    holds = HOLDS[1:] if pits else list(HOLDS)
+    if (works.get("storm") or {}).get("lines"):
+        holds[holds.index(NO_STORM)] = "แนวน้ำฝนนอกบ้านร่างแยกแล้ว แต่จุดรับน้ำและระดับจริงยังไม่ได้ตัดสินใจ"
     return {"schema": SCHEMA, "status": status, **works, "missing": missing,
-            "assumptions": ASSUMPTIONS, "holds": HOLDS[1:] if pits else HOLDS, "construction_release": False}
+            "assumptions": ASSUMPTIONS, "holds": holds, "construction_release": False}
 
 
 class _Site:

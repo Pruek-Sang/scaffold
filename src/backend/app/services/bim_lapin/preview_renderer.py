@@ -816,7 +816,7 @@ def _coordination_overlay(
         for pipe in layers.get("site_routes", []):
             coords = [pixel(p) for p in pipe["points"]]
             draw.line(coords, "#ffffff", 5 * unit, joint="curve")
-            draw.line(coords, {"supply": "#0874ca", "vent": "#7a4a2b"}.get(pipe["system"], "#008379"), 3 * unit, joint="curve")
+            draw.line(coords, {"supply": "#0874ca", "vent": "#7a4a2b", "storm": "#5b6fb5"}.get(pipe["system"], "#008379"), 3 * unit, joint="curve")
         label = f"XYZ {len(layers['xyz'])}    XY ONLY {len(layers['xy'])}    MISSING Z {layers['missing_z']}"
     else:
         count = missing = 0
