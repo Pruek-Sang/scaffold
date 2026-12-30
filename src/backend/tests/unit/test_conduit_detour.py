@@ -18,6 +18,7 @@ from app.services.calculators.conduit_detour import (
     KEEP_OFF,
     RADIUS,
     SECOND_SCHEMA,
+    THIRD_SCHEMA,
     ceiling_rows,
     clear_path,
     freeze_obstacles,
@@ -27,15 +28,18 @@ from app.services.calculators.conduit_detour import (
     read_rooms,
     shown,
 )
+from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.electrical_clearance_review import (
     conduit_meets,
     conduits_below_ceiling,
     conduits_in_open_air,
+    meet_counts,
     meet_summary,
     open_air_note,
 )
 from app.services.electrical_route_review import route_holds, route_legs
 
+SPEC = "10000000-0000-0000-0000-000000000099"
 RUN = 27000
 WIDTH = 80000  # The mirrored house of these tests is 8 m wide.
 START, END = (10000, 10000, 15000), (70000, 10000, 3000)
@@ -337,7 +341,9 @@ def test_a_conduit_goes_around_a_terrace_without_a_roof(mirrored: bool) -> None:
     roofed = deepcopy(geometry)
     roofed["ancillary_geometry"]["roof_planes"] = [{"properties": {"solved_geometry": {"faces": [{"vertices_mm": face}]}}}]
     assert open_air_rows(roofed) == [] and conduits_in_open_air(before, roofed) == []
-    with pytest.raises(ValueError, match="Stale open rooms"):
+    # Such a roof also brings its own beams, so the frozen run levels are the first record that no longer fits.
+    roofed["spec_id"] = SPEC
+    with pytest.raises(ValueError, match="Stale conduit run levels"):
         verify_branch_routes(after, roofed)
 
 
@@ -347,6 +353,36 @@ def test_a_light_on_the_terrace_still_gets_its_conduit() -> None:
     lamp["y_m"] = 2.0
     row, = conduits_in_open_air(_route(electrical, freeze_obstacles(geometry, pipes)), geometry)
     assert row["length_mm"] == 500.0  # Straight in from the wall beside the lamp.
+
+
+@pytest.mark.parametrize("mirrored", [False, True], ids=["left", "right"])
+def test_the_last_storey_runs_over_the_beams_under_the_roof(mirrored: bool) -> None:
+    electrical, geometry, pipes = _house(mirrored)
+    water = {"pipes": pipes, "unchecked": [], "available": True}
+    # The ring beam over B2-01 stands at 6.0 m, where the run over the lamps would cross it.
+    face = [[-500, -500, 6000], [8500, -500, 6000], [8500, 6500, 6000], [-500, 6500, 6000]]
+    geometry["spec_id"] = SPEC
+    geometry["ancillary_geometry"]["roof_planes"] = [{"properties": {"solved_geometry": {"faces": [{"vertices_mm": face}]}}}]
+    beam, = roof_beam_bodies(geometry)
+    frozen = freeze_obstacles(geometry, pipes)
+    assert [r["id"] for r in frozen["rows"] if r["kind"] == "roof_beam"] == [beam["id"]]
+
+    # A Run frozen before this rule keeps its level and its route, and the review names the beam.
+    earlier = {**frozen, "schema": THIRD_SCHEMA, "rows": [r for r in frozen["rows"] if r["kind"] != "roof_beam"]}
+    before = _route(electrical, earlier)
+    verify_branch_routes(before, geometry)
+    meets = conduit_meets(before, geometry, water)
+    assert {(row["other_id"], row["roof"]) for row in meets if row["kind"] == "beam"} == {(beam["id"], True)}
+    assert meet_counts(meets) == {
+        "conduit_floor_beam_meets": 0, "conduit_roof_beam_meets": 1, "conduit_pipe_meets": 0}
+
+    levels = ceiling_run_levels(electrical["coordination_devices"], electrical["service_panel_placement"], FLOORS, [beam])
+    assert levels["a"] == electrical["branch_run_levels"]["a"]
+    # The communication conduits lie 50 mm lower and still clear the beam.
+    assert 3.2 + levels["b"] - 0.05 - KEEP_OFF / 10000 >= beam["top_z_m"] - 1e-9
+    after = _route({**electrical, "branch_run_levels": levels}, frozen)
+    verify_branch_routes(after, geometry)
+    assert conduit_meets(after, geometry, water) == []
 
 
 def test_a_damaged_record_is_refused() -> None:

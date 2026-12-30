@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 _PRELIMINARY_SWITCH_SEPARATION_M = 0.4
 # Wall devices sit 165 mm or more from the axis, so a nearer leaf stands in front of them.
 _OPEN_LEAF_COVER_MM = 300.
+# A shower heater hangs this far beside the spray and at most this far from the tap, so that one short hose joins them.
+_HEATER_DRY_M = 0.10
+_HEATER_REACH_M = 1.50
 # A 70 mm switch plate with 60 mm left on each side for the door and window frames.
 _LATCH_PIER_MIN_M = 0.19
 
@@ -120,6 +123,54 @@ def _off_the_pipes(
     from shapely.geometry import Point
 
     return [point for point in points if not any(zone.covers(Point(point)) for zone in zones)]
+
+
+def _heater_beside_shower(
+    candidates: Sequence[tuple[tuple[float, float], dict[str, Any]]], walls_by_id: Mapping[str, dict[str, Any]],
+    taps: Sequence[tuple[float, float]], sprays: Sequence[BaseGeometry], occupied: Sequence[tuple[float, float]],
+    zones: Sequence[BaseGeometry],
+) -> tuple[tuple[float, float], dict[str, Any]] | None:
+    """Return a free place on the wall that carries the shower tap.
+
+    Outside the spray it is the nearest one. Where a door, a window or a pipe takes the rest of that wall, it is the
+    place in the shower farthest from the tap. That place is marked, because it needs a splash-proof unit.
+    """
+    from shapely.geometry import LineString, Point
+
+    rows = []
+    for point, props in candidates:
+        wall = walls_by_id[props["host_wall_segment_id"]]
+        axis = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])),
+                           (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        # The tap stands on the finished face, so it is half a wall and the finish away from the axis.
+        near = [math.dist(point, tap) for tap in taps
+                if axis.distance(Point(tap)) <= float(wall.get("thickness_m") or 0.15) / 2 + 0.05]
+        if (not near or min(near) > _HEATER_REACH_M
+                or any(math.dist(point, other) < _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)
+                or not _off_the_pipes([point], zones)):
+            continue
+        dry = all(spray.distance(Point(point)) >= _HEATER_DRY_M for spray in sprays)
+        reach = round(min(near), 4)
+        rows.append((not dry, reach if dry else -reach, point, {
+            **props, "shower_wall_review": {"tap_distance_m": reach, "in_spray_zone": not dry}}))
+    return min(rows, key=lambda row: row[:3])[2:] if rows else None
+
+
+def _fans_off_the_tap_wall(
+    places: Sequence[tuple[tuple[float, float], dict[str, Any]]], walls_by_id: Mapping[str, dict[str, Any]],
+    taps: Sequence[tuple[float, float]],
+) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+    """Leave the wall of the shower tap to the heater and the pipes when another wall has a clear stretch."""
+    from shapely.geometry import LineString, Point
+
+    def carries_tap(wall: Mapping[str, Any]) -> bool:
+        axis = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])),
+                           (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        return any(axis.distance(Point(tap)) <= float(wall.get("thickness_m") or 0.15) / 2 + 0.05 for tap in taps)
+
+    wet = {key for key in {props["host_wall_segment_id"] for _, props in places} if carries_tap(walls_by_id[key])}
+    away = [row for row in places if row[1]["host_wall_segment_id"] not in wet and not row[1]["above_opening"]]
+    return away or list(places)
 
 
 def _distributed_points(
@@ -1139,6 +1190,7 @@ def build_electrical_placement_model(
     vehicle_lane: dict[str, Any] | None = None,
     resolve_landing_walls: bool = False,
     showers_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
+    shower_taps_by_room: Mapping[str, Sequence[tuple[float, float]]] | None = None,
     pipe_zones_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
     stairs_by_floor: Mapping[str, Sequence[Sequence[tuple[float, float]]]] | None = None,
     entrance: dict[str, Any] | None = None,
@@ -1696,6 +1748,8 @@ def build_electrical_placement_model(
                 if device_type == "ventilation_fan":
                     clear = clear_spots(fan_places, [other for other in occupied if other not in low], low,
                                         _PRELIMINARY_SWITCH_SEPARATION_M)
+                    clear = _fans_off_the_tap_wall(
+                        clear, walls_by_id, (shower_taps_by_room or {}).get(room_id, ()))
                     dry = _off_the_pipes([row[0] for row in clear], (pipe_zones_by_room or {}).get(room_id, ()))
                     chosen = next((row for row in clear if row[0] in dry), clear[0] if clear else None)
                     if chosen is None:
@@ -1703,6 +1757,19 @@ def build_electrical_placement_model(
                         issues.append(f"{circuit_key}:{room_id}:FAN_OUTSIDE_WALL_NEEDS_REVIEW")
                     else:
                         placed_pt, ac_host_props = chosen
+                taps = (shower_taps_by_room or {}).get(room_id, ())
+                if device_type == "water_heater" and taps:
+                    beside = _heater_beside_shower(
+                        _wall_device_candidates(
+                            room_id, polygon, room_walls, walls_by_id, openings, local_columns(room_id), None,
+                            sample_spacing_m=0.10, door_sweeps=sweeps_by_room.get(room_id, ())),
+                        walls_by_id, taps, showers.get(room_id, ()), occupied,
+                        (pipe_zones_by_room or {}).get(room_id, ()))
+                    if beside is None:
+                        issues.append(f"{circuit_key}:{room_id}:HEATER_NOT_ON_SHOWER_WALL_NEEDS_REVIEW")
+                    else:
+                        placed_pt, host = beside
+                        ac_host_props = {key: value for key, value in host.items() if key != "mounting_height_m"}
                 if placed_pt is None:
                     available = [pt for pt in candidates if all(
                         math.dist(pt, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
@@ -1984,6 +2051,8 @@ def with_equipment_levels(
                 code, height = SHOWER_REFERENCE, SHOWER_LEVEL_M
                 ref.update(anchor="heater_reference", source=SHOWER, reference_range_m=[1.5, 1.7])
                 reason = f"{code} ระดับอ้างอิงกลางช่วง 1.50–1.70 ม. ต้องตรวจจุดน้ำและผนังยึดจริง"
+                if (props.get("shower_wall_review") or {}).get("in_spray_zone"):
+                    reason += " อยู่ในเขตอาบน้ำ ต้องตรวจระดับกันน้ำของเครื่องและระยะตามคู่มือ"
             if not 0 < height < ceiling:
                 raise ValueError(f"{run_id}/{d.id}: insufficient height for {code}")
         ref.update(model=code, height_m=height)

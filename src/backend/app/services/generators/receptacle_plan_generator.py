@@ -435,7 +435,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 "drawing_scale": drawing_scales[0] if len(set(drawing_scales)) == 1 else None,
                 "source_status": source_status,
                 **({"conduit_route_sheets": [page["english"] for page in routes],
-                    "covered_wall_devices": covered} if routes else {}),
+                    "covered_wall_devices": covered,
+                    **next((page["counts"] for page in routes if "counts" in page), {})} if routes else {}),
             },
         )
 
