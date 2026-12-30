@@ -89,7 +89,7 @@ def _unwrap(val: Any) -> Any:
 
 GROUND_SOURCES = {
     "assumed_ground": "ระดับดินสมมติของระบบ ยังไม่มีผลสำรวจ",
-    "house_draft_filled_ground": "ร่างบ้านถมดินเสมอพื้นชั้นล่าง ยังไม่มีผลสำรวจ",
+    "house_draft_filled_ground": "ระดับดินถมตามร่างบ้าน ยังไม่มีผลสำรวจ",
 }
 
 
@@ -127,7 +127,7 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
     entry = spec.get("entry_stair") or {}
     if entry.get("ground_level_m") is not None:
         source = str(entry.get("ground_source") or "-")
-        add("PARAM-SITE-GROUND-DATUM", "site", "ระดับดินเทียบพื้นชั้นล่าง ±0.000", entry["ground_level_m"], "m",
+        add("PARAM-SITE-GROUND-DATUM", "site", "ระดับดินเทียบจุดอ้างอิงโครงการ", entry["ground_level_m"], "m",
             GROUND_SOURCES.get(source, source), "spec_json.entry_stair.ground_level_m",
             "ระดับถนนและระดับดินจากผลสำรวจ", ["A2", "A6", "X3", "A-11", "PIPE-LAYOUT", "BIM-MODEL"])
         for key, name in (("target_rise_m", "ลูกตั้งเป้าหมายของบันไดทางเข้า"), ("tread_m", "ลูกนอนของบันไดทางเข้า")):

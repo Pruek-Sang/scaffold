@@ -12,6 +12,7 @@ import pymupdf
 from pypdf import PdfReader
 import pytest
 
+from app.services.calculators.entry_stair import entry_basis
 from app.services.calculators.estimate_reference import (
     preliminary_basis,
     preliminary_price_data,
@@ -304,6 +305,15 @@ def test_design_values_come_from_the_run_and_a_missing_value_gets_no_row():
     rows = {row["id"]: row for row in build_assumption_register_payload(data)["parameters"]}
     assert rows["PARAM-SITE-GROUND-DATUM"]["value"] == -0.42
     assert rows["PARAM-SITE-GROUND-DATUM"]["source_field"] == "spec_json.entry_stair.ground_level_m"
+    assert "จุดอ้างอิงโครงการ" in rows["PARAM-SITE-GROUND-DATUM"]["name_th"]
+    # A filled-ground datum of zero is independent of the indoor finished floor.
+    for floor_level_m in (0.0, 0.5):
+        data.spec_json["entry_stair"] = entry_basis(floor_level_m, {"site": {"datum": "WCS_FILLED_GROUND"}})
+        ground = next(row for row in build_assumption_register_payload(data)["parameters"]
+                      if row["id"] == "PARAM-SITE-GROUND-DATUM")
+        assert ground["value"] == 0.0
+        assert "พื้นชั้นล่าง" not in ground["name_th"] + ground["source"]
+        assert "ดินถม" in ground["source"] and "ยังไม่มีผลสำรวจ" in ground["source"]
     assert (rows["PARAM-SITE-LOT-AREA"]["value"], rows["PARAM-SITE-LOT-AREA"]["tier"]) == (88.0, "PROJECT_INPUT")
     assert rows["PARAM-SOIL-BEARING"]["value"] == 50.0
     del data.calc_results["civil"]["civil_v2"]["profile"]["soil"]["allowable_bearing_kpa"]
