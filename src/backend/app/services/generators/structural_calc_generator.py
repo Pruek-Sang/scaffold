@@ -235,9 +235,9 @@ class StructuralCalcGenerator(BaseGenerator):
                 story, styles, resolved, roof_register=roof_register if isinstance(roof_register, dict) else None,
             )
         else:
-            materials: list[Any] = [Spacer(1, 5 * mm)]
-            self._append_materials_and_seismic(materials, styles, resolved)
-            story.append(KeepTogether(materials))
+            basis_page: list[Any] = [Spacer(1, 5 * mm)]
+            self._append_materials_and_seismic(basis_page, styles, resolved)
+            story.append(KeepTogether(basis_page))
         if isinstance(resolved.get("civil_v2"), dict):
             story.append(PageBreak())
             geometry = runtime_snapshot.get("architecture_geometry") or {}
