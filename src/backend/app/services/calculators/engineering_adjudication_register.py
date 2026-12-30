@@ -20,17 +20,20 @@ Implements:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+import math
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.services.calculators.civil_v2.pile_type import pile_type
-from app.services.calculators.opening_detail import opening_details
+from app.services.calculators.opening_detail import POST, opening_details
 from app.services.calculators.roof_support_register import roof_supports
 from app.services.calculators.roof_uplift_review import canopy_uplift_rows
 from app.services.calculators.sway_review import WIND_DRIFT_REVIEW, lateral_verdict, lateral_verdict_text
 from app.services.electrical_clearance_review import conduit_meets, meet_counts, water_axes
-from app.services.generators.base import GeneratorInput
+
+if TYPE_CHECKING:
+    from app.services.generators.base import GeneratorInput
 
 CROSS_FILE_HEADERS: list[str] = [
     "ข้อ (REF)",
@@ -51,12 +54,36 @@ ADJUDICATION_HEADERS: list[str] = [
 
 _EXTERIOR_ROOM_TYPES = frozenset({"parking", "carport", "terrace", "porch", "balcony", "exterior", "veranda", "deck"})
 _PDF_DATUM_RE = re.compile(
-    r"(?:GROUND(?:\s+LEVEL)?|GL|ระดับดิน(?:เดิม|ถม|รอบบ้าน)?)\s*[:=]?\s*([+-]?\d+\.\d{2,3})",
+    r"(?:GROUND(?:\s+LEVEL)?|GL|ดินร่าง|ระดับดิน(?:เดิม|ถม|รอบบ้าน)?)\s*[:=]?\s*([+-]?\d+\.\d{2,3})",
     re.IGNORECASE,
 )
 _IFC_PILE_RE = re.compile(r"#\d+\s*=\s*IFCPILE\([^;]*,\.(DRIVEN|BORED|JETGROUTING|COHESION|FRICTION|SUPPORT|USERDEFINED|NOTDEFINED)\.,", re.IGNORECASE)
 _IFC_RECT_RE = re.compile(r"IFCRECTANGLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)", re.IGNORECASE)
 _IFC_CIRCLE_RE = re.compile(r"IFCCIRCLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)", re.IGNORECASE)
+
+
+OUTCOME_TEXT = {"PASS": "ตรงกัน", "FAIL": "ไม่ตรงหรือเกินเกณฑ์", "WARNING": "ค่าต่างกัน", "NOT_CHECKED": "ตรวจไม่ได้",
+                "NOT_APPLICABLE": "ไม่เกี่ยวข้อง"}
+NEAR_LIMIT = 0.95  # Members at or above this share of a limit are listed for the engineer.
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _beam_uses(beam: Mapping[str, Any]) -> dict[str, float]:
+    """The share of each beam limit that the frozen design uses."""
+    uses = {"ดัด": beam.get("flexure_utilization"), "เฉือน": beam.get("shear_utilization"),
+            "แรงด้านข้าง": (beam.get("lateral") or {}).get("utilization")}
+    sag, limit = beam.get("deflection_mm"), beam.get("deflection_limit_mm")
+    if sag is not None and limit:
+        uses["แอ่น"] = float(sag) / float(limit)
+    return {name: float(use) for name, use in uses.items() if use is not None and _is_number(use)}
+
+
+def _share(values: Iterable[Any]) -> str:
+    known = [float(value) for value in values if _is_number(value)]
+    return f" ใช้ {100 * max(known):.1f}%" if known else " ไม่มีค่าการใช้กำลัง"
 
 
 def _archetype_code(spec_json: Mapping[str, Any]) -> str:
@@ -110,7 +137,8 @@ def _count_exterior_receptacles(spec: Mapping[str, Any], elec: Mapping[str, Any]
         rid = str(dev.get("room_id") or "")
         rtype = room_types.get(rid, "")
         rname = room_names.get(rid, rid)
-        props = dev.get("properties") if isinstance(dev.get("properties"), Mapping) else {}
+        properties = dev.get("properties")
+        props = properties if isinstance(properties, Mapping) else {}
         env = str(props.get("environment") or dev.get("environment") or "").strip().lower()
         is_exterior = (
             rtype in _EXTERIOR_ROOM_TYPES
@@ -284,8 +312,8 @@ def _check_ref20(
             "doc_a": "C4 (ผังและตารางฐานราก)",
             "val_a": "ฐานแผ่ (ไม่มีฐานเข็ม)",
             "doc_b": "STR-CALC / BIM-MODEL",
-            "val_b": "0 ต้น",
-            "outcome": "PASS",
+            "val_b": "ไม่มีเข็มให้เทียบ",
+            "outcome": "NOT_APPLICABLE",
             "reason": "โครงการนี้เป็นฐานแผ่ทั้งหมด ไม่มีเสาเข็ม",
         }
 
@@ -479,7 +507,7 @@ def _check_ref34(input_data: GeneratorInput) -> dict[str, str]:
             "val_a": "ไม่มีคานริมโรงรถ (canopy_edge_beam)",
             "doc_b": "A7 / STR-CALC (จุดต่อ S8)",
             "val_b": "ไม่เกี่ยวข้องกับแบบนี้",
-            "outcome": "PASS",
+            "outcome": "NOT_APPLICABLE",
             "reason": "แบบนี้ไม่มีคานเหล็กริมหลังคาโรงรถแยกช่วง",
         }
     r = rows[0]
@@ -517,7 +545,7 @@ def build_cross_file_reconciliation(
 
 def cross_file_table_rows(checks: list[dict[str, str]]) -> list[list[str]]:
     return [
-        [c["ref"], c["doc_a"], c["val_a"], c["doc_b"], c["val_b"], f"[{c['outcome']}] {c['reason']}"]
+        [c["ref"], c["doc_a"], c["val_a"], c["doc_b"], c["val_b"], f"{OUTCOME_TEXT[c['outcome']]}: {c['reason']}"]
         for c in checks
     ]
 
@@ -555,7 +583,13 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         if isinstance(r, Mapping)
     }
 
+    def other(house_tag: str) -> str | None:
+        """These members were named on one reference house. Another house has its own codes."""
+        return f"ข้อนี้อ้างอิงแบบ {house_tag} ไม่ใช้กับแบบ {arch}" if arch and house_tag.split()[0] not in arch else None
+
     def fmt_cols(targets: tuple[str, ...], house_tag: str) -> str:
+        if skip := other(house_tag):
+            return skip
         found = []
         for t in targets:
             segs = col_by_base.get(t) or ()
@@ -564,24 +598,47 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
                 blk = " (ติดเขตที่จอดรถ/ช่องเปิด)" if any(s.get("blocked_by_plan") for s in segs) else ""
                 found.append(
                     f"{t}: {s0.get('width_mm', '-')}×{s0.get('depth_mm', '-')} mm "
-                    f"{s0.get('bar_count', '-')}-DB{s0.get('bar_diameter_mm', '-')}{blk}"
+                    f"{s0.get('bar_count', '-')}-DB{s0.get('bar_diameter_mm', '-')}{_share([s.get('utilization') for s in segs])}{blk}"
                 )
         return " · ".join(found) if found else f"รอผล Run ของแบบ {house_tag} (Run นี้ไม่พบเสารหัส {', '.join(targets)})"
 
     def fmt_beams(targets: tuple[str, ...], house_tag: str) -> str:
+        if skip := other(house_tag):
+            return skip
         found = []
         for t in targets:
             if t in beam_by_code:
                 b = beam_by_code[t]
                 w = round(1000 * float(b.get("width_m", 0.2)))
                 d = round(1000 * float(b.get("depth_m", 0.4)))
-                found.append(f"{t}: {w}×{d} mm บน {b.get('top_bar_count')}/ล่าง {b.get('bottom_bar_count')}-DB{b.get('main_bar_diameter_mm')}")
+                found.append(f"{t}: {w}×{d} mm บน {b.get('top_bar_count')}/ล่าง {b.get('bottom_bar_count')}-DB{b.get('main_bar_diameter_mm')}{_share(_beam_uses(b).values())}")
             elif t in rb_by_code:
                 d_rb = rb_by_code[t].get("design") or {}
-                found.append(f"{t}: {d_rb.get('width_mm')}×{d_rb.get('depth_mm')} mm ({d_rb.get('callout')})")
+                found.append(f"{t}: {d_rb.get('width_mm')}×{d_rb.get('depth_mm')} mm ({d_rb.get('callout')}){_share([d_rb.get('ratio')])}")
         return " · ".join(found) if found else f"รอผล Run ของแบบ {house_tag} (Run นี้ไม่พบคาน {', '.join(targets)})"
 
+    def fmt_bars(targets: tuple[str, ...], house_tag: str) -> str:
+        if skip := other(house_tag):
+            return skip
+        found = []
+        for t in targets:
+            if segs := sorted(col_by_base.get(t) or (), key=lambda s: int(s.get("floor_number") or 0)):
+                found.append(f"{t}: " + " / ".join(
+                    f"ชั้น {s.get('floor_number')} {s.get('bar_count')}-DB{s.get('bar_diameter_mm')}" for s in segs))
+        return " · ".join(found) if found else f"Run นี้ไม่พบเสารหัส {', '.join(targets)}"
+
+    near = [(use, f"{code} {name}") for code, b in beam_by_code.items() if code == str(b.get("beam_code"))
+            for name, use in _beam_uses(b).items()]
+    near += [(float(c["utilization"]), f"{c.get('column_label')} แรงอัดร่วมดัด") for c in civil_v2.get("column_designs") or ()
+             if isinstance(c, Mapping) and _is_number(c.get("utilization"))]
+    near += [(float(r["design"]["ratio"]), f"{code} คาน RB") for code, r in rb_by_code.items()
+             if _is_number((r.get("design") or {}).get("ratio"))]
+    near = sorted((row for row in near if row[0] >= NEAR_LIMIT), key=lambda row: (-row[0], row[1]))
+    near_txt = ", ".join(f"{name} {100 * use:.1f}%" for use, name in near[:12]) + (
+        f" และอีก {len(near) - 12} รายการ" if len(near) > 12 else "")
+
     walls_mm = sorted({round(1000 * float(w["thickness_m"])) for w in (geom.get("walls") or ()) if isinstance(w, Mapping) and w.get("thickness_m") is not None})
+    spare = f" เหลือรวมสองหน้า {min(walls_mm) - POST:g} mm สำหรับฉาบและจับเซี้ยม" if walls_mm and min(walls_mm) > POST else ""
     wall_txt = ", ".join(f"{w} mm" for w in walls_mm) if walls_mm else "ยังไม่ระบุความหนาผนังใน Run นี้"
 
     openings = opening_details(geom) if geom.get("floors") and geom.get("openings") else []
@@ -611,7 +668,10 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
             hr = rb.get("headroom") or {}
             clear_txt = f"สุทธิ {hr['clear_m']:.2f} m" if hr.get("clear_m") is not None else f"ท้องคาน +{rb.get('bottom_mm', 0)/1000:.3f} m"
             rb_clear.append(f"{code} ({clear_txt})")
-    supports_reg = roof_supports(spec) if geom.get("floors") else None
+    try:
+        supports_reg = roof_supports(spec) if geom.get("floors") else None
+    except ValueError:
+        supports_reg = None  # A7 names the conflicting roof data. This list must still be issued.
     short_rafters = [
         f"{p['label']}: {sum(o['code'] == 'no_tie_beam' for o in p['open'])} จันทันสั้น"
         for p in ((supports_reg or {}).get("planes") or ())
@@ -622,7 +682,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
     soil = profile.get("soil") or {}
     seismic = profile.get("seismic") or {}
     soil_seismic_txt = (
-        f"ดิน {soil.get('bearing_capacity_kpa', '-')} kPa ({soil.get('source_status', 'assumed')}) · "
+        f"ดิน {soil.get('allowable_bearing_kpa', '-')} kPa ({soil.get('source_status', 'assumed')}) · "
         f"แผ่นดินไหว {seismic.get('province') or 'ไม่ระบุจังหวัด'} ({seismic.get('status', 'NEEDS_SITE_DATA')})"
     )
 
@@ -652,12 +712,15 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
 
     lateral = civil_v2.get("lateral_analysis") or {}
     wind_p = ((lateral.get("wind") or {}).get("pressure_kpa"))
+    drifts = [f"ชั้น {s.get('storey', '?')} แกน {s.get('axis', '?')} h/{s['wind_drift_ratio']:g}"
+              for s in lateral.get("storeys") or () if _is_number(s.get("wind_drift_ratio"))]
+    drift_txt = ", ".join(drifts) if drifts else "ไม่มีผลการเซ"
 
     packets: list[dict[str, str]] = [
         {
             "id": "REF27",
             "owner": "วิศวกรโครงสร้าง / สถาปนิก",
-            "reference": f"เสาเอ็น P1 / ทับหลัง L1 กว้าง 100 mm · ผนังใน Run หนา {wall_txt}",
+            "reference": f"เสาเอ็น P1 / ทับหลัง L1 กว้าง {POST:g} mm · ผนังใน Run หนา {wall_txt}{spare}",
             "scope": "ตัดสินความกว้างหน้าตัด P1/L1 เทียบผนังก่อ 150 mm และวิธีจับเซี้ยมฉาบเก็บผิวไม่ให้แตกร้าว ห้ามแก้หน้าตัดเองก่อนบันทึกคำตัดสิน",
             "sheets_status": "A-24, A-11 · Engineering HOLD",
         },
@@ -685,7 +748,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF30-04",
             "owner": "วิศวกรโครงสร้าง",
-            "reference": " · ".join(lintel_l5) if lintel_l5 else "รหัส L5 (ตรวจเมื่อ Run มีช่องเปิดกว้างโรงรถ MUJI)",
+            "reference": " · ".join(lintel_l5) if lintel_l5 else other("MUJI") or "Run นี้ไม่มีทับหลังรหัส L5",
             "scope": "ทวนทับหลังช่วงกว้างโรงรถ MUJI รหัส L5 ระยะนั่งบ่าและเหล็กเสริมรับน้ำหนักผนังเหนือช่อง",
             "sheets_status": "A-24, A-11, STR-CALC · Engineering HOLD",
         },
@@ -699,7 +762,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF30-06",
             "owner": "วิศวกรโครงสร้าง",
-            "reference": fmt_cols(("C-A1", "C-C3"), "HIP (ชั้นล่างเทียบชั้นบน)"),
+            "reference": fmt_bars(("C-A1", "C-C3"), "HIP"),
             "scope": "ทวนความต่อเนื่องขนาดและจำนวนเหล็กยืนเสาชั้นล่างกับชั้นบนที่กริด A-1 และ C-3 และตำแหน่งทาบในแผ่น S-14",
             "sheets_status": "C4 (S-14/S-15), REBAR-SCHEDULE · Engineering HOLD",
         },
@@ -741,14 +804,14 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF30-12",
             "owner": "สถาปนิก / วิศวกรสุขาภิบาล",
-            "reference": "ลดระดับพื้นห้องน้ำ 0.05 m · ระบบกันซึมพื้นและโคนผนังห้องเปียกใน BOQ-ARCH",
+            "reference": "ผลโครงสร้างของ Run นี้ไม่มีระดับลดพื้นห้องน้ำและชนิดกันซึม ต้องกำหนดก่อนทำแบบก่อสร้าง",
             "scope": "ทวนระดับลดพื้นโครงสร้างกับผิวกระเบื้อง ธรณีประตู และชนิดวัสดุกันซึมห้องน้ำทั้งสองแบบ",
             "sheets_status": "FLR-PLAN-PDF, A6, PIPE-LAYOUT, BOQ-ARCH · Engineering HOLD",
         },
         {
             "id": "REF30-13",
             "owner": "ทีมประมาณราคา / วิศวกร",
-            "reference": "รวมรายการครอบสัน รางตะเข้ และกล่องพักสายในฐานราคาเทียบ/ชุดงานหลักแล้ว (ตรวจซ้ำรุ่นสินค้าจริง)",
+            "reference": "ครอบสัน รางตะเข้ และกล่องพักสาย ดูแถวและสถานะราคาในงบของ Run นี้ ยังไม่ยืนยันรุ่นสินค้าจริง",
             "scope": "ทวนสเปกและราคาต่อหน่วยของครอบสันหลังคาปั้นหยา รางตะเข้สแตนเลส/กัลวาไนซ์ และกล่องพักสายไฟเมื่อสั่งซื้อจริง",
             "sheets_status": "BOQ-ARCH, BOQ-ELEC, ASSUMPTION-REGISTER · Engineering HOLD",
         },
@@ -776,11 +839,19 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF44",
             "owner": "วิศวกรโครงสร้าง",
-            "reference": f"แบบจำลองโครงเปล่ารับแรงลม {f'{wind_p:.2f} kPa' if isinstance(wind_p, (int, float)) else 'ตามจังหวัด'} · เกณฑ์ทวนการเซ h/{WIND_DRIFT_REVIEW}",
+            "reference": f"แบบจำลองโครงเปล่ารับแรงลม {f'{wind_p:.2f} kPa' if isinstance(wind_p, (int, float)) else 'ตามจังหวัด'} · {drift_txt} · เกณฑ์ทวนการเซ h/{WIND_DRIFT_REVIEW}",
             "scope": "ทวนสมมติฐานความสติฟของโครงเสา-คานไม่คิดผนังก่อช่วยรับแรง ร่วมกับแบบจำลองแรงลมและผลผนังก่อต่อเสาสั้น",
             "sheets_status": "STR-CALC, C3, X2 · Engineering HOLD",
         },
     ]
+    if near:
+        packets.append({
+            "id": "STR-NEAR",
+            "owner": "วิศวกรโครงสร้าง",
+            "reference": f"ใช้กำลังหรือการแอ่นตั้งแต่ {100 * NEAR_LIMIT:.0f}% ของพิกัด {len(near)} รายการ: {near_txt}",
+            "scope": "ชิ้นส่วนที่เหลือเผื่อน้อยของแบบนี้ทุกตัว ให้วิศวกรทวนน้ำหนัก สมมติฐาน และตัดสินว่าต้องเพิ่มหน้าตัดหรือไม่",
+            "sheets_status": "C4, A7, STR-CALC · Engineering HOLD",
+        })
     return packets
 
 
