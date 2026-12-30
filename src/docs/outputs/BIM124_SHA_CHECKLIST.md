@@ -55,6 +55,7 @@ Receipts from multiple snapshots. Historical fixes 03097e86 and 4308c074 are exc
 - [x] b4fe22a2 · 51/51 focused tests on the combined worker. JUnit SHA-256 prefix 855b7dc71bf7afd3.
 - [x] Q23 · 68/68 pairs checked including left-hand replay. Receipt SHA-256 prefix 7a6357e52dbf6145.
 - [x] Q10 · Chrome on GTX 1050, 12 fixtures and 8 read-only V2 runs, 52 layer captures. Receipt SHA-256 prefix 5b01eab03a955989.
+- [x] REF23 diagnostics · 8/8 focused tests. BOQ context for 18 frozen fascia warnings on 13 sheets across two prior ZIPs. All 15 flagged sheets remain on hold. Readback SHA-256 prefix c3c979fbd72f9893.
 
 Open checks
 
