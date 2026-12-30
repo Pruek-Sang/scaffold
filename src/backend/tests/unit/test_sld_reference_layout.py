@@ -131,6 +131,10 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
         assert "preliminary" in text
         counts, seen = [], []
         for page in doc:
+            footer = [bounds for text, bounds, _ in _spans(page)
+                      if all(key + " ____" in text for key in ("รุ่น", "ผู้เขียน", "ผู้ตรวจ", "ผู้รับรอง", "เลขใบอนุญาต"))
+                      and "Generated " in text and "NOT FOR CONSTRUCTION" in text]
+            assert len(footer) == 1 and page.rect.contains(footer[0])
             if "SLD Circuit Detail Schedule" in page.get_text():
                 table = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
                          for span in line["spans"] if span["text"] in by_id]

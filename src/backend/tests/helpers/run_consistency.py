@@ -3427,7 +3427,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         pages = metadata["A-11"]["open_area_details"]
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
-            later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details", "opening_plans"))
+            later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details"))
+            later += len(metadata["A-11"]["opening_plans"])
             finishes = metadata["A-11"].get("finish_sheets", [])
             assert [p["page"] for p in finishes] == list(range(pages[-1]["page"] + later + 1, len(doc) + 1))
             for p in finishes:

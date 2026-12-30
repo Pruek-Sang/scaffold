@@ -64,6 +64,7 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     SheetTypography,
     adaptive_sheet_viewport_mm,
+    draw_dated_issue_footer,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_view_title,
     short_audit_ref,
@@ -148,7 +149,8 @@ def _room_ceiling_tag(
         return base_tag
     for row in spec.get("preliminary_ceiling_parameter_register") or ():
         if isinstance(row, dict) and str(row.get("room_id")) == str(room_id):
-            src = raw if isinstance(raw := row.get("catalog_source"), dict) else {}
+            src = row.get("catalog_source")
+            src = src if isinstance(src, dict) else {}
             if src.get("environment") == "interior_humid" or src.get("board") == "MoistBloc":
                 return base_tag if base_tag.endswith("-M") else f"{base_tag}-M"
     return base_tag
@@ -1498,6 +1500,7 @@ class LightingRCPGenerator(BaseGenerator):
             nonlocal y
             c.showPage()
             self._draw_sheet_background(c, page_size)
+            draw_dated_issue_footer(c, width, left, audit_tag)
             y = height - left - 10.0 * k * mm
             c.setFillColor(INK_PRIMARY)
             c.setFont(bold, head_size)
@@ -2422,6 +2425,7 @@ class LightingRCPGenerator(BaseGenerator):
         drawing_scale: int | None = None,
     ) -> None:
         page_w, _page_h = page_size
+        draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
         tb_h = TITLE_BLOCK_HEIGHT_MM * mm
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w

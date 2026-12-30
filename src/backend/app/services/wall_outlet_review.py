@@ -135,7 +135,7 @@ def with_utility_outlets(
 
     # Kitchens have already passed through with_counter_outlets. Use the same
     # wall, opening, panel, column and swing checks as for the utility room.
-    for device_id, device in sorted(placed.items()):
+    for device_id, device in sorted(placed.items(), key=lambda item: (item[1].label, item[0])):
         review = device.properties.get("counter_review") or {}
         if review.get("result") != "WINDOW_ABOVE" or review.get("basis") != "above_frozen_counter/1":
             continue
@@ -160,6 +160,81 @@ def with_utility_outlets(
                 **device.properties, **host, "mounting_height_m": level, "mounting_height_status": "derived_preliminary",
                 "counter_review": {**review, "result": "MOVED_TO_SIDE_WALL", "from_xy_m": [device.x_m, device.y_m],
                                    "from_wall_segment_id": old_wall}})
+    # A window can block several outlets at once. Greedy moves leave small gaps
+    # between the existing raised outlets. Refit one circuit on one dry wall only
+    # when all of its remaining blocked outlets can be made accessible together.
+    pending = sorted({(str(d.room_id), d.circuit_key) for d in placed.values()
+                      if (d.properties.get("counter_review") or {}).get("result") == "WINDOW_ABOVE"
+                      and kinds.get(str(d.room_id)) == "kitchen"})
+    for key, circuit in pending:
+        if key not in payload:
+            continue
+        kitchen = [d for d in placed.values() if str(d.room_id) == key and d.mounting == "wall"]
+        eligible = [d for d in kitchen if d.circuit_key == circuit and d.device_type == "receptacle"
+                    and (d.properties.get("counter_review") or {}).get("basis") == "above_frozen_counter/1"]
+        blocked = [d for d in eligible if d.properties["counter_review"]["result"] == "WINDOW_ABOVE"]
+        if not blocked:
+            continue
+        from app.services.device_fronts import SPACES_M
+
+        # Each plate needs its full width plus the hand allowance on both sides.
+        # Switches, other appliances and corners retain the regular separation.
+        pitch = 2 * SPACES_M["receptacle"][0]
+        review = blocked[0].properties["counter_review"]
+        level = round(review["counter_top_m"] + review["gap_m"], 3)
+        if any(round(r["counter_top_m"] + r["gap_m"], 3) != level
+               for r in (d.properties["counter_review"] for d in eligible)):
+            continue
+        floor_id = str(payload[key]["floor_id"])
+        unusable = {d.properties.get("host_wall_segment_id") for d in blocked}
+        spans: dict[str, list[tuple[tuple[float, float], dict[str, Any]]]] = {}
+        for point, host in _wall_device_candidates(
+            key, _room_polygon(dict(payload[key])), [w for w in walls if str(w.get("room_id")) == key], hosts,
+            openings, columns.get(floor_id, ()), level, sample_spacing_m=SIDE_WALL_STEP_M / 2,
+            reserved_host=reserved_host, door_sweeps=sweeps.get(key, ()),
+        ):
+            wall_id = host["host_wall_segment_id"]
+            if (wall_id not in unusable and not beside_wet_room(wall_id)
+                    and not _window_in_front(point, level, floor_id, hosts, openings)):
+                spans.setdefault(wall_id, []).append((point, host))
+        choices = []
+        for wall_id, stations in spans.items():
+            row = [d for d in eligible if d in blocked or d.properties.get("host_wall_segment_id") == wall_id]
+            fixed = [d for d in kitchen if d not in row]
+            clear = [(p, h) for p, h in stations if all(
+                math.dist(p, (d.x_m, d.y_m)) + 1e-9 >= (
+                    pitch if d.device_type == "receptacle" and d.properties.get("host_wall_segment_id") == wall_id
+                    else DEVICE_GAP_M) for d in fixed)]
+            if len(clear) < len(row):
+                continue
+            # Keep the original order projected onto the new wall.
+            first, last = clear[0][0], clear[-1][0]
+            row.sort(key=lambda d: (d.x_m * (last[0] - first[0]) + d.y_m * (last[1] - first[1]), d.label))
+            for gap in (DEVICE_GAP_M, 0.30, 0.25, 0.225, pitch):
+                if gap < pitch:
+                    continue
+                picked = []
+                for p, h in clear:
+                    if not picked or math.dist(p, picked[-1][0]) + 1e-9 >= gap:
+                        picked.append((p, h))
+                    if len(picked) == len(row):
+                        break
+                if len(picked) == len(row):
+                    travel = sum(math.dist(p, (d.x_m, d.y_m)) for d, (p, _) in zip(row, picked, strict=True))
+                    choices.append(((-gap, travel, first), row, picked))
+                    break
+        if choices:
+            _, selected, positions = min(choices, key=lambda item: item[0])
+            for device, (point, host) in zip(selected, positions, strict=True):
+                review = device.properties["counter_review"]
+                placed[str(device.id)] = replace(device, x_m=point[0], y_m=point[1], properties={
+                    **device.properties, **host, "mounting_height_m": level,
+                    "mounting_height_status": "derived_preliminary", "requires_engineer_signoff": True,
+                    "counter_review": {**review, "result": "MOVED_TO_SIDE_WALL", "grouped": True,
+                                       "minimum_pitch_m": pitch,
+                                       "from_xy_m": review.get("from_xy_m", [device.x_m, device.y_m]),
+                                       "from_wall_segment_id": review.get("from_wall_segment_id",
+                                                                          device.properties.get("host_wall_segment_id"))}})
     for room, hidden in details:
         key, floor_id = room["room_id"], str(payload[room["room_id"]]["floor_id"])
         top = max(c["height_mm"] for c in room["counters"]) / 1000
