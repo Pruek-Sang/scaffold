@@ -25,6 +25,7 @@ from typing import Any
 
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
+from app.services.calculators.entry_stair import PAVING_M, TREAD_M, entry_flight, read_basis
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 from app.services.calculators.opening_detail import lintel_members
 from app.services.calculators.roof_beam_boxes import roof_beam_bodies
@@ -1245,6 +1246,20 @@ def _check_combined_axis(geometry: dict[str, Any], calculation: dict[str, Any]) 
             raise ValueError("Combined footing axis or dimensions disagree with supports")
 
 
+def _entry_levels(
+    rule: dict[str, Any] | None, floor_m: float, drop_m: float, least: float,
+) -> tuple[float, float, list[float]]:
+    """Underside and thickness of the entry platform, and the step heights above the ground from the platform outwards."""
+    if rule is None:  # The first Runs had two steps at fixed shares.
+        ground = round(min(floor_m - 0.15, 0.0), 4)
+        slab = round(max(0.15, floor_m - drop_m - ground), 4)
+        return ground, slab, [round(max(least, slab * share), 4) for share in (0.66, 0.33)]
+    top = round(floor_m - drop_m, 4)
+    flight = entry_flight(rule, top)
+    bottom = round(min(flight.ground_m, top - PAVING_M), 4)
+    return bottom, round(top - bottom, 4), [round(step - flight.ground_m, 4) for step in flight.step_tops_m]
+
+
 def compile_bim_3d_scene(
     *,
     design_run_id: str,
@@ -2135,6 +2150,7 @@ def compile_bim_3d_scene(
 
     # ── 13c. Thai Contemporary Entry Porch & Canopy (visual architectural detail, non-BOQ) ──
     entry_porch: list[dict[str, Any]] = []
+    entry_rule = read_basis(input_snapshot)
     f1_walls_by_id = {w["id"]: w for w in walls if w["floor_id"] == ground_storey["id"]}
     f1_xs = [p for w in f1_walls_by_id.values() for p in (w["start_m"][0], w["end_m"][0])]
     f1_ys = [p for w in f1_walls_by_id.values() for p in (w["start_m"][1], w["end_m"][1])]
@@ -2169,7 +2185,6 @@ def compile_bim_3d_scene(
             nx, ny = -nx, -ny
         wt = float(op["wall_thickness_m"])
         g_elev = ground_storey["elevation_m"]
-        ground_z = round(min(g_elev - 0.15, 0.0), 4)
         if style.entry == "recessed" and park_centroid is not None:
             # MUJI recessed entrance sheltered by the main gable eave + warm wood alcove:
             # full-width grounded porch platform, two crisp concrete steps, slender porch post
@@ -2181,7 +2196,7 @@ def compile_bim_3d_scene(
             recess_d = 0.60
             porch_d = round(recess_d + 0.25, 4)
             out_off = wt / 2.0 + porch_d / 2.0
-            slab_h = round(max(0.15, (g_elev - 0.02) - ground_z), 4)
+            ground_z, slab_h, step_heights = _entry_levels(entry_rule, g_elev, 0.02, 0.08)
             entry_porch.append({
                 "id": f"porch-slab-{op['id']}",
                 "name": "MUJI Recessed Entry Porch Slab",
@@ -2195,7 +2210,7 @@ def compile_bim_3d_scene(
                 "style_key": "concrete",
             })
             step_d = 0.30
-            for step_i, frac in ((1, 0.66), (2, 0.33)):
+            for step_i, step_h in enumerate(step_heights, start=1):
                 step_off = wt / 2.0 + porch_d + (step_i - 0.5) * step_d
                 entry_porch.append({
                     "id": f"porch-step-{step_i}-{op['id']}",
@@ -2206,7 +2221,7 @@ def compile_bim_3d_scene(
                     "width_m": porch_w,
                     "depth_m": step_d,
                     "z_bottom_m": ground_z,
-                    "height_m": round(max(0.08, slab_h * frac), 4),
+                    "height_m": step_h,
                     "style_key": "stair",
                 })
             # Slender plastered porch post on the far side of the entry door from the carport.
@@ -2299,7 +2314,7 @@ def compile_bim_3d_scene(
             porch_w = round(float(host_w["length_m"]), 4)
             porch_d = 1.15
             out_off = wt / 2.0 + porch_d / 2.0
-            slab_h = round(max(0.15, g_elev - ground_z), 4)
+            ground_z, slab_h, step_heights = _entry_levels(entry_rule, g_elev, 0.0, 0.06)
             entry_porch.append({
                 "id": f"porch-slab-{op['id']}",
                 "name": "HIP Entry Portico Slab",
@@ -2313,7 +2328,7 @@ def compile_bim_3d_scene(
                 "style_key": "concrete",
             })
             step_d = 0.30
-            for step_i, frac in ((1, 0.66), (2, 0.33)):
+            for step_i, step_h in enumerate(step_heights, start=1):
                 step_off = wt / 2.0 + porch_d + (step_i - 0.5) * step_d
                 entry_porch.append({
                     "id": f"porch-step-{step_i}-{op['id']}",
@@ -2324,7 +2339,7 @@ def compile_bim_3d_scene(
                     "width_m": porch_w,
                     "depth_m": step_d,
                     "z_bottom_m": ground_z,
-                    "height_m": round(max(0.06, slab_h * frac), 4),
+                    "height_m": step_h,
                     "style_key": "stair",
                 })
             # Overhead plastered portico fascia aligned with Floor 2 slab edge.
@@ -2489,6 +2504,10 @@ def compile_bim_3d_scene(
             break
         porch_w = round(max(float(op["width_m"]) + 1.00, 2.00), 4)
         porch_d = 1.10
+        if entry_rule:
+            slab_bottom, _, step_heights = _entry_levels(entry_rule, g_elev, 0.0, 0.0)
+        else:  # An older Run keeps its single step.
+            slab_bottom, step_heights = round(g_elev - 0.15, 4), [0.08]
         out_off = wt / 2.0 + porch_d / 2.0
         px = round(cx + nx * out_off, 4)
         py = round(cy + ny * out_off, 4)
@@ -2501,25 +2520,26 @@ def compile_bim_3d_scene(
             "angle_deg": op["angle_deg"],
             "width_m": porch_w,
             "depth_m": porch_d,
-            "z_bottom_m": round(g_elev - 0.15, 4),
-            "height_m": 0.15,
+            "z_bottom_m": slab_bottom,
+            "height_m": round(g_elev - slab_bottom, 4),
             "style_key": "concrete",
         })
-        # Entry step in front of porch
-        step_d = 0.32
-        step_off = wt / 2.0 + porch_d + step_d / 2.0
-        entry_porch.append({
-            "id": f"porch-step-{op['id']}",
-            "name": "Entry Porch Step",
-            "floor_id": ground_storey["id"],
-            "center_m": [round(cx + nx * step_off, 4), round(cy + ny * step_off, 4)],
-            "angle_deg": op["angle_deg"],
-            "width_m": round(porch_w - 0.20, 4),
-            "depth_m": step_d,
-            "z_bottom_m": round(g_elev - 0.15, 4),
-            "height_m": 0.08,
-            "style_key": "stair",
-        })
+        # Entry steps in front of the porch.
+        step_d = TREAD_M if entry_rule else 0.32
+        for step_i, step_h in enumerate(step_heights, start=1):
+            step_off = wt / 2.0 + porch_d + (step_i - 0.5) * step_d
+            entry_porch.append({
+                "id": f"porch-step-{step_i}-{op['id']}" if entry_rule else f"porch-step-{op['id']}",
+                "name": f"Entry Porch Step {step_i}" if entry_rule else "Entry Porch Step",
+                "floor_id": ground_storey["id"],
+                "center_m": [round(cx + nx * step_off, 4), round(cy + ny * step_off, 4)],
+                "angle_deg": op["angle_deg"],
+                "width_m": round(porch_w - 0.20, 4),
+                "depth_m": step_d,
+                "z_bottom_m": slab_bottom,
+                "height_m": step_h,
+                "style_key": "stair",
+            })
         # Cantilevered Entry Canopy above door
         canopy_d = 1.15
         canopy_off = wt / 2.0 + canopy_d / 2.0
@@ -2708,7 +2728,8 @@ def compile_bim_3d_scene(
         {
             "id": "site-ground-pad",
             "name": "Site Ground Pad",
-            "z_top_m": round(ground_storey["elevation_m"] - ground_storey["slab_thickness_m"], 4),
+            "z_top_m": (float(entry_rule["ground_level_m"]) if entry_rule else
+                        round(ground_storey["elevation_m"] - ground_storey["slab_thickness_m"], 4)),
             "thickness_m": 0.05,
             "polygon_m": site_poly,
         }
@@ -2806,6 +2827,7 @@ def compile_bim_3d_scene(
         "parapet_walls": parapet_walls,
         "storey_trim_bands": storey_trim_bands,
         "entry_porch": entry_porch,
+        **({"ground_level_m": float(entry_rule["ground_level_m"])} if entry_rule else {}),
         "gable_walls": gable_walls,
         "stairs": stairs,
         **({"guards": edge_guards} if edge_guards else {}),

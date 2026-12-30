@@ -63,6 +63,19 @@ def _paid_quantities(data: GeneratorInput, kind: str) -> dict[str, int]:
         if kind == "pile":
             match = unit == "pile" or (unit == "each" and (
                 "pile" in types or code.startswith(("CIV-PILE", "STR-PILE", "PILE-"))))
+        elif kind == "site_storm":
+            match = unit == "m" and (
+                "site_storm" in types or "storm_drain" in types or code.startswith(("SAN-STORM", "STORM-PVC", "RD-")))
+            if match:
+                qty, rate, amount = (float(row.get(key) or 0) for key in ("quantity", "unit_price_thb", "total_price_thb"))
+                if all(math.isfinite(v) and v > 0 for v in (qty, rate, amount)):
+                    if ref in paid:
+                        raise ValueError(f"Duplicate paid {kind} identity {ref}")
+                    paid[ref] = qty  # type: ignore[assignment]
+                continue
+        elif kind == "site_storm_chamber":
+            match = unit == "each" and (
+                "storm_chamber" in types or "site_storm_chamber" in types or code.startswith(("STORM-CHAMBER", "RC-")))
         else:
             match = unit == "each" and ("junction_box" in types or code == "JBOX-4X4")
         if not match:
@@ -140,10 +153,12 @@ def _site_pipes(data: GeneratorInput) -> dict[str, list[dict[str, Any]]]:
     works = drafted_site_works(register) or {"pipes": [], "nodes": []}
     return {
         "site_drain": [p for p in works["pipes"] if p["system"] == "drain"],
+        "site_storm": [p for p in works["pipes"] if p.get("system") == "storm"],
         "site_supply": [p for p in works["pipes"] if p["system"] == "supply" and p["material"]],
         # The class of the pipe before the tank is still open.
         "site_incoming": [p for p in works["pipes"] if p["system"] == "supply" and not p["material"]],
         "site_chamber": [n for n in works["nodes"] if n["kind"] == "inspection_chamber"],
+        "site_storm_chamber": [n for n in works["nodes"] if n.get("kind") == "storm_chamber"],
     }
 
 
@@ -256,7 +271,10 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     entry = _entry_parts(data, geometry) if current else {"porch": [], "cladding": []}
     flashing = _roof_flashing(data, geometry) if auto_comparable else {"ridge_cap": [], "valley_gutter": []}
     jboxes = _junction_boxes(data) if auto_comparable else []
-    billed = {kind: _paid_quantities(data, kind) for kind in ("pile", "junction_box")} if auto_comparable else {}
+    billed = {
+        kind: _paid_quantities(data, kind)
+        for kind in ("pile", "junction_box", "site_storm", "site_storm_chamber")
+    } if auto_comparable else {}
     pile_loads = _pile_safe_loads(data) if auto_comparable else []
     lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
     # Editions 1-2 exclude non-default sizes/loads; edition 3 (auto_comparable) prices every payable item automatically.
@@ -296,10 +314,14 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
          "ราคาชุดราวพร้อมกระจก แผ่นฐาน และสมอ"),
         ("unbilled.drive", "ทางรถจากแนวเขตถึงหน้าโรงรถ", "m2", _drives(data, geometry), "ชนิดผิว ความหนา และระดับดินจริง"),
         ("unbilled.site_drain", "ท่อระบายน้ำทิ้งนอกบ้าน", "m", lengths.get("site_drain", []), "จุดรับน้ำสาธารณะและระดับดินจริง"),
+        ("unbilled.site_storm", "ท่อระบายน้ำฝนนอกบ้าน PVC DN100", "m",
+         lengths.get("site_storm", []) if auto_comparable else [], "จุดรับน้ำฝนสาธารณะและระดับดินจริง"),
         ("unbilled.site_supply", "ท่อน้ำดีจากถังและปั๊มถึงบ้าน", "m", lengths.get("site_supply", []), "รุ่นถังและปั๊ม"),
         ("unbilled.site_incoming", "ท่อประปาจากจุดต่อถึงถังน้ำ", "m", lengths.get("site_incoming", []),
          "วัสดุและชั้นท่อ"),
         ("unbilled.site_chamber", "บ่อตรวจท่อระบายน้ำ", "each", lengths.get("site_chamber", []), "ระดับฝาบ่อจากการสำรวจ"),
+        ("unbilled.site_storm_chamber", "บ่อพักท่อระบายน้ำฝนนอกบ้าน", "each",
+         lengths.get("site_storm_chamber", []) if auto_comparable else [], "ระดับฝาบ่อและจุดปล่อยน้ำฝน"),
         ("unbilled.porch", "คอนกรีตฐาน ขั้น เสา และหลังคาทางเข้า", "m3", entry["porch"], "วิศวกรออกแบบหน้าตัดและเหล็ก"),
         ("unbilled.cladding", "ไม้เทียมตกแต่งผนังทางเข้า", "m2", entry["cladding"], "เลือกวัสดุและโครงคร่าว"),
         ("unbilled.terrace_seal", "กันซึมพื้นระเบียงเปิดโล่งพร้อมพับขอบ", "m2", _terrace_seal(geometry) if current else [],

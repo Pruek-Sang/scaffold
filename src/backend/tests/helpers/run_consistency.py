@@ -1605,11 +1605,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
+            works = calculations["sanitary"]["route_measurements"]["site_works"]
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
                                        "unbilled.site_supply", "unbilled.site_incoming",
                                        "unbilled.porch", "unbilled.cladding",
                                        "unbilled.roof_ridge_cap", "unbilled.junction_box"} | (
+                {"unbilled.site_storm"} if any(p.get("system") == "storm" for p in works.get("pipes") or ()) else set()) | (
+                {"unbilled.site_storm_chamber"} if any(n.get("kind") == "storm_chamber" for n in works.get("nodes") or ()) else set()) | (
                 # Pits stand at the tank, so that lot has no chamber on the way to the road.
                 set() if case.endswith("-right") else {"unbilled.site_chamber"}) | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {

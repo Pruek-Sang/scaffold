@@ -125,9 +125,9 @@ def _unbilled_rate(
             "unbilled.short_column": "เฉพาะคอนกรีต ไม่รวมแบบหล่อและเหล็กเสริม",
             "unbilled.porch": "เฉพาะคอนกรีต ไม่รวมแบบหล่อ เหล็กเสริม และผิว",
         }.get(ref, "คิดตามปริมาณสุทธิจากแบบ")
-    if ref in book["site_pipes"]:
+    if ref in book["site_pipes"] or (ref == "unbilled.site_storm" and book.get("auto_comparable")):
         basis = "ความยาวแนวแกน ไม่รวมข้อต่อและงานขุด"
-        default_mat, default_dn, default_code = book["site_pipes"][ref]
+        default_mat, default_dn, default_code = book["site_pipes"].get(ref) or ["PVC", 100, "SAN-PVC-4"]
         rate_code = default_code
         if book.get("auto_comparable") and site_pipes:
             key = ref.removeprefix("unbilled.")
@@ -192,6 +192,12 @@ def _unbilled_rate(
         item = book["accessories"][ref]
         return dict(shared, code=item["code"], source=item["source"], url=item["url"], note=item["note"],
                     material=Decimal(item["material"]), labor=Decimal(item["labor"])), item["note"]
+    if ref == "unbilled.site_storm_chamber" and ref not in book["rates"] and book.get("auto_comparable"):
+        chamber = book["rates"]["unbilled.site_chamber"]
+        return dict(shared, code="STORM-CHAMBER-600", source=chamber["source"] + " (เทียบบ่อพักน้ำฝน RC-xx)",
+                    url=chamber["url"], note=chamber["note"],
+                    material=Decimal(chamber["material"]), labor=Decimal(chamber["labor"])), (
+            "เทียบบ่อพักคอนกรีต 60×60 ซม. สำหรับบ่อพักน้ำฝน RC-xx ไม่รวมฝาตะแกรงและงานขุด")
     item = book["rates"][ref]
     if book.get("auto_comparable") and "vat_basis" in item:
         shared["vat_basis"] = item["vat_basis"]
@@ -927,7 +933,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     if spec.get("site_parts_price_reference") not in (None, site_parts_price_snapshot()):
         raise ValueError("Invalid site parts price reference")
     if unbilled is not None and unbilled not in (
-            unbilled_price_snapshot(), unbilled_price_snapshot(2), unbilled_price_snapshot(1)):
+            unbilled_price_snapshot(4), unbilled_price_snapshot(3), unbilled_price_snapshot(2), unbilled_price_snapshot(1)):
         raise ValueError("Invalid unbilled price reference")
     auto_comparable = spec.get("comparable_pricing_version") == 1
     amounts: list[dict[str, Any]] = []
@@ -1126,7 +1132,8 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             price, basis = _unbilled_rate(spec, unbilled, row, rate, (mf, lf),
                                           site_pipes=site_pipe_rows, pile_loads=pile_loads)
             tier = "AUTO_COMPARABLE" if (unbilled.get("auto_comparable") and key in {
-                "unbilled.pile", "unbilled.roof_ridge_cap", "unbilled.roof_valley_gutter", "unbilled.junction_box"
+                "unbilled.pile", "unbilled.roof_ridge_cap", "unbilled.roof_valley_gutter", "unbilled.junction_box",
+                "unbilled.site_storm", "unbilled.site_storm_chamber",
             }) else None
             record(row, "unbilled", price, basis, pricing_tier=tier)
             continue

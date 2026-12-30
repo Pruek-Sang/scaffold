@@ -270,6 +270,15 @@ def unbilled_price_snapshot(edition: int = 3) -> dict[str, Any]:
             "source": "HomePro · บ็อกซ์เหล็กสี่เหลี่ยม 4x4 นิ้วพร้อมฝาปิดและข้อต่อท่อ (ประมาณการ)",
             "note": "ASSUMED บ็อกซ์พักสายและต่อแยกสายตามจุดโคมและวงจรหลัก เปลี่ยนราคาได้เมื่อยืนยันแบบติดตั้งจริง"},
     }
+    if edition == 3:
+        return book
+    # Edition 4 adds exterior storm drainage PVC DN100 pipes (RD-xx) and storm catch basins/chambers (RC-xx).
+    book["site_pipes"]["unbilled.site_storm"] = ["PVC", 100, "SAN-PVC-4"]
+    book["rates"]["unbilled.site_storm_chamber"] = {
+        "code": "STORM-CHAMBER-600", "material": 1210, "labor": 363, "url": "https://www.homepro.co.th/p/1294203",
+        "source": "HomePro · บ่อพักคอนกรีต IQC 60 x 60 x 65 ซม. 1,210 บาท (เทียบบ่อพักน้ำฝน RC-xx)",
+        "note": "ASSUMED บ่อพักท่อน้ำฝนนอกบ้าน แรงประมาณ 30% ของวัสดุ ไม่รวมฝาตะแกรง งานขุด และค่าขนส่ง",
+    }
     return book
 
 

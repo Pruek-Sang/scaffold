@@ -40,6 +40,10 @@ from app.services.generators.pdf_design_system import (
     opening_schedule_type,
     short_audit_ref,
 )
+from app.services.generators.house_locator import (
+    build_house_locator_context,
+    draw_chrome_house_locator,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.stair_detail_sheet import draw_stair_sheets
 from reportlab.lib import colors
@@ -180,6 +184,8 @@ class OpeningDetailSheetGenerator(BaseGenerator):
             numbered = opening_details(geometry, [
                 d.properties["placement_review"] for d in composition.devices
                 if d.device_type == "distribution_panel" and (d.properties or {}).get("placement_review")])
+        locator_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, composition)
+        locator_receipts: list[dict[str, Any]] = []
         hands = {r["id"]: r["swing"]["hand"] for r in numbered if r["swing"]}
         for group in groups:
             sides = [hands[key] for key in group["ids"] if key in hands]
@@ -198,6 +204,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         for p_idx, chunk in enumerate(chunks, 1):
             if p_idx > 1:
                 c.showPage()
+            sheet_label = f"A-11/{p_idx}" if total_pages > 1 else "A-11"
             plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
                 c,
                 page_w,
@@ -207,11 +214,25 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 drawing_title_th="แบบขยาย และรายการประตู–หน้าต่าง",
                 drawing_title_en="DOOR & WINDOW GRAPHIC SCHEDULE",
                 scale_text="SEE CARD",
-                sheet_no=f"A-11/{p_idx}" if total_pages > 1 else "A-11",
+                sheet_no=sheet_label,
                 sheet_tag="A3L",
                 short_ref=short_audit_ref(audit_tag),
                 status_text="PRELIMINARY SCHEDULE",
                 plan_width_ratio=0.75,
+            )
+            chunk_codes = [str(oid) for g in chunk for oid in (g.get("ids") or [g.get("code")]) if oid]
+            locator_receipts.append(
+                draw_chrome_house_locator(
+                    c,
+                    page_size,
+                    locator_ctx,
+                    sheet_no=sheet_label,
+                    floor_number=1,
+                    target_codes=chunk_codes,
+                    standard_scope_note=(
+                        "ตารางประตู–หน้าต่างทั้งหลัง (อ้างอิงรหัสตามผังพื้น)" if not locator_ctx.has_geometry else None
+                    ),
+                )
             )
             px, py, pw, ph = plan
             sx, sy, sw, sh = panel
@@ -268,10 +289,12 @@ class OpeningDetailSheetGenerator(BaseGenerator):
 
         details = draw_open_area_sheets(
             c, page_size, audit_tag, decks, utilities, project_name=input_data.project_name,
-            project_code=input_data.project_code, first_page=len(chunks) + 1, total=len(chunks) + len(decks) + len(utilities))
+            project_code=input_data.project_code, first_page=len(chunks) + 1, total=len(chunks) + len(decks) + len(utilities),
+            locator_ctx=locator_ctx, locator_receipts=locator_receipts)
         stair_pages = draw_stair_sheets(
             c, page_size, audit_tag, stairs, project_name=input_data.project_name, project_code=input_data.project_code,
-            first_page=len(chunks) + len(details) + 1)
+            first_page=len(chunks) + len(details) + 1,
+            locator_ctx=locator_ctx, locator_receipts=locator_receipts)
         plan_pages = draw_opening_plans(
             c, page_size, audit_tag, numbered, geometry.get("walls") or [], project_name=input_data.project_name,
             project_code=input_data.project_code, first_page=len(chunks) + len(details) + len(stair_pages) + 1)
@@ -293,6 +316,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 "sheet_orientation": "landscape",
                 "sheet_count": total_pages,
                 "opening_group_count": len(groups),
+                "house_locators": locator_receipts,
                 **({"open_area_details": details} if details else {}),
                 **({"stair_details": stair_pages} if stair_pages else {}),
                 **({"opening_plans": plan_pages} if plan_pages else {}),

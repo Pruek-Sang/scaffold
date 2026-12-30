@@ -4,20 +4,24 @@ from __future__ import annotations
 
 import copy
 
+import pytest
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+from app.services.calculators.roof_uplift_review import canopy_uplift_rows, line_beam_reaction_kn, uplift_review_items
+from app.services.calculators.sway_review import lateral_verdict, seismic_sway, wind_sway
 from app.services.generators.pdf_design_system import build_report_styles
 from app.services.generators.structural_basis_register import (
     cover_rows,
     floor_load_rows,
     laps_billed,
+    lateral_rows,
     material_rows,
     pending_rows,
     roof_load_rows,
     standard_role,
 )
-from app.services.generators.structural_calc_generator import fit_column_words
+from app.services.generators.structural_calc_generator import StructuralCalcGenerator, fit_column_words
 
 REGISTER = {"policy": {"rows": [{"source_field": "material_defaults.concrete_fck_mpa", "value": 25.0}]}}
 
@@ -141,6 +145,90 @@ def test_bar_lengths_are_open_only_while_the_takeoff_leaves_them_out():
     old, new = ({row[0]: row[1] for row in pending_rows(run)}["ระยะทาบ ฝัง งอ และเหล็กเดือย"] for run in (HIP, issued))
     assert old == "ยังไม่มีในแบบ" and not laps_billed(HIP)
     assert "ACI 318-19" in new and "รอวิศวกรยืนยัน" in new and laps_billed(issued)
+
+
+def _sway(ratio: object = 500, status: str = "EXEMPT_LOW_RISE_HOUSE", **storey: object) -> dict:
+    row = {"storey": 1, "axis": "X", "height_m": 3.0, "wind_shear_kn": 10.0, "wind_drift_mm": 6.0, "wind_drift_ratio": ratio, **storey}
+    return {"wind": {"pressure_kpa": 0.5, "base_shear_x_kn": 10.0, "base_shear_y_kn": 9.0}, "seismic": {"status": status},
+            "storeys": [row], "failed": [], "sliding": {"passed": True, "wind_kn": 1.0, "seismic_kn": 0.0, "capacity_kn": 5.0},
+            "gaps": [], "passed": True}
+
+
+SEISMIC_OK = {"seismic_shear_kn": 8.0, "seismic_drift_mm": 20.0, "seismic_drift_limit_mm": 60.0, "stability": 0.02,
+              "stability_limit": 0.1111, "passed": True}
+
+
+@pytest.mark.parametrize(("record", "wind", "seismic", "passed"), [
+    pytest.param(_sway(399), False, None, False, id="wind-over"),
+    pytest.param(_sway(400), True, None, True, id="wind-equal"),
+    pytest.param(_sway(401), True, None, True, id="wind-under"),
+    pytest.param(_sway(0), False, None, False, id="wind-beyond-the-height"),
+    pytest.param(_sway(None), None, None, None, id="wind-without-ratio"),
+    pytest.param(_sway(None, wind_drift_mm=0.0), True, None, True, id="wind-without-movement"),
+    pytest.param(_sway(float("nan")), None, None, None, id="wind-not-a-number"),
+    pytest.param(_sway(status="NEEDS_SITE_DATA"), True, None, None, id="seismic-missing"),
+    pytest.param(_sway(status="PRELIMINARY_PROVINCE_BASIS", **SEISMIC_OK), True, True, True, id="seismic-under"),
+    pytest.param(_sway(status="PRELIMINARY_PROVINCE_BASIS", **{**SEISMIC_OK, "seismic_drift_mm": 60.0}), True, True, True, id="seismic-equal"),
+    pytest.param(_sway(status="PRELIMINARY_PROVINCE_BASIS", **{**SEISMIC_OK, "seismic_drift_mm": 60.01}), True, False, False, id="seismic-over"),
+    pytest.param(_sway(status="PRELIMINARY_PROVINCE_BASIS", **{**SEISMIC_OK, "stability": 0.2}), True, False, False, id="stability-over"),
+    pytest.param(_sway(status="PRELIMINARY_PROVINCE_BASIS", passed=True), True, None, None, id="seismic-pass-without-numbers"),
+    pytest.param(_sway(399, status="PRELIMINARY_PROVINCE_BASIS", **SEISMIC_OK), False, True, False, id="only-wind-over"),
+])
+def test_wind_and_seismic_sway_are_judged_apart_and_never_pass_by_default(record, wind, seismic, passed):
+    """REF22. Each record claims passed=True, as a Run frozen before the repair does."""
+    frozen = copy.deepcopy(record)
+    row = record["storeys"][0]
+    assert wind_sway(row) is wind and seismic_sway(row) is seismic
+    assert lateral_verdict(record)["passed"] is passed
+    summary = {r[0]: r[1] for r in lateral_rows({"lateral_analysis": record})}["ผลตรวจรวม"]
+    assert summary.startswith("ผ่านเบื้องต้น") is (passed is True)
+    assert ("เกินเกณฑ์ตรวจทาน" in summary) is (wind is False) and ("ไม่ผ่าน" in summary) is (seismic is False)
+    assert ("ยังไม่ได้ตรวจ" in summary) is (passed is None)
+    # The table of STR-CALC shows the same result for each load.
+    tables: list = []
+    generator = StructuralCalcGenerator()
+    generator._append_table = lambda _story, rows, widths: tables.append((rows, widths))  # type: ignore[method-assign]
+    generator._append_lateral_analysis([], generator._build_styles(), {"profile": HIP["profile"], "lateral_analysis": record})
+    rows, widths = next(item for item in tables if item[0][0][0] == "Storey")
+    shown = dict(zip(rows[0], rows[1], strict=True))
+    label = {True: "OK", False: "REVIEW", None: "NOT CHECKED"}
+    exempt = record["seismic"]["status"] == "EXEMPT_LOW_RISE_HOUSE"
+    assert shown["Wind result"] == label[wind] and shown["Seismic result"] == ("EXEMPT" if exempt else label[seismic])
+    assert "h/400" in rows[0][3] and len(widths) == len(rows[0])
+    assert str(record) == str(frozen)
+
+
+def test_a_missing_check_keeps_the_lateral_verdict_open():
+    assert lateral_verdict({})["passed"] is None
+    for key in ("failed", "sliding", "storeys"):
+        record = _sway()
+        del record[key]
+        verdict = lateral_verdict(record)
+        assert verdict["passed"] is None and verdict["unchecked"], key
+    assert lateral_verdict({**_sway(), "sliding": {"passed": None}})["passed"] is None
+    assert lateral_verdict({**_sway(), "failed": ["เสา C-A1-F1"]})["passed"] is False
+
+
+def _canopy(seat_pull: float | None) -> dict:
+    check = {"role": "canopy_edge_beam", "section": "C150x65x20x2.3", "plies": 2, "length_mm": 5000.0,
+             "line_load_kn_m": {"0.9D-1.6Wu": -4.0}}
+    seats = [] if seat_pull is None else [{"code": "S8", "pull_kn": seat_pull}]
+    return {"roof_planes": [{"plane_label": "R2", "properties": {"draft_design": {"checks": [check]}}}],
+            "roof_structure_v2": {"seats": seats}}
+
+
+def test_the_uplift_of_the_canopy_beam_is_compared_with_its_seat_and_left_to_the_engineer():
+    """REF34. Both values are shown and none is chosen."""
+    reaction = -line_beam_reaction_kn(_canopy(None)["roof_planes"][0]["properties"]["draft_design"]["checks"][0])
+    assert 9.0 < reaction < 10.0  # 4 kN/m on half of 5 m, less the weight of the beam.
+    differs, = canopy_uplift_rows(_canopy(5.5))
+    assert differs["agrees"] is False and differs["beam_pull_kn"] == round(reaction, 3) and differs["seat_pull_kn"] == 5.5
+    (_, state, sheets), = uplift_review_items(_canopy(5.5))
+    assert f"{reaction:.3f} kN" in state and "5.500 kN" in state and "วิศวกร" in state and sheets == "A7, STR-CALC"
+    assert canopy_uplift_rows(_canopy(round(reaction, 3)))[0]["agrees"] is True
+    assert uplift_review_items(_canopy(round(reaction, 3))) == []
+    assert canopy_uplift_rows(_canopy(None))[0]["agrees"] is None and "เทียบไม่ได้" in uplift_review_items(_canopy(None))[0][1]
+    assert uplift_review_items({}) == []
 
 
 def test_a_table_column_keeps_its_longest_word_whole():

@@ -27,7 +27,9 @@ from app.services.generators.pdf_design_system import (
     humanize_status_label,
     short_audit_ref,
 )
+from app.services.generators.house_locator import HouseLocatorContext, draw_chrome_house_locator
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.structural_steel_sheets import draw_steel_sheet, steel_metadata, steel_sheets
 
 Row = dict[str, Any]
 LINES_PER_SHEET = 10
@@ -58,7 +60,8 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
     if not has_framing(geometry, bundle):
         return []
     sheets: list[Row] = []
-    for floor in floor_framing(geometry, bundle):
+    floors = floor_framing(geometry, bundle)
+    for floor in floors:
         base = f"S-07-F{floor['number']}"
         sheets.append({"id": base, "kind": "plan", "floor": floor, "axis_moves": bundle["framing"].get("axis_moves") or []})
         panels = floor["panels"]
@@ -80,7 +83,8 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
     for start in range(0, len(segments), SEGMENTS_PER_TABLE):
         sheets.append({"id": f"S-14-T{start // SEGMENTS_PER_TABLE + 1}", "kind": "column_table",
                        "segments": segments[start:start + SEGMENTS_PER_TABLE], "all_lines": lines})
-    return sheets
+    # Setting out and bar details follow the number of their own sheet, S-05 before the framing plans of S-07.
+    return sorted([*sheets, *steel_sheets(geometry, bundle, floors, lines)], key=lambda s: int(s["id"].split("-")[1]))
 
 
 def framing_metadata(sheets: list[Row]) -> Row:
@@ -88,7 +92,7 @@ def framing_metadata(sheets: list[Row]) -> Row:
     floors = [s["floor"] for s in sheets if s["kind"] == "plan"]
     lines: list[Row] = next((s["all_lines"] for s in sheets if s["kind"] == "columns"), [])
     return {
-        "sheets": [s["id"] for s in sheets],
+        "sheets": [s["id"] for s in sheets], "steel": steel_metadata(sheets),
         "column_lines": [{"grid": line["grid"], "footing": line["footing"],
                           "columns": [s["code"] for s in line["segments"]],
                           "level_gaps_m": line["level_gaps_m"]} for line in lines],
@@ -124,10 +128,83 @@ def _chrome(
 def draw_framing_sheet(
     c: pdf_canvas.Canvas, data: GeneratorInput, audit_tag: str, status: str,
     sheet: Row, number: int, total: int,
+    *, locator_ctx: HouseLocatorContext | None = None,
+    locator_receipts: list[dict[str, Any]] | None = None,
 ) -> None:
     draw = {"plan": _draw_plan, "panels": _draw_panels, "columns": _draw_columns,
-            "column_table": _draw_column_table}[sheet["kind"]]
-    draw(c, data, audit_tag, status, sheet, number, total)
+            "column_table": _draw_column_table}.get(sheet["kind"])
+    if draw is None:
+        draw_steel_sheet(c, data, sheet, lambda titles, scale, side: _chrome(
+            c, data, audit_tag, status, sheet, number, total, titles, scale, side))
+    else:
+        draw(c, data, audit_tag, status, sheet, number, total)
+    if locator_ctx is not None:
+        kind = sheet["kind"]
+        std_note: str | None = None
+        if kind in {"plan", "panels", "slab_bars"}:
+            fnum = int(sheet["floor"]["number"])
+            codes = [str(b["code"]) for b in sheet["floor"]["beams"][:6]]
+        elif kind == "columns":
+            fnum = 1
+            codes = [str(seg["code"]) for ln in sheet["lines"] for seg in ln["segments"][:1]]
+        elif kind == "column_table":
+            fnum = 1
+            codes = [str(seg["code"]) for _ln, seg in sheet["segments"][:6]]
+        elif kind == "setting_out":
+            fnum = 0
+            codes = [str(f["code"]) for f in sheet["footings"][:6]]
+        elif kind == "footing_table":
+            fnum = 0
+            codes = [str(f["code"]) for f in sheet["rows"][:6]]
+        elif kind == "pile_table":
+            fnum = 0
+            codes = list(dict.fromkeys(str(item["code"]) for _pile, item in sheet["rows"]))[:6]
+        elif kind == "footing_details":
+            fnum = 0
+            codes = [str(code) for grp in sheet["groups"] for code in grp["codes"][:2]][:6]
+        elif kind == "beam_lines":
+            fnum = int(sheet["lines"][0]["floor"]) if sheet["lines"] else 1
+            codes = [str(sp["code"]) for ln in sheet["lines"] for sp in ln["spans"][:2]][:6]
+        elif kind == "beam_table":
+            fnum = int(sheet["rows"][0][0]["floor"]) if sheet["rows"] else 1
+            codes = [str(sp["code"]) for _ln, sp in sheet["rows"][:6]]
+        elif kind == "column_sections":
+            fnum = 1
+            codes = [str(code) for sec in sheet["sections"] for code in sec["codes"][:1]][:6]
+        elif kind == "bends":
+            fnum = None
+            codes = []
+            std_note = "มาตรฐานงอเหล็ก ระยะฝัง และระยะทาบ ใช้กับโครงสร้าง ค.ส.ล. ทั้งหลัง"
+        elif kind == "joints":
+            fnum = 1
+            codes = [
+                str(pair[0]["code"])
+                for pair in (sheet.get("outer"), sheet.get("inner"))
+                if pair is not None
+            ]
+            if not codes:
+                std_note = "รายละเอียดมาตรฐานรอยต่อคาน-เสาและปลายเหล็กพื้น ใช้ตามตาราง S-09-T"
+        elif kind == "ring_plan":
+            fnum = 99
+            codes = [str(r["code"]) for r in sheet["rings"][:6]]
+        elif kind == "ring_sections":
+            fnum = 99
+            codes = [str(code) for sec in sheet["sections"] for code in sec["codes"][:2]][:6]
+        elif kind == "ring_table":
+            fnum = 99
+            codes = [str(r["code"]) for r in sheet["rows"][:6]]
+        else:
+            fnum = 1
+            codes = []
+        rec = draw_chrome_house_locator(
+            c, landscape(A3), locator_ctx,
+            sheet_no=f"{sheet['id']} ({number}/{total})",
+            floor_number=fnum,
+            target_codes=codes,
+            standard_scope_note=std_note,
+        )
+        if locator_receipts is not None:
+            locator_receipts.append(rec)
 
 
 def _dimension(row: Row) -> str:

@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from app.services.calculators.sway_review import lateral_verdict_text
 from app.services.generators.pdf_design_system import humanize_room_type
 
 Row = list[str]
@@ -168,9 +169,7 @@ def lateral_rows(civil_v2: Mapping[str, Any]) -> list[Row]:
     if slide:
         verdict = {True: "ผ่าน", False: "ไม่ผ่าน", None: "รอกำลังด้านข้างของเสาเข็ม"}[slide["passed"]]
         rows.append(["การไถลของฐานราก", f"ต้องการ {max(slide['wind_kn'], slide['seismic_kn']):.2f} kN · ต้านได้ {slide['capacity_kn']:.2f} kN · {verdict}"])
-    failed = record.get("failed") or []
-    rows.append(["ผลตรวจรวม", "ไม่ผ่าน ต้องแก้แบบ: " + ", ".join(failed) if failed
-                 else "ผ่านเบื้องต้น รอวิศวกรรับรอง" if record.get("passed") else "ยังไม่ได้ตรวจ"])
+    rows.append(["ผลตรวจรวม", lateral_verdict_text(record)])
     return rows
 
 

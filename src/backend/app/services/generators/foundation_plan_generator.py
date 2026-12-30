@@ -51,8 +51,14 @@ from app.services.generators.pdf_design_system import (
     humanize_status_label,
     short_audit_ref,
 )
+from app.services.generators.house_locator import (
+    HouseLocatorContext,
+    build_house_locator_context,
+    draw_chrome_house_locator,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
+from app.services.calculators.civil_v2.pile_type import pile_outline, reinforcement_callout
 from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
 from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN, EARLIER_PILE_SAFE_LOAD_KN
 from app.services.calculators.structural_document import (
@@ -209,6 +215,7 @@ class FoundationPlanGenerator(BaseGenerator):
             draft_grade_beams=draft_grade_beams,
             total_sheets=total_sheets,
             sheet_orientation=sheet_orientation,
+            has_setting_out=any(sheet["kind"] == "setting_out" for sheet in framing),
         )
         if has_schedule_page and isinstance(civil_v2, dict):
             # Wide 9-column Civil V2 Foundation Schedule always uses A3 Landscape for Extra-Large readability
@@ -216,11 +223,19 @@ class FoundationPlanGenerator(BaseGenerator):
                 c, landscape(A3), civil_v2, audit_tag, input_data, source_status, total_sheets
             )
 
+        locator_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, input_data.dxf_composition)
+        locator_receipts: list[dict[str, Any]] = []
         first_framing = total_sheets - len(details) - len(framing) + 1
         for number, sheet in enumerate(framing, first_framing):
-            draw_framing_sheet(c, input_data, audit_tag, source_status, sheet, number, total_sheets)
+            draw_framing_sheet(
+                c, input_data, audit_tag, source_status, sheet, number, total_sheets,
+                locator_ctx=locator_ctx, locator_receipts=locator_receipts,
+            )
         for number, detail in enumerate(details, total_sheets - len(details) + 1):
-            self._draw_member_sheet(c, input_data, audit_tag, source_status, detail, number, total_sheets)
+            self._draw_member_sheet(
+                c, input_data, audit_tag, source_status, detail, number, total_sheets,
+                locator_ctx=locator_ctx, locator_receipts=locator_receipts,
+            )
         c.save()
         buf.seek(0)
         content = finalize_archival_pdf(buf.getvalue())
@@ -234,6 +249,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 "footing_count": len(geo.footings),
                 "detail_sheets": [page["id"] for page in details],
                 **({"framing_register": framing_metadata(framing)} if framing else {}),
+                "house_locators": locator_receipts,
                 "grid_count": len(geo.structural_grids),
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
@@ -250,20 +266,36 @@ class FoundationPlanGenerator(BaseGenerator):
     def _draw_member_sheet(
         c: pdf_canvas.Canvas, data: GeneratorInput, audit_tag: str, status: str,
         page: dict[str, Any], number: int, total: int,
+        *, locator_ctx: HouseLocatorContext | None = None,
+        locator_receipts: list[dict[str, Any]] | None = None,
     ) -> None:
         c.showPage()
         size = landscape(A3)
         c.setPageSize(size)
         beam = page["kind"] == "beam"
+        sheet_label = f"{page['id']} ({number}/{total})"
         body, _, _ = draw_go_eng_hybrid_sheet_chrome(
             c, *size, project_name=data.project_name or data.project_code or "SCAFFOLD PROJECT",
             project_code=data.project_code or "-",
             drawing_title_th="แบบขยายคานและหน้าตัด" if beam else "แบบขยายเหล็กเสริมพื้น",
             drawing_title_en="Beam Reinforcement" if beam else "Slab Reinforcement",
-            scale_text="NTS", sheet_no=f"{page['id']} ({number}/{total})",
+            scale_text="NTS", sheet_no=sheet_label,
             status_text=humanize_status_label(status)[0], short_ref=short_audit_ref(audit_tag),
             sheet_tag="A3L", show_side_panel=False,
         )
+        if locator_ctx is not None:
+            card_codes = [str(card["code"]) for card in page.get("cards", ()) if card.get("code")]
+            card_floors = [int(card["floor"]) for card in page.get("cards", ()) if card.get("floor")]
+            rec = draw_chrome_house_locator(
+                c, size, locator_ctx, sheet_no=sheet_label,
+                floor_number=card_floors[0] if card_floors else 1,
+                target_codes=card_codes if beam else (),
+                standard_scope_note=(
+                    f"หน้าตัดเหล็กพื้น {', '.join(card_codes[:3])}" if (not beam and not locator_ctx.has_geometry) else None
+                ),
+            )
+            if locator_receipts is not None:
+                locator_receipts.append(rec)
         x, y, w, h = body
         unit = min((w - 4 * mm) / WIDTH, (h - 4 * mm) / HEIGHT)
         c.saveState()
@@ -379,7 +411,7 @@ class FoundationPlanGenerator(BaseGenerator):
                     row.get("long_axis", "—"),
                     *loads,
                     demand,
-                    reinforcement.get("callout") or reinforcement.get("long_bot") or "See STR-CALC",
+                    reinforcement_callout(reinforcement.get("callout") or reinforcement.get("long_bot") or "See STR-CALC"),
                 )
                 column_widths = (*[width * mm for width in columns_mm], table_w - fields[-1] * mm)
                 for x, width, value in zip(fields, column_widths, values, strict=True):
@@ -442,6 +474,7 @@ class FoundationPlanGenerator(BaseGenerator):
         draft_grade_beams: list[dict[str, Any]],
         total_sheets: int = 1,
         sheet_orientation: str = "landscape",
+        has_setting_out: bool = False,
     ) -> int:
         page_w, page_h = page_size
         is_portrait = sheet_orientation == "portrait" or page_h > page_w
@@ -710,7 +743,7 @@ class FoundationPlanGenerator(BaseGenerator):
             grouped: dict[tuple[str, float, float, float, str], list[str]] = {}
             for fnd in v2_foundations:
                 rb = fnd.get("rebar") or {}
-                callout = str(rb.get("callout") or rb.get("long_bot") or "SD40")
+                callout = reinforcement_callout(rb.get("callout") or rb.get("long_bot") or "SD40")
                 key = (
                     str(fnd.get("foundation_type", "isolated")),
                     float(fnd["width_m"]),
@@ -731,11 +764,13 @@ class FoundationPlanGenerator(BaseGenerator):
                 soil_basis_label(v2_soil),
                 "ดูตารางฐานรากฉบับเต็มพร้อมแรงปฏิกิริยา P_svc / P_u ในแผ่นที่ 2 (C-02)",
             ]
+            if has_setting_out:
+                notes_list.append("ระยะกริด ศูนย์ฐานและเข็มดูแผ่น S-05-01 และตาราง S-05-T เหล็กฐานดูแผ่น S-06")
             caps = [row for row in v2_foundations if row.get("foundation_type") == "pile_cap"]
             if caps:
-                sizes = ", ".join(f"{size:g}" for size in sorted({float(row["pile_diameter_mm"]) for row in caps}))
-                notes_list.insert(0, f"เสาเข็ม {sum(int(row['pile_count']) for row in caps)} ต้น ขนาด {sizes} มม. "
-                                     "ความยาวเสาเข็มรอผลสำรวจดินและวิศวกร")
+                sizes = ", ".join(pile_outline(size) for size in sorted({float(row["pile_diameter_mm"]) for row in caps}))
+                notes_list.insert(0, f"เสาเข็ม {sum(int(row['pile_count']) for row in caps)} ต้น {sizes} "
+                                     "ชนิดและความยาวเข็มรอผลสำรวจดินและวิศวกรยืนยัน")
         elif has_foundation_data:
             pad_groups: dict[tuple[float, float, float], list[str]] = {}
             for ft in geo.footings:

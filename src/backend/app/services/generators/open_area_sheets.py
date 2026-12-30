@@ -27,6 +27,7 @@ from app.services.generators.pdf_design_system import (
     draw_go_eng_view_title,
     short_audit_ref,
 )
+from app.services.generators.house_locator import HouseLocatorContext, draw_chrome_house_locator
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 Row = dict[str, Any]
@@ -450,7 +451,9 @@ def detail_panel(c: pdf_canvas.Canvas, area: Box, typo: SheetTypography, tables:
 
 def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, decks: list[Row],
                           rooms: list[Row], *, project_name: str | None, project_code: str | None,
-                          first_page: int, total: int) -> list[Row]:
+                          first_page: int, total: int,
+                          locator_ctx: HouseLocatorContext | None = None,
+                          locator_receipts: list[dict[str, Any]] | None = None) -> list[Row]:
     """One sheet per open deck and per utility room. Returns what each page shows."""
     pages: list[Row] = []
     plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", "landscape", plan_width_ratio=PLAN_RATIO)
@@ -469,6 +472,14 @@ def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit
         scale = fit_scale(wide, deep, (plan_w - 44) * mm, (plan_h - low_h - 28) * mm)
         page, (area, side, typo) = sheet(("แบบขยายระเบียงและขอบกันตก", "TERRACE EDGE AND WATER DETAIL"),
                                          f"1:{scale} / 1:20 / 1:10")
+        if locator_ctx is not None:
+            rec = draw_chrome_house_locator(
+                c, size, locator_ctx, sheet_no=f"A-11/{page}",
+                floor_number=int(deck["floor_number"]),
+                target_codes=[str(deck["room_id"]), *(str(e["opening_id"]) for e in deck["edges"])],
+            )
+            if locator_receipts is not None:
+                locator_receipts.append(rec)
         x, y, width, height = area
         c.saveState()
         draw_go_eng_view_title(c, x, y + height, f"ผังระเบียง ชั้น {deck['floor_number']}", "TERRACE PLAN", f"1:{scale}", typo,
@@ -504,6 +515,14 @@ def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit
         half_w = plan_w / 2
         scale = fit_scale(wide + 150, max(deep + 150, 2400), (half_w - 27) * mm, (plan_h - 44) * mm)
         page, (area, side, typo) = sheet(("แบบขยายห้องซักล้าง", "UTILITY ROOM DETAIL"), f"1:{scale}")
+        if locator_ctx is not None:
+            rec = draw_chrome_house_locator(
+                c, size, locator_ctx, sheet_no=f"A-11/{page}",
+                floor_number=int(room["floor_number"]),
+                target_codes=[str(room["room_id"])],
+            )
+            if locator_receipts is not None:
+                locator_receipts.append(rec)
         x, y, width, height = area
         unit = mm / scale
         c.saveState()

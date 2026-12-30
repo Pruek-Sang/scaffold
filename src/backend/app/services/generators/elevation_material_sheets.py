@@ -382,7 +382,9 @@ def _exposed_run_mm(planes: Iterable[Mapping[str, Any]], ground_mm: float) -> fl
 
 
 def ground_level(scene: Mapping[str, Any] | None) -> float:
-    """Site ground of the 3D model: the underside of the entry steps, otherwise the datum."""
+    """Site ground of the 3D model: its frozen level, else the underside of the entry steps, otherwise the datum."""
+    if (scene or {}).get("ground_level_m") is not None:
+        return round(1000 * float((scene or {})["ground_level_m"]), 1)
     return min([0.0, *(1000 * float(part["z_bottom_m"]) for part in (scene or {}).get("entry_porch") or [])])
 
 

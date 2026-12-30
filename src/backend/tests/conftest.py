@@ -53,6 +53,9 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
+# A test that needs the documents of a run asks for them. Otherwise each run would draw all of them.
+os.environ.setdefault("AUTO_ISSUE_DOCUMENTS", "false")
+
 from .helpers.isolated_database import check_database_pin, pin_database, postgres_dsn
 
 
