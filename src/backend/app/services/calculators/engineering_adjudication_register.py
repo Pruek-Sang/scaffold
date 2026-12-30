@@ -100,17 +100,51 @@ def _archetype_code(spec_json: Mapping[str, Any]) -> str:
     return str(pilot.get("archetype_id") or "")
 
 
-def _pdf_text(raw: bytes | str | None) -> str | None:
+def _pdf_pages(raw: bytes | str | None) -> list[str] | None:
+    """The words of every page, or None when the file was not issued or cannot be read."""
     if raw is None:
         return None
     if isinstance(raw, str):
-        return raw
+        return [raw]
     if not raw.startswith(b"%PDF"):
         return None
     import pymupdf
 
     with pymupdf.open(stream=raw, filetype="pdf") as doc:
-        return "\n".join(page.get_text() for page in doc)
+        return [" ".join(page.get_text().split()) for page in doc]
+
+
+def _page_list(numbers: list[int]) -> str:
+    """Page numbers of the file, with neighbours joined: 7-9, 12."""
+    runs: list[list[int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+UNREAD = "ยังไม่ได้เปิดไฟล์"
+NOT_PRINTED = "ไม่พบค่าในไฟล์"
+Spot = tuple[str, tuple[str, ...]]  # A document code and the words that must stand together on one of its pages.
+
+
+def _with_pages(check: dict[str, str], side: str, spots: Iterable[Spot], pages: Mapping[str, list[str] | None]) -> None:
+    """Name the page of the issued file that prints the value. A pass needs the value in the file that was opened."""
+    placed = []
+    for code, words in spots:
+        text = pages.get(code)
+        if text is None:
+            placed.append(f"{code} {UNREAD}")
+            continue
+        found = [n for n, page in enumerate(text, 1)
+                 if all(re.search(rf"(?<![\w.])(?<!\w-){re.escape(word)}(?![\w]|[.-]\w)", page) for word in words)]
+        placed.append(f"{code} หน้า {_page_list(found)}" if found else f"{code} {NOT_PRINTED}")
+        if not found and check["outcome"] == "PASS":
+            check["outcome"] = "NOT_CHECKED"
+            check["reason"] = f"เปิด {code} แล้วไม่พบค่าที่ใช้เทียบ จึงไม่สรุปว่าผ่าน"
+    check[side] = f"{check[side]} · {' · '.join(placed)}"
 
 
 def _extract_ground_levels_m(text: str | None) -> list[float]:
@@ -167,9 +201,9 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
     if not geom.get("floors") or not geom.get("openings"):
         return {
             "ref": "REF01",
-            "doc_a": "A-24 หน้า 1 (แบบมาตรฐาน)",
+            "doc_a": "แบบมาตรฐาน",
             "val_a": "SC 100×100 / LT 100×150 mm",
-            "doc_b": "A-24 ตารางรายช่องเปิด",
+            "doc_b": "ตารางรายช่องเปิด",
             "val_b": "ไม่มีรายการช่องเปิดในข้อมูลชุดนี้",
             "outcome": "NOT_CHECKED",
             "reason": "ไม่มีเรขาคณิตช่องเปิดสำหรับคำนวณทับหลังรายบาน ห้ามใช้เหล็กตัวอย่างแทนผลออกแบบ",
@@ -183,18 +217,16 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
         if (r["lintel"].get("design") and not r["lintel"]["design"].get("passed", True))
         or (r["lintel"].get("post") and not r["lintel"]["post"].get("passed", True))
     ]
-    codes = sorted({
-        str((r["lintel"].get("design") or {}).get("code") or "")
-        for r in designed
-        if (r["lintel"].get("design") or {}).get("code")
-    })
-    val_b = f"{len(designed)} ช่อง ({', '.join(codes[:4]) or 'ตามตาราง'})"
+    sizes = {str(d["code"]): str(d.get("section_mm") or "-") for r in designed
+             if (d := r["lintel"].get("design") or {}).get("code")}
+    val_b = f"{len(designed)} ช่อง ({', '.join(f'{k} {v}' for k, v in sorted(sizes.items())) or 'ตามตาราง'}) mm"
+    printed = "อ้างรหัส L และ P รายช่อง ขนาดอยู่ในตาราง (mm)"
     if failed:
         return {
             "ref": "REF01",
-            "doc_a": "A-24 หน้า 1 (รายละเอียดทั่วไป)",
-            "val_a": "SC 100×100 / LT 100×150 mm",
-            "doc_b": "A-24 หน้า 2+ (ตารางรายช่อง)",
+            "doc_a": "รายละเอียดทั่วไป",
+            "val_a": printed,
+            "doc_b": "ตารางรายช่องเปิด",
             "val_b": f"{val_b} · ไม่ผ่าน {len(failed)} ช่อง",
             "outcome": "FAIL",
             "reason": f"ทับหลัง/เสาเอ็นไม่ผ่านเกณฑ์: {', '.join(failed[:5])} · HOLD",
@@ -202,19 +234,19 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
     if missing:
         return {
             "ref": "REF01",
-            "doc_a": "A-24 หน้า 1 (รายละเอียดทั่วไป)",
-            "val_a": "SC 100×100 / LT 100×150 mm",
-            "doc_b": "A-24 หน้า 2+ (ตารางรายช่อง)",
+            "doc_a": "รายละเอียดทั่วไป",
+            "val_a": printed,
+            "doc_b": "ตารางรายช่องเปิด",
             "val_b": f"ขาดผลคำนวณ {len(missing)} ช่อง",
             "outcome": "WARNING",
             "reason": f"ช่อง {', '.join(missing[:4])} ยังไม่มีผลคำนวณทับหลัง ห้ามใช้เหล็กหน้าตัวอย่างแทน",
         }
     return {
         "ref": "REF01",
-        "doc_a": "A-24 หน้า 1 (ขอบเขตมาตรฐาน)",
-        "val_a": "SC 100×100 / LT 100×150 mm (เฉพาะช่องทั่วไป)",
-        "doc_b": "A-24 หน้า 2+ (ตารางรายช่อง)",
-        "val_b": f"{val_b} หน่วย mm",
+        "doc_a": "รายละเอียดทั่วไป",
+        "val_a": printed,
+        "doc_b": "ตารางรายช่องเปิด",
+        "val_b": val_b,
         "outcome": "PASS",
         "reason": "แยกขอบเขตรูปมาตรฐานกับตารางทับหลังรายช่องตรงชุดข้อมูลเดียวกัน",
     }
@@ -226,18 +258,21 @@ def _check_ref02(
 ) -> dict[str, str]:
     """Compare actual printed ground levels on A6 and X3. Never return PASS without reading both printed files."""
     artifacts = rendered_artifacts or {}
-    a6_text = _pdf_text(artifacts.get("A6"))
-    x3_text = _pdf_text(artifacts.get("X3"))
-    a6_levels = _extract_ground_levels_m(a6_text)
-    x3_levels = _extract_ground_levels_m(x3_text)
+    levels, where = {}, {}
+    for code in ("A6", "X3"):
+        pages = _pdf_pages(artifacts.get(code))
+        by_page = {n: found for n, page in enumerate(pages or (), 1) if (found := _extract_ground_levels_m(page))}
+        levels[code] = sorted({z for found in by_page.values() for z in found})
+        where[code] = f"{code} หน้า {_page_list(list(by_page))}" if by_page else f"{code} {UNREAD if pages is None else NOT_PRINTED}"
+    a6_levels, x3_levels = levels["A6"], levels["X3"]
     if not a6_levels or not x3_levels:
         val_a = ", ".join(f"{z:+.3f} m" for z in a6_levels) if a6_levels else "ยังไม่ได้อ่านค่าจากไฟล์ A6"
         val_b = ", ".join(f"{z:+.3f} m" for z in x3_levels) if x3_levels else "ยังไม่ได้อ่านค่าจากไฟล์ X3"
         return {
             "ref": "REF02",
-            "doc_a": "A6 (รูปตัดอาคารที่พิมพ์จริง)",
+            "doc_a": f"รูปตัดอาคาร · {where['A6']}",
             "val_a": val_a,
-            "doc_b": "X3 (ผังบริเวณที่พิมพ์จริง)",
+            "doc_b": f"ผังบริเวณ · {where['X3']}",
             "val_b": val_b,
             "outcome": "NOT_CHECKED",
             "reason": "ยังไม่ได้อ่านระดับดินที่พิมพ์จริงครบทั้ง A6 และ X3 จึงไม่สรุปว่าผ่าน (NOT CHECKED)",
@@ -245,9 +280,9 @@ def _check_ref02(
     agrees = set(a6_levels) == set(x3_levels)
     return {
         "ref": "REF02",
-        "doc_a": "A6 (รูปตัดอาคารที่พิมพ์จริง)",
+        "doc_a": f"รูปตัดอาคาร · {where['A6']}",
         "val_a": ", ".join(f"{z:+.3f} m" for z in a6_levels),
-        "doc_b": "X3 (ผังบริเวณที่พิมพ์จริง)",
+        "doc_b": f"ผังบริเวณ · {where['X3']}",
         "val_b": ", ".join(f"{z:+.3f} m" for z in x3_levels),
         "outcome": "PASS" if agrees else "FAIL",
         "reason": (
@@ -268,9 +303,9 @@ def _check_ref17_33(input_data: GeneratorInput) -> dict[str, str]:
     if not routes or not rb_count or not beam_count or not all(c["branch_route"].get("segments") for c in routes):
         return {
             "ref": "REF17/33",
-            "doc_a": "E4 (แนวท่อร้อยสายย่อย)",
+            "doc_a": "แนวท่อร้อยสายย่อย",
             "val_a": f"แนวท่อ 3 มิติ {len(routes)} วงจร",
-            "doc_b": "C4 / A7 (คานพื้นและคาน RB)",
+            "doc_b": "คานพื้นและคาน RB",
             "val_b": f"คานพื้น {beam_count} / คานหลังคา {rb_count} ช่วง" if routes else "ยังไม่ได้ตรวจคาน",
             "outcome": "NOT_CHECKED",
             "reason": "ข้อมูลแนวท่อหรือรูปทรงคานไม่ครบสำหรับตรวจการตัดคานพื้นและคาน RB",
@@ -283,9 +318,9 @@ def _check_ref17_33(input_data: GeneratorInput) -> dict[str, str]:
     total_hits = fl_hits + rb_hits
     return {
         "ref": "REF17/33",
-        "doc_a": "E4 (CONDUIT MEETINGS)",
+        "doc_a": "CONDUIT MEETINGS",
         "val_a": f"ชนคานพื้น {fl_hits} จุด · ชนคาน RB {rb_hits} จุด",
-        "doc_b": "C4 / A7 (โครงสร้างคาน + RB)",
+        "doc_b": "คานพื้นและคาน RB",
         "val_b": f"ตรวจเทียบคานพื้น {beam_count} + คานหลังคา {rb_count} ช่วง",
         "outcome": "PASS" if total_hits == 0 else "FAIL",
         "reason": (
@@ -307,7 +342,7 @@ def _check_ref20(
     if not fnds:
         return {
             "ref": "REF20",
-            "doc_a": "C4 (S-05/S-06) & STR-CALC",
+            "doc_a": "ตารางฐานราก",
             "val_a": "ไม่มีข้อมูลฐานรากใน Run นี้",
             "doc_b": "BIM-MODEL (IfcPile)",
             "val_b": "ไม่ได้อ่านไฟล์ IFC",
@@ -331,7 +366,7 @@ def _check_ref20(
     if missing_size:
         return {
             "ref": "REF20",
-            "doc_a": "C4 (S-05/S-06) & STR-CALC",
+            "doc_a": "ตารางฐานราก",
             "val_a": f"ขาดขนาดหรือจำนวนเข็มที่ {', '.join(missing_size[:5])}",
             "doc_b": "BIM-MODEL (IfcPile)",
             "val_b": "เทียบไม่ได้",
@@ -349,7 +384,7 @@ def _check_ref20(
     if raw_ifc is None:
         return {
             "ref": "REF20",
-            "doc_a": "C4 (S-05/S-06) & STR-CALC",
+            "doc_a": "ตารางฐานราก",
             "val_a": f"พิมพ์ {types} · รวม {total_piles} ต้น" + (" (ต้นทางเดิมมีสัญลักษณ์ Ø)" if raw_has_round_callout else ""),
             "doc_b": "BIM-MODEL (IfcPile)",
             "val_b": "ยังไม่ได้เปิดอ่านไฟล์ IFC จริง",
@@ -362,7 +397,7 @@ def _check_ref20(
     if not ifc_enums:
         return {
             "ref": "REF20",
-            "doc_a": "C4 (S-05/S-06) & STR-CALC",
+            "doc_a": "ตารางฐานราก",
             "val_a": f"{types} · {total_piles} ต้น",
             "doc_b": "BIM-MODEL (IfcPile)",
             "val_b": "ไม่พบเอนทิตี IFCPILE ในไฟล์",
@@ -382,22 +417,24 @@ def _check_ref20(
     })
     count_mismatch = ifc_count != total_piles
     shape_conflict = (has_circle_pile and "I-22" in types) or ("I-22" in types and not rect_sizes_mm)
+    first = _IFC_PILE_RE.search(ifc_text)
     ifc_desc = f"{'/'.join(distinct_enums)} {ifc_count} ต้น"
+    ifc_where = f"BIM-MODEL (IfcPile เริ่มที่ {first.group(0).split('=')[0].strip() if first else '-'}) ไม่มีเลขหน้า"
     if count_mismatch or shape_conflict:
         return {
             "ref": "REF20",
-            "doc_a": "C4 (S-05/S-06) & STR-CALC",
+            "doc_a": "ตารางฐานราก",
             "val_a": f"{types} · {total_piles} ต้น",
-            "doc_b": "BIM-MODEL (IfcPile)",
+            "doc_b": ifc_where,
             "val_b": ifc_desc,
             "outcome": "FAIL",
             "reason": "ชนิดหรือจำนวนเข็มใน BIM-MODEL.ifc ขัดกับตารางโครงสร้าง · HOLD",
         }
     return {
         "ref": "REF20",
-        "doc_a": "C4 (S-05/S-06) & STR-CALC",
+        "doc_a": "ตารางฐานราก",
         "val_a": f"{types} · {total_piles} ต้น",
-        "doc_b": "BIM-MODEL (IfcPile)",
+        "doc_b": ifc_where,
         "val_b": ifc_desc,
         # A square profile anywhere in the file cannot verify the physical
         # section of any particular pile, even if the size and count agree.
@@ -414,7 +451,7 @@ def _check_ref22(input_data: GeneratorInput) -> dict[str, str]:
             "ref": "REF22",
             "doc_a": "STR-CALC (Storey shear & drift)",
             "val_a": "ไม่มีตารางแรงด้านข้าง",
-            "doc_b": "X2 (สรุปผลแรงด้านข้าง)",
+            "doc_b": "X2 ข้อ 3 (ไฟล์นี้)",
             "val_b": "NOT CHECKED",
             "outcome": "NOT_CHECKED",
             "reason": "Run นี้ยังไม่มีผลวิเคราะห์การเซด้านข้าง ห้ามตั้งต้นว่าผ่าน",
@@ -426,9 +463,9 @@ def _check_ref22(input_data: GeneratorInput) -> dict[str, str]:
     outcome = {True: "PASS", False: "FAIL", None: "NOT_CHECKED"}[verdict["passed"]]
     return {
         "ref": "REF22",
-        "doc_a": "STR-CALC (Storey shear & drift)",
+        "doc_a": "การเซรายชั้น",
         "val_a": f"ลมต่ำสุด {min_ratio} (เกณฑ์ทวน h/{WIND_DRIFT_REVIEW})",
-        "doc_b": "X2 (Lateral Verdict)",
+        "doc_b": "X2 ข้อ 3 (ไฟล์นี้)",
         "val_b": lateral_verdict_text(lateral)[:70],
         "outcome": outcome,
         "reason": lateral_verdict_text(lateral),
@@ -443,9 +480,9 @@ def _check_ref28(input_data: GeneratorInput) -> dict[str, str]:
     if not pipes:
         return {
             "ref": "REF28",
-            "doc_a": "PUMP-CALC หน้า 2 ข้อ 5",
+            "doc_a": "ข้อ 5",
             "val_a": f"เมนสเปก {(san.get('route_constraints') or {}).get('main_supply_diameter_mm', '-')} mm",
-            "doc_b": "PIPE-LAYOUT (แผ่น SN นอกอาคาร)",
+            "doc_b": "แผ่น SN นอกอาคาร",
             "val_b": "ไม่มีทะเบียน SW-01..SW-04 ใน Run นี้",
             "outcome": "NOT_CHECKED",
             "reason": "ไม่มีทะเบียนท่อประปานอกอาคาร SW-01..SW-04 ให้เทียบรายช่วง",
@@ -488,9 +525,9 @@ def _check_ref28(input_data: GeneratorInput) -> dict[str, str]:
     )
     return {
         "ref": "REF28",
-        "doc_a": "PUMP-CALC หน้า 2 ข้อ 5",
+        "doc_a": "ข้อ 5",
         "val_a": f"{pump_summary} mm",
-        "doc_b": "PIPE-LAYOUT (SITE WATER SN)",
+        "doc_b": "SITE WATER SN",
         "val_b": f"{sn_summary} mm",
         "outcome": "FAIL" if mismatches else ("PASS" if site_supply else "NOT_CHECKED"),
         "reason": (
@@ -523,9 +560,9 @@ def _check_ref34(input_data: GeneratorInput) -> dict[str, str]:
     seat_txt = f"{r['seat_pull_kn']:.3f} kN" if r["seat_pull_kn"] is not None else "ไม่มีค่า"
     return {
         "ref": "REF34",
-        "doc_a": f"A7 ({r['plane_label']} Normal Reactions)",
+        "doc_a": f"{r['plane_label']} Normal Reactions",
         "val_a": f"{r['beam_pull_kn']:.3f} kN ต่อปลาย ({r['case']})",
-        "doc_b": f"A7 จุดต่อ / STR-CALC ({r['seat_code']})",
+        "doc_b": f"จุดต่อ {r['seat_code']}",
         "val_b": seat_txt,
         "outcome": "PASS" if r["agrees"] is True else ("NOT_CHECKED" if r["agrees"] is None else "WARNING"),
         "reason": (
@@ -536,11 +573,57 @@ def _check_ref34(input_data: GeneratorInput) -> dict[str, str]:
     }
 
 
+# The issued files that the comparison opens. X2 is made after them.
+COMPARED_DOCUMENTS = ("A6", "X3", "BIM-MODEL", "A-24", "E4", "C4", "A7", "STR-CALC", "PUMP-CALC", "PIPE-LAYOUT")
+
+
+def _printed_places(input_data: GeneratorInput) -> dict[str, dict[str, list[Spot]]]:
+    """Where each compared value is printed: the document and the words beside it."""
+    calc, geom = input_data.calc_results or {}, (input_data.spec_json or {}).get("architecture_geometry") or {}
+    anc = geom.get("ancillary_geometry") or {}
+    civil_v2 = (calc.get("civil") or {}).get("civil_v2") or {}
+    places: dict[str, dict[str, list[Spot]]] = {
+        "REF01": {"doc_a": [("A-24", ("STIFFENER & LINTEL DETAILS",))], "doc_b": [("A-24", ("LINTELS BY OPENING",))]},
+        "REF28": {"doc_a": [("PUMP-CALC", ("SW-01", "SW-04"))], "doc_b": [("PIPE-LAYOUT", ("SW-01", "SW-04"))]},
+    }
+    beam = next((str(b["beam_code"]) for b in anc.get("beams_v2") or () if b.get("beam_code")), None)
+    ring = next((str(r["code"]) for r in (anc.get("roof_structure_v2") or {}).get("ring_beams") or () if r.get("code")), None)
+    places["REF17/33"] = {"doc_a": [("E4", ("CONDUIT MEETINGS",))],
+                          "doc_b": [(doc, (code,)) for doc, code in (("C4", beam), ("A7", ring)) if code]}
+    cap = next((f for f in anc.get("foundations_v2") or civil_v2.get("foundations") or ()
+                if f.get("foundation_type") == "pile_cap" and f.get("footing_code")), None)
+    if cap:
+        shape = re.findall(r"I-\d+", pile_type(float(cap["pile_diameter_mm"]))) if cap.get("pile_diameter_mm") else []
+        places["REF20"] = {"doc_a": [(doc, (str(cap["footing_code"]), *shape)) for doc in ("C4", "STR-CALC")]}
+    ratios = [int(r["wind_drift_ratio"]) for r in (civil_v2.get("lateral_analysis") or {}).get("storeys") or ()
+              if r.get("wind_drift_ratio") is not None]
+    if ratios:
+        places["REF22"] = {"doc_a": [("STR-CALC", (f"h/{min(ratios)}",))]}
+    if rows := canopy_uplift_rows(anc):
+        places["REF34"] = {"doc_a": [("A7", (f"{rows[0]['beam_pull_kn']:.3f}",))]}
+        if rows[0]["seat_pull_kn"] is not None:
+            places["REF34"]["doc_b"] = [("STR-CALC", (f"{rows[0]['seat_pull_kn']:.3f}",))]
+    return places
+
+
 def build_cross_file_reconciliation(
     input_data: GeneratorInput,
     rendered_artifacts: Mapping[str, bytes | str] | None = None,
 ) -> list[dict[str, str]]:
-    """Run REF24 cross-file comparisons on the active Run (and optional rendered artifact bytes)."""
+    """Run REF24 cross-file comparisons on the active Run and on the files that it issued."""
+    checks = _compare(input_data, rendered_artifacts)
+    places = _printed_places(input_data)
+    pages = {code: _pdf_pages((rendered_artifacts or {}).get(code)) for code in COMPARED_DOCUMENTS if code != "BIM-MODEL"}
+    for check in checks:
+        if check["outcome"] != "NOT_APPLICABLE":
+            for side, spots in places.get(check["ref"], {}).items():
+                _with_pages(check, side, spots, pages)
+    return checks
+
+
+def _compare(
+    input_data: GeneratorInput, rendered_artifacts: Mapping[str, bytes | str] | None,
+) -> list[dict[str, str]]:
     return [
         _check_ref01(input_data),
         _check_ref02(input_data, rendered_artifacts),

@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .rc_detailing import hook_extension_m, tension_lap_mm
+from .rc_detailing import confined_hook_mm, edge_hook_cover_mm, hook_development_mm, hook_extension_m, tension_lap_mm
 
 
 # Allowances of Runs frozen before the bar lengths were designed. New rows carry their own lengths.
@@ -345,7 +345,9 @@ def build_canonical_rebar_and_concrete_takeoff(
                       for c in framing["columns"]}
     ground_number = min(int(c["floor_number"]) for c in framing["columns"])
 
-    def _beam_ends(beam: dict[str, Any], dia: int, cover_mm: float) -> list[dict[str, Any]]:
+    hook_rule = "edge_hook_rule" in profile["framing_policy"]
+
+    def _beam_ends(beam: dict[str, Any], dia: int, cover_mm: float, per_face: int) -> list[dict[str, Any]]:
         """Bars run half a splice past the centre of an inner support, or hook at the far face of an outer one."""
         ends = []
         number = int(beam["floor_number"])
@@ -354,9 +356,18 @@ def build_canonical_rebar_and_concrete_takeoff(
             inner = stack is not None and any(other is not beam and other["axis"] == beam["axis"] and stack in other["support_stack_ids"]
                         for other in framing["beams"] if int(other["floor_number"]) == number)
             lap = tension_lap_mm(dia, mat) / 1000
+            if hook_rule and stack is not None:
+                cover_mm = edge_hook_cover_mm(dia, covers, number == ground_number)
             embed = width / 2 + lap / 2 if inner else width - cover_mm / 1000 - 0.009
-            ends.append({"kind": "lap" if inner else "hook", "embedment_m": round(embed, 3),
-                         "added_m": round(embed + (0.0 if inner else hook_extension_m(dia)), 3)})
+            end = {"kind": "lap" if inner else "hook", "embedment_m": round(embed, 3),
+                   "added_m": round(embed + (0.0 if inner else hook_extension_m(dia)), 3)}
+            if hook_rule and not inner:
+                # Only a column has ties around the joint. A hook in a crossing beam keeps the longer length.
+                rows_behind = math.ceil(per_face / 2) - 1
+                end.update(inner_row_mm=round(1000 * embed - rows_behind * (dia + max(25, dia))),
+                           required_mm=confined_hook_mm(dia, mat) if stack is not None else hook_development_mm(dia, mat),
+                           confined_by_ties=stack is not None)
+            ends.append(end)
         return ends
 
     # ── 2b. Stair flights, landings and landing posts ─────────────────────
@@ -414,7 +425,7 @@ def build_canonical_rebar_and_concrete_takeoff(
         pitch_mm = int(bd.get("stirrup_pitch_mm", 150))
 
         beam_cover = float(covers["grade_beam_formed" if fl_num == ground_number else "beam_column"])
-        ends = _beam_ends(beam, bar_dia, beam_cover)
+        ends = _beam_ends(beam, bar_dia, beam_cover, max(n_bot, n_top))
         extension = round(sum(end["added_m"] for end in ends), 3)
         _add_rebar(
             member_id=bcode,

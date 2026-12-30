@@ -122,7 +122,7 @@ def least_pad_depth_m(*, column: Row, design: Row, pad: Row, side: float, factor
 
 def design_pedestal(
     *, label: str, column: Row, design: Row, pad: Row, underside_m: float, side: float, factored_pu_kn: float,
-    factored_min_kn: float, material: Row, covers: Row,
+    factored_min_kn: float, material: Row, covers: Row, tie_pitch_mm: int = TIE_PITCH_MM,
 ) -> Row:
     """A short column with the starter bars of the column above. ACI 318-19 14.3.3, 16.3 and 25.4.9."""
     height = round(underside_m - float(pad["top_z_m"]), 4)
@@ -144,7 +144,7 @@ def design_pedestal(
     return {
         "pedestal_code": f"PED-{str(column['properties']['grid_ref'])}", "column_label": label,
         "side_m": side, "height_m": height, "bar_count": count, "bar_diameter_mm": dia,
-        "tie_diameter_mm": TIE_MM, "tie_spacing_mm": TIE_PITCH_MM,
+        "tie_diameter_mm": TIE_MM, "tie_spacing_mm": tie_pitch_mm,
         "earth_cover_mm": cover, "earth_cover_required_mm": cover_needed, "earth_cover_ref": EARTH_COVER_REF,
         "embedment_mm": round(embed, 1), "compression_development_mm": develop, "hook_development_mm": hook,
         "tension_hook_developed": embed >= hook, "lap_m": lap,

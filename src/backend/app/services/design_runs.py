@@ -38,6 +38,7 @@ from app.core.config import settings
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.boq_selection import FLOOR_DEFAULTS
 from app.services.house_traits import has_fixed_frame, is_multi_storey
+from app.services.calculators.eave_board import KEY as EAVE_BOARD, RULE as EAVE_BOARD_RULE
 from app.services.calculators.entry_stair import KEY as ENTRY_STAIR, entry_basis
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
@@ -749,6 +750,7 @@ async def create_design_run(
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
+    from app.services.calculators.civil_v2.profile_v2 import EDGE_HOOK_RULE
     from app.services.runtime_spec import draft_soil_basis
 
     run = DesignRun(
@@ -768,6 +770,7 @@ async def create_design_run(
             "draft_soil_basis": draft_soil_basis(
                 spec_json, region_code or ((inherited_basis or {}).get("region") or {}).get("region_code"),
             ),
+            "edge_hook_rule": EDGE_HOOK_RULE,
             "wall_datum_policy": WALL_DATUM_RULE,
             "civil_method_version": "TH_RESIDENTIAL_RC_LEVEL2/2",
         },
@@ -1134,6 +1137,7 @@ async def execute_design_run(
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
         runtime_snapshot["wall_identity_rule"] = "source_only/1"
+        runtime_snapshot[EAVE_BOARD] = EAVE_BOARD_RULE
         from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         ground_floor = min(architecture_snapshot["floors"], key=lambda floor: int(floor["floor_number"]))
@@ -1404,6 +1408,10 @@ async def execute_design_run(
                     "statement": statement})
             runtime_snapshot["derived_floor_assumptions"] = floor_assumptions
         selected = (initial_snapshot or {}).get("preliminary_basis")
+        if hook_rule := (initial_snapshot or {}).get("edge_hook_rule"):
+            house_spec["civil"] = {**(house_spec.get("civil") or {}), "edge_hook_rule": hook_rule}
+            runtime_snapshot["edge_hook_rule"] = hook_rule
+            runtime_snapshot["civil"] = deepcopy(house_spec["civil"])
         soil_basis = (initial_snapshot or {}).get("draft_soil_basis")
         if selected or soil_basis:
             from app.services.runtime_spec import apply_draft_soil, apply_regional_soil

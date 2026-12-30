@@ -26,6 +26,7 @@ from app.services.calculators.public_price_reference import (
     unbilled_price_snapshot,
 )
 from app.services.document_quality_contracts import contract_payload_for_document
+from app.services.calculators.engineering_adjudication_register import COMPARED_DOCUMENTS
 from app.services.exports import DOCUMENT_GENERATORS, _document_order, _work_order
 from app.services.generators.assumption_register_generator import (
     EMBEDDED_JSON_FILENAME,
@@ -256,6 +257,41 @@ def test_assumption_register_is_issued_with_the_set():
 
 def test_waiting_documents_keep_the_requested_order_with_the_index_last():
     assert _work_order(["A-00", "C4", "BOQ-ARCH", "RETIRED"]) == ["C4", "BOQ-ARCH", "A-00"]
+    # X2 opens the files of this set, so it waits for the last of them and for nothing else.
+    assert _work_order(["X2", "A-00", "BIM-MODEL", "FLR-PLAN-DXF", "A6"]) == ["BIM-MODEL", "FLR-PLAN-DXF", "A6", "X2", "A-00"]
+    assert _work_order(["X2", "SLD"]) == ["X2", "SLD"]
+    order = _document_order()
+    assert all(order.index(code) < order.index("X2") for code in COMPARED_DOCUMENTS)
+
+
+@pytest.mark.asyncio
+async def test_x2_opens_the_files_that_were_issued_and_leaves_out_the_missing_ones(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import exports, package_bundles
+
+    batch, run = uuid4(), uuid4()
+    ids = {name: SimpleNamespace(id=name) for name in ("new-A6", "old-A6", "old-X3", "old-C4", "lost-E4")}
+
+    async def index(db, run_id, *, batch_id=None):
+        return {"A6": ids["new-A6"], "E4": ids["lost-E4"]} if batch_id else {
+            "A6": ids["old-A6"], "X3": ids["old-X3"], "C4": ids["old-C4"], "SLD": ids["old-A6"]}
+
+    async def download(db, export_id):
+        if export_id == "lost-E4":
+            raise exports.ExportNotFoundError("gone")
+        return str(export_id).encode(), "", ""
+
+    async def failed(statement):
+        return ["C4"]  # It failed in this set, so an older copy does not stand in for it.
+
+    monkeypatch.setattr(package_bundles, "_load_export_index", index)
+    service = exports.ExportService()
+    monkeypatch.setattr(service, "download", download)
+    db = SimpleNamespace(scalar=failed)
+    assert await service._files_for_comparison(db, run, batch, {"A7": b"made"}) == {
+        "A7": b"made", "A6": b"new-A6", "X3": b"old-X3"}
+    assert await service._files_for_comparison(db, run, None, {}) == {"A6": b"old-A6", "X3": b"old-X3", "C4": b"old-C4"}
 
 
 def test_design_values_come_from_the_run_and_a_missing_value_gets_no_row():
