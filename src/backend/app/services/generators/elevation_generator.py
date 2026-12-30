@@ -59,7 +59,6 @@ from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     BORDER_SUBTLE,
-    INK_MUTED,
     INK_PRIMARY,
     INK_SECONDARY,
     SLATE_HEADER,
@@ -69,7 +68,7 @@ from app.services.generators.pdf_design_system import (
     draw_ingetrazo_view_title,
     humanize_status_label,
     fascia_budget_note, humanize_warning,
-    short_audit_ref,
+    draw_dated_issue_footer,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_drainage_model import plane_roof_gap_codes
@@ -426,13 +425,7 @@ class ElevationGenerator(BaseGenerator):
             canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.34, disp_val)
 
         # Discreet bottom-left footer outside border
-        canvas.setFont(get_pdf_font_name(), 7.5)
-        canvas.setFillColor(INK_MUTED)
-        canvas.drawString(
-            inset,
-            5.5 * mm,
-            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
-        )
+        draw_dated_issue_footer(canvas, page_w, inset, audit_tag)
         canvas.restoreState()
 
     @staticmethod
