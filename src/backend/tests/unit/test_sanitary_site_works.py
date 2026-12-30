@@ -207,7 +207,7 @@ def test_site_pipes_stay_in_the_lot_and_out_of_the_frame(drafted):
             assert not [b for b in boxes if abs(x - b[0]) < b[2] and abs(y - b[1]) < b[3] and b[4] < z < b[5]], pipe["id"]
 
 
-@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("side", [1, -1], ids=["tank-right", "tank-left"])
 def test_the_tank_joins_the_pump_outside_the_house_walls(side):
     """The tank stands beside the kitchen and the pump behind it, so the straight pipe would pass the kitchen."""
     house = box(-4.0, 0.0, 0.0, 6.0) if side > 0 else box(0.0, 0.0, 4.0, 6.0)
