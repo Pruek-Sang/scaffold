@@ -26,6 +26,8 @@ from typing import Any
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.calculators.civil_v2.pile_type import pile_type
+from app.services.calculators.eave_board import eave_board, follows_design
+from app.services.calculators.entry_porch import entry_light, entry_recess
 from app.services.calculators.entry_stair import PAVING_M, TREAD_M, entry_flight, read_basis
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 from app.services.calculators.opening_detail import lintel_members
@@ -1883,6 +1885,8 @@ def compile_bim_3d_scene(
     style = house_style(pilot_archetype)
     roof_fascia: list[dict[str, Any]] = []
     roof_soffit: list[dict[str, Any]] = []
+    boards_follow_design = follows_design(input_snapshot)
+    eave_boards: list[dict[str, Any]] = []
     parapet_walls: list[dict[str, Any]] = []
     for rp_idx, rp in enumerate(raw_roof_planes, start=1):
         rp_props = rp.get("properties") or {}
@@ -2032,6 +2036,12 @@ def compile_bim_3d_scene(
         # Gable verges are sloped roof edges. A horizontal fascia at their base
         # would cut across the blank gable face instead of following an eave.
         fascia_h, fascia_drop_m, soffit_drop_m = style.fascia_height_m, style.fascia_drop_m, style.soffit_drop_m
+        board = eave_board(rp.get("properties")) if boards_follow_design else None
+        if board and board["level_mm"] is not None:
+            eave_boards.append(board)
+            soffit_drop_m = ez_m - board["level_mm"] / 1000
+            # The fascia board closes the drop. Its lower edge stands 2 mm below the eave board as a drip.
+            fascia_h, fascia_drop_m = round(soffit_drop_m, 4), soffit_drop_m + 0.002
         for edge_i, (start, end) in enumerate(solved.get("eaves") or []):
             p0 = [round(float(value) / 1000.0, 4) for value in start[:2]]
             p1 = [round(float(value) / 1000.0, 4) for value in end[:2]]
@@ -2243,7 +2253,9 @@ def compile_bim_3d_scene(
             post_along = away_dir * (float(op["width_m"]) / 2.0 + 0.14)
             post_out = wt / 2.0 + recess_d
             post_z0 = round(ground_z + slab_h, 4)
-            soffit_z_muji = round(eave_z_m - 0.075, 4)
+            # The board over the entry is the eave board running on to the front door, at the same level.
+            entry_board = next((b for b in eave_boards if b["house"].buffer(1).covers(Point(cx * 1000, cy * 1000))), None)
+            soffit_z_muji = round(entry_board["level_mm"] / 1000 if entry_board else eave_z_m - 0.075, 4)
             post_top = round(max(post_z0 + 2.20, soffit_z_muji), 4)
             entry_porch.append({
                 "id": f"porch-post-{op['id']}",
@@ -2309,15 +2321,26 @@ def compile_bim_3d_scene(
             p_b = [round(wex + nx * (wt / 2.0), 4), round(wey + ny * (wt / 2.0), 4)]
             p_c = [round(wex + nx * (wt / 2.0 + soffit_d), 4), round(wey + ny * (wt / 2.0 + soffit_d), 4)]
             p_d = [round(wsx + nx * (wt / 2.0 + soffit_d), 4), round(wsy + ny * (wt / 2.0 + soffit_d), 4)]
-            roof_soffit.append({
-                "id": f"soffit-porch-recess-{op['id']}",
-                "name": "MUJI Recessed Entry Porch Soffit",
-                "floor_id": ground_storey["id"],
-                "z_bottom_m": soffit_z_muji,
-                "thickness_m": 0.025,
-                "exterior_m": [p_a, p_b, p_c, p_d],
-                "holes_m": [],
-            })
+            recess: list[list[float]] | None = [p_a, p_b, p_c, p_d]
+            if entry_board:
+                # Beyond the building outline the eave board already covers the porch.
+                # A Run with an entrance light takes the outline that BOQ-ARCH bills.
+                house_mm = [list(p) for p in entry_board["house"].exterior.coords[:-1]]
+                light = entry_light(arch) if input_snapshot.get("entry_light") else None
+                inside = (entry_recess(arch, light, house_mm) if light else None) or Polygon(
+                    [p_a, p_b, p_c, p_d]).intersection(Polygon([(x / 1000, y / 1000) for x, y in house_mm]))
+                recess = ([[round(x, 4), round(y, 4)] for x, y in list(inside.exterior.coords)[:-1]]
+                          if isinstance(inside, Polygon) and inside.area > 0.01 else None)
+            if recess:
+                roof_soffit.append({
+                    "id": f"soffit-porch-recess-{op['id']}",
+                    "name": "MUJI Recessed Entry Porch Soffit",
+                    "floor_id": ground_storey["id"],
+                    "z_bottom_m": soffit_z_muji,
+                    "thickness_m": 0.025,
+                    "exterior_m": recess,
+                    "holes_m": [],
+                })
             break
         if style.entry == "portico":
             # HIP integrated entry portico (grounded platform, 2 steps, plastered overhead

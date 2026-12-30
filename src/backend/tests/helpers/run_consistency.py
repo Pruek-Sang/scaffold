@@ -2154,12 +2154,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     def plan_references():
         """The plan sends the reader to the right page of A2 and A6 and repeats the ceilings of E3."""
         from openpyxl import load_workbook
+        from shapely.geometry import Polygon
 
         from tests.helpers.floor_plan_marks import badge_gaps_mm
 
         sides = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
         elevations = {sides[view["direction"]]: page for page, view in enumerate(metadata["A2"]["pages"], 1)}
         zones = {zone["id"]: zone for page in metadata["E3"]["ceiling_zones"]["pages"] for zone in page["zones"]}
+        # The model hangs the eave boards where E3 draws them. Runs issued before the rule keep their own boards.
+        if run["input_snapshot"].get("eave_board_rule"):
+            eaves = [zone for zone in zones.values() if zone["kind"] == "eave"]
+            boards = [s for s in scene["roof_soffit"] if not s["id"].startswith("soffit-carport")]
+            assert eaves and boards and all(1000 * s["z_bottom_m"] == pytest.approx(zone["level_mm"], abs=0.1)
+                                            for s in boards for zone in eaves), (eaves, boards)
+            entry = sum(zone["bill_m2"] for zone in eaves if zone["id"].startswith("void:"))
+            assert sum(Polygon(s["exterior_m"]).area for s in boards
+                       if s["id"].startswith("soffit-porch")) == pytest.approx(entry, abs=0.01), (entry, boards)
         cuts = 0
         with _pdf(files["FLR-PLAN-PDF"]) as plan, _pdf(files["A6"]) as sections:
             for page, record in zip(plan, metadata["FLR-PLAN-PDF"]["setting_out"], strict=True):

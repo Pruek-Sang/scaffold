@@ -111,6 +111,7 @@ async def test_one_hip_confirmation_without_stair_input_issues_the_stair_sheets(
     run, _results, _boq = await _run_design(
         async_client, auth_headers_fixture, project["id"], answer.json()["spec_id"])
     assert run["input_snapshot"]["entry_stair"]["ground_source"] == "assumed_ground"
+    assert run["input_snapshot"]["eave_board_rule"] == "roof_design/1"
     # No request named a document. Each one was made once.
     assert Counter(rendered) == Counter(DOCUMENT_GENERATORS.keys())
     listed = await async_client.get(f"/api/v1/design-runs/{run['id']}/exports/batches", headers=auth_headers_fixture)

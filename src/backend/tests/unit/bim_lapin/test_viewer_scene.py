@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.bim_lapin import _plan_response, _viewer_response, get_bim_scene
+from app.services.calculators.eave_board import eave_board, follows_design
 from app.services.calculators.entry_stair import entry_basis, entry_flight, read_basis
 
 
@@ -317,6 +318,9 @@ def test_cp1_muji_architectural_geometry_left_and_right(monkeypatch) -> None:
     import math
     from functools import partial
 
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
     from app.services.bim_lapin import compile_bim_3d_scene, render_ifc4_step
     from app.services.bim_lapin.preview_renderer import render_scene_preview_png
     from app.services.calculators.roof_geometry import (
@@ -486,6 +490,30 @@ def test_cp1_muji_architectural_geometry_left_and_right(monkeypatch) -> None:
             assert post["center_m"][0] < entry["center_m"][0]
         else:
             assert post["center_m"][0] > entry["center_m"][0]
+        # A new Run hangs every eave board at the designed level, and the entry board stops where the eave board starts.
+        ruled = compile_bim_3d_scene(
+            design_run_id="00000000-0000-0000-0000-000000000999", project_name="MUJI CP1 Test", project_code="MUJI",
+            spec_id="00000000-0000-0000-0000-000000000888", input_snapshot={**snapshot, "eave_board_rule": "roof_design/1"},
+        )
+        before = {sf["id"]: sf for sf in scene["roof_soffit"]}
+        boards = {sf["id"]: sf for sf in ruled["roof_soffit"] if not sf["id"].startswith("soffit-carport")}
+        level = eave_board({"solved_geometry": r1_solved, "edge_trim": r1_trim})["level_mm"] / 1000
+        assert level == pytest.approx(r1_solved["eave_elevation_mm"] / 1000 - 0.2)
+        assert {sf["z_bottom_m"] for sf in boards.values()} == {round(level, 4)}
+        assert all(sf["z_bottom_m"] - level > 0.12 for key, sf in before.items() if key in boards)
+        entry_shape = Polygon(boards.pop("soffit-porch-recess-op-entry")["exterior_m"])
+        eaves = unary_union([Polygon(sf["exterior_m"]) for sf in boards.values()])
+        assert Polygon(before["soffit-porch-recess-op-entry"]["exterior_m"]).intersection(eaves).area > 0.5
+        assert entry_shape.intersection(eaves).area < 1e-6 and entry_shape.distance(eaves) < 1e-6
+        old_x = [p[0] for p in before["soffit-porch-recess-op-entry"]["exterior_m"]]
+        # From the wall face to the building outline, as wide as the way between the side walls.
+        assert entry_shape.area == pytest.approx((max(old_x) - min(old_x)) * (0.6 - wall_m / 2))
+        porch = {p["id"]: p for p in ruled["entry_porch"]}
+        top = porch["porch-post-op-entry"]["z_bottom_m"] + porch["porch-post-op-entry"]["height_m"]
+        assert top == pytest.approx(level, abs=1e-4)
+        assert all(f["z_bottom_m"] < level < f["z_bottom_m"] + f["height_m"] for f in ruled["roof_fascia"])
+        with pytest.raises(ValueError, match="eave board rule"):
+            follows_design({"eave_board_rule": "other"})
         # 5. Clay solid geometry preview, IFC4 STEP, and single Viewer3D JSON all consume the same scene
         clay = render_scene_preview_png(scene, mode="clay_solid", width=320, height=200, supersample=1, show_site=False)
         assert clay.startswith(b"\x89PNG\r\n\x1a\n")
