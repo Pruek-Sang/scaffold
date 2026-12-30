@@ -608,6 +608,10 @@ def _frame_special_members(spec: dict[str, Any], roof_id: str) -> list[dict[str,
     return found
 
 
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _auto_comparable_pending(
     row: dict[str, Any], source: dict[str, Any], spec: dict[str, Any],
     rate: Callable[[str], dict[str, Any]], local: dict[str, dict[str, Any]],
@@ -644,7 +648,7 @@ def _auto_comparable_pending(
         return None
 
     if kind == "branch_breaker" or section == "branch_protection":
-        prot = source.get("required_protection") if isinstance(source.get("required_protection"), dict) else {}
+        prot = _mapping(source.get("required_protection"))
         is_mcb = str(prot.get("type") or "").upper() == "MCB" or prot.get("requires_rcd") is False
         code = "ELEC-MCB-1P" if is_mcb else "ELEC-RCBO-DIN"
         rating = prot.get("rating_a")
@@ -652,7 +656,7 @@ def _auto_comparable_pending(
         return rate(code), f"เทียบราคาอัตโนมัติสำหรับอุปกรณ์ป้องกัน ({label}) รอใบเสนอราคาตรงพิกัด"
 
     if kind == "distribution_panel" or section == "panel":
-        req = source.get("required_rating") if isinstance(source.get("required_rating"), dict) else {}
+        req = _mapping(source.get("required_rating"))
         phases = req.get("phase_count")
         panel_book = panel_price_snapshot()
         key = "ELEC-MDB-3PH-40A" if phases == 3 else "ELEC-MDB-1PH-80A"
@@ -664,7 +668,7 @@ def _auto_comparable_pending(
         ), f"เทียบราคาอัตโนมัติจากตู้เมนเทียบเคียง ({key}) รอใบเสนอราคาตรงรุ่นและพิกัด"
 
     if kind == "air_conditioner":
-        req = source.get("required_rating") if isinstance(source.get("required_rating"), dict) else {}
+        req = _mapping(source.get("required_rating"))
         btu = req.get("btu")
         if isinstance(btu, (int, float)) and btu > 0:
             nearest = min((9000, 12000, 18000), key=lambda x: abs(x - float(btu)))
@@ -679,7 +683,7 @@ def _auto_comparable_pending(
         return rate("HVAC-AC-12K"), "เทียบราคาอัตโนมัติจากเครื่องปรับอากาศ 12,000 BTU รอยืนยันขนาด BTU"
 
     if kind == "pump":
-        req = source.get("required_rating") if isinstance(source.get("required_rating"), dict) else {}
+        req = _mapping(source.get("required_rating"))
         watts = req.get("power_w")
         code = "C2066" if isinstance(watts, (int, float)) and watts <= 300 else "C2067"
         if code in local:
@@ -773,13 +777,13 @@ def _auto_comparable_pending(
         return rate("ARCH-WALL-AAC-150"), "เทียบราคาอัตโนมัติงานก่อผนัง 150 มม. รอใบเสนอราคา"
 
     if section == "wiring" and unit == "m":
-        sizes = {2.5: "ELEC-THW-25", 4: "ELEC-THW-40", 10: "ELEC-THW-10", 16: "ELEC-THW-16"}
+        sizes: dict[float, str] = {2.5: "ELEC-THW-25", 4: "ELEC-THW-40", 10: "ELEC-THW-10", 16: "ELEC-THW-16"}
         try:
             area = float(catalog_code.removeprefix("ELEC-CABLE-THW-").removesuffix("MM2"))
         except ValueError:
-            area = 2.5
-        nearest = min(sizes, key=lambda a: (abs(area - a), -a))
-        return rate(sizes[nearest]), f"เทียบราคาสาย THW {nearest:g} ตร.มม. ต่อเมตร"
+            return None  # A wire without its size has no comparable.
+        wire = min(sizes, key=lambda a: (abs(area - a), -a))
+        return rate(sizes[wire]), f"เทียบราคาสาย THW {wire:g} ตร.มม. ต่อเมตร"
     if section == "conduit" and unit == "m":
         equipment = spec.get("equipment_price_reference") or equipment_price_snapshot(5)
         if not (equipment.get("communication") or {}).get("conduit"):
@@ -837,8 +841,8 @@ def _build_pricing_summary(
     for item in amounts:
         key = (item["code"], item["unit"], item["unit_price_thb"], item["vat_basis"], item["source"],
                item.get("url") or "", item["version"])
-        bucket = grouped.get(key)
-        if bucket is None:
+        group = grouped.get(key)
+        if group is None:
             grouped[key] = {
                 "code": item["code"], "group": item["group"], "unit": item["unit"],
                 "unit_price_thb": item["unit_price_thb"], "material_thb": item["material_thb"],
@@ -849,9 +853,9 @@ def _build_pricing_summary(
                 "total_price_thb": float(item["total_price_thb"]),
             }
         else:
-            bucket["line_count"] += 1
-            bucket["total_quantity"] = round(bucket["total_quantity"] + float(item["quantity"]), 3)
-            bucket["total_price_thb"] = sum_thb((bucket["total_price_thb"], item["total_price_thb"]))
+            group["line_count"] += 1
+            group["total_quantity"] = round(group["total_quantity"] + float(item["quantity"]), 3)
+            group["total_price_thb"] = sum_thb((group["total_price_thb"], item["total_price_thb"]))
     return {
         "priority_order": ["PROJECT_PRICE", "OWNER_DEFAULT", "AUTO_COMPARABLE"],
         "status_notice": "PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD",
