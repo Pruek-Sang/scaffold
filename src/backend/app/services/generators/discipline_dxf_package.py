@@ -2202,6 +2202,21 @@ class _ViewportSolution:
     geometry_fill_ratio: float
 
 
+def _fit_plan_label_rails(viewport: Any, bounds: Bounds, solution: _ViewportSolution,
+                           max_fill: float) -> _ViewportSolution:
+    """Remove empty side margins without changing the scale, rotation or paper centre."""
+    project = viewport.get_transformation_matrix()
+    cx = float(viewport.dxf.center.x)
+    half = max(abs(project.transform((x, y, 0)).x - cx)
+               for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3]))
+    old_width = float(viewport.dxf.width)
+    width = max(2. * half * CAD_VIEWPORT_FIT_PADDING, old_width * solution.geometry_fill_ratio / max_fill)
+    if not 0 < width < old_width:
+        return solution
+    viewport.dxf.width = width
+    return replace(solution, geometry_fill_ratio=solution.geometry_fill_ratio * old_width / width)
+
+
 def _requested_scale(display_scale: str) -> int:
     if not display_scale.startswith("1:"):
         return 0
@@ -2714,11 +2729,31 @@ def _gap_grid_lines_around_room_labels(
         for entity in entities if entity.dxftype() == "DIMENSION"
         for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}
     )
+    _gap_grid_ink(entities, label_bounds, clearance_mm)
+
+
+def _gap_power_grid_at_paper_tags(entities: list[Any], layout: Any, viewport: Any) -> None:
+    """Project the final device captions back into this sheet's own model grid."""
+    inverse = viewport.get_transformation_matrix()
+    inverse.inverse()
+    boxes: list[Bounds] = []
+    for tag in layout:
+        if tag.dxftype() != "TEXT" or "DEVICE" not in _xdata_values(tag) or not tag.dxf.text.strip():
+            continue
+        bounds = _entity_bounds((tag,))
+        corners = [inverse.transform((x, y, 0)) for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3])]
+        boxes.append((min(v.x for v in corners), min(v.y for v in corners),
+                      max(v.x for v in corners), max(v.y for v in corners)))
+    scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
+    _gap_grid_ink(entities, boxes, 0.5 * scale)
+
+
+def _gap_grid_ink(entities: list[Any], label_bounds: Sequence[Bounds], clearance_mm: float) -> None:
     if not label_bounds:
         return
 
     for entity in tuple(entities):
-        if entity.dxftype() != "LINE" or "GRID" not in _xdata_values(entity):
+        if not entity.is_alive or entity.dxftype() != "LINE" or "GRID" not in _xdata_values(entity):
             continue
         start = (float(entity.dxf.start.x), float(entity.dxf.start.y))
         end = (float(entity.dxf.end.x), float(entity.dxf.end.y))
@@ -3293,6 +3328,13 @@ def _reflow_room_annotations(
         or entity.dxftype() == "DIMENSION"
         or (ceiling_plan and "RCP_CONTROL" in _xdata_values(entity))
     ]
+    if architecture_plan:
+        # Native dimension witness lines can extend across a neighbouring room.
+        # Use plotted geometry to respect suppressed lines and measured offsets.
+        obstacle_entities.extend(
+            part for dimension in entities if dimension.dxftype() == "DIMENSION"
+            for part in dimension.virtual_entities() if part.dxftype() == "LINE"
+        )
     obstacle_segments = _obstacle_segments(obstacle_entities)
     occupied_bounds: list[tuple[float, float, float, float]] = [
         _entity_bounds((entity,))
@@ -4615,6 +4657,25 @@ def _draw_rcp_room_paper_callout_attempt(
     if not local_banks and (north_bounds := _paper_north_marker_bounds(layout)) is not None:
         occupied_label_text.append(north_bounds)
 
+    room_pitch = 11.0
+    room_gap = 0.0
+    if architecture_plan and measured_vertical_bounds:
+        room_gap = canonical_cad_font(3.5).text_width("--")
+        envelope_height = max(hi - lo for lo, hi in measured_vertical_bounds.values())
+        room_pitch = max(room_pitch, envelope_height + room_gap)
+
+        # Rooms aligned on one row should fan out above and below the
+        # nearest room. This affects label order only, never the source ports.
+        rows_by_level: dict[tuple[bool, float], list[int]] = {}
+        for index, note in enumerate(paper_callouts):
+            rows_by_level.setdefault((note.anchor[0] < cx, round(note.anchor[1], 3)), []).append(index)
+        for (left_side, _), indices in rows_by_level.items():
+            indices.sort(key=lambda k: paper_callouts[k].anchor[0], reverse=not left_side)
+            for rank, k in enumerate(indices[1:], 1):
+                note = paper_callouts[k]
+                offset = ((rank + 1) // 2) * room_pitch * (1 if rank % 2 else -1)
+                paper_callouts[k] = replace(note, anchor=(note.anchor[0], note.anchor[1] + offset))
+
     def relayout(costs: Mapping[str, Mapping[AnnotationSide, float]] | None) -> tuple[SanitaryPaperCalloutPlacement, ...]:
         return layout_sanitary_paper_callouts(
             paper_callouts,
@@ -4625,7 +4686,7 @@ def _draw_rcp_room_paper_callout_attempt(
             top_annotation_band_height_mm=policy.top_annotation_band_height_mm if four_sided_power else 0.0,
             bottom_annotation_band_height_mm=policy.bottom_annotation_band_height_mm if four_sided_power else 0.0,
             # The canonical measured envelope preserves the two-line clearance.
-            label_height_mm=3.5, label_step_mm=None if measured_pitch else 11.0,
+            label_height_mm=3.5, label_step_mm=None if measured_pitch else room_pitch,
             follow_anchor_y=four_sided_power or bool(callouts) and all(isinstance(row, _ArchitecturalRoomPaperCallout) for row in callouts),
             measured_label_widths_mm=measured_widths,
             measured_label_vertical_bounds_mm=measured_vertical_bounds,
@@ -4636,7 +4697,7 @@ def _draw_rcp_room_paper_callout_attempt(
             side_travel_costs_mm=costs,
             staircase_step_mm=0.5 if four_sided_power or sheet.rcp_annotation_mode == "linked_overview" else 0.0,
             vertical_bank_bounds_mm=local_banks,
-            fixed_text_bounds_mm=tuple(occupied_label_text) if four_sided_power else (),
+            fixed_text_bounds_mm=tuple(occupied_label_text) if four_sided_power or architecture_plan else (),
             bottom_text_offset_mm=max(policy.bottom_legend_reserved_height_mm-15.0, 0.0) if four_sided_power else 0.0,
         )
     placements = _context.prepared_placements if _context is not None else None
@@ -4928,7 +4989,7 @@ def _draw_rcp_room_paper_callout_attempt(
             plotted_parallel_spacing = max(0.5, 0.3 + max(weights, default=0.0))
         try:
             joint_options: _JointPlanOptions = {}
-            if joint_plan and policy.allow_annotation_crossings:
+            if device_plan and policy.allow_annotation_crossings:
                 joint_options["leader_trunk_tolerance_mm"] = plotted_parallel_spacing
             if _context is not None:
                 joint_options["max_plan_attempts"] = _context.max_plan_attempts
@@ -4938,7 +4999,8 @@ def _draw_rcp_room_paper_callout_attempt(
                 view_bounds[2] + policy.annotation_rail_gutter_mm - 1.5,
                 view_bounds[3] + policy.top_annotation_band_height_mm - 1. if four_sided_power else view_bounds[3] - 1.,
             ), repair_future_conflicts=four_sided_power, search_budget=search_budget,
-                allow_leader_crossings=joint_plan and policy.allow_annotation_crossings,
+                allow_leader_crossings=device_plan and policy.allow_annotation_crossings,
+                leader_clearance_mm=room_gap if architecture_plan else None,
             # Routing is already in physical paper coordinates, not model mm.
             **joint_options))
         except AnnotationJointPlanningExceeded as error:
@@ -7535,6 +7597,12 @@ def _render_discipline(
             discipline_contract.discipline,
             {str(entity.dxf.layer) for entity in sheet_entities if entity.is_alive},
         ))
+        if sheet.model_kind == "floor_plan" and architectural_room_callouts and viewport_crop is None:
+            final_ink = _entity_bounds([e for e in sheet_entities if e.is_alive])
+            viewport_solution = _fit_plan_label_rails(
+                viewport, _union_bounds((model_bounds, final_ink)), viewport_solution,
+                _required_viewport_policy(sheet).geometry_fill_max,
+            )
         _move_north_markers_to_paper(sheet_entities, modelspace, layout, viewport)
         if rcp_paper_notes:
             _draw_rcp_paper_notes(layout, sheet, rcp_paper_notes, viewport)
@@ -7542,6 +7610,10 @@ def _render_discipline(
         _draw_rcp_overview_legend(layout, sheet, viewport)
         _draw_rcp_room_paper_callouts(layout, sheet, [*rcp_room_callouts, *architectural_room_callouts], viewport,
                                       [*rcp_device_callouts, *power_device_callouts])
+        if sheet.model_kind == "power_plan" and power_device_callouts:
+            _gap_power_grid_at_paper_tags(sheet_entities, layout, viewport)
+            if sheet.viewport_crop_mode == "source_plan_zone":
+                _discard_unseen_grid_gap_segments(sheet_entities, viewport)
         active_layers = {
             str(entity.dxf.layer) for entity in sheet_entities if entity.is_alive
         }

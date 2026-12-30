@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 
 import ezdxf
+import math
 import pytest
 
 from app.services.generators.base import GeneratorInput
@@ -22,7 +23,7 @@ from app.services.generators.cad_package_contract import (
 )
 from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.dxf_generator import DXFGenerator
-from app.services.generators.discipline_dxf_package import _discard_unseen_grid_gap_segments
+from app.services.generators.discipline_dxf_package import _discard_unseen_grid_gap_segments, _gap_power_grid_at_paper_tags
 from app.services.generators.cad_rendered_drafting_gate import (
     _active_viewport, _bounds_overlap, _entity_bounds, _paper_callout_text_collisions,
     _model_metrics, _paper_north_annotation_collisions,
@@ -81,6 +82,19 @@ def test_zone_grid_cleanup_preserves_visible_and_unmodified_grid(twist: int):
     _discard_unseen_grid_gap_segments(entities, viewport)
     assert entities == [visible, offscreen_source]
     assert visible.is_alive and offscreen_source.is_alive and not offscreen_split.is_alive
+    # The paper tag crosses the model grid even when the viewport is rotated.
+    tag = document.layout("GRID-TEST").add_text("R-C-06-1", dxfattribs={"insert": (90, 79), "height": 2.5})
+    tag.set_xdata("SCAFFOLD", [(1000, "DEVICE"), (1000, "device_tag=R-C-06-1")])
+    _gap_power_grid_at_paper_tags(entities, document.layout("GRID-TEST"), viewport)
+    assert len(entities) == 3 and offscreen_source in entities
+    projected = viewport.get_transformation_matrix()
+    left = projected.transform(visible.dxf.end)
+    right = projected.transform(entities[-1].dxf.start)
+    assert left.x < 90 and right.x > 100 and math.isclose(left.y, 80) and math.isclose(right.y, 80)
+    assert tag.dxf.text == "R-C-06-1" and tag.dxf.insert.x == 90
+    assert projected.transform(visible.dxf.start).x == pytest.approx(80)
+    assert projected.transform(entities[-1].dxf.end).x == pytest.approx(120)
+
 
 
 def _actual_source():
@@ -164,7 +178,9 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
                   and data(entity).get("device_label_field")]
         for label in labels:
             for component in arrow:
-                if _bounds_overlap(_entity_bounds(label), _entity_bounds(component)):
+                label_box, component_box = _entity_bounds(label), _entity_bounds(component)
+                assert label_box is not None and component_box is not None
+                if _bounds_overlap(label_box, component_box):
                     arrow_conflicts.append((electrical_layout.name, data(label).get("circuit_id"),
                                             data(component).get("north_component")))
     assert not arrow_conflicts, f"Electrical label obscures north marker: {arrow_conflicts}"
