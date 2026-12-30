@@ -178,3 +178,59 @@ def test_mixed_pipe_price_uses_each_diameter_and_length():
             rate, (Decimal(1), Decimal(1)), site_pipes={"site_supply": parts})
         assert price["material"] * 10 == 4 * 80 + 6 * 120
         assert price["labor"] * 10 == 4 * 20 + 6 * 40
+
+
+def _storm(data, side=0.3, material="PVC"):
+    data.calc_results["sanitary"] = {"route_measurements": {"model_hash": "h", "site_works": {
+        "schema": "scaffold.sanitary_site_works/1", "model_hash": "h", "status": "DRAFTED",
+        "pipes": [{"id": "RD-01", "system": "storm", "from": "RI-01", "to": "RC-01", "material": material,
+                   "diameter_mm": 100, "length_m": 8.5, "points": [[0, 0, -0.35], [8.5, 0, -0.35]]}],
+        "nodes": [{"id": "RI-01", "kind": "rain_inlet", "system": "storm"},
+                  {"id": "RC-01", "kind": "storm_chamber", "system": "storm", "side_m": side}]}}}
+    return data
+
+
+def test_rain_chamber_takes_the_rate_of_its_own_size():
+    items, _ = _budget(_storm(_data()))
+    assert items["unbilled.site_storm_chamber"]["code"] == "C1095"
+    assert items["unbilled.site_storm_chamber"]["total_price_thb"] == 132 + 40
+    assert items["unbilled.site_storm"]["quantity"] == 8.5
+
+
+@pytest.mark.parametrize(("change", "ref"), [
+    ({"side": 0.6}, "unbilled.site_storm_chamber"), ({"material": "HDPE"}, "unbilled.site_storm")])
+def test_rain_drain_of_another_size_or_material_stays_without_a_price(change, ref):
+    data = _storm(_data(), **change)
+    row, = [r for r in unbilled_work(data) if r["ref"] == ref]
+    assert row["status"] == "EXCLUDED" and "ยังไม่รวมในงบ" in row["reason"]
+    assert ref not in _budget(data)[0]
+
+
+def test_another_surge_device_never_lends_its_price():
+    from app.services.calculators.boq_budget import _equipment_lines
+    from app.services.calculators.public_price_reference import equipment_price_snapshot
+
+    spec = {"equipment_price_reference": equipment_price_snapshot(), "comparable_pricing_version": 1}
+    surge = {"model": "unlisted-spd", "name": "SPD", "place": 1,
+             "breaker": {"model": "unlisted-breaker", "name": "MCB"}}
+    lines, gaps = _equipment_lines(spec, {"electrical": {"surge_protection": surge}}, [], [])
+    assert {"surge.spd", "surge.breaker"} <= set(gaps)
+    assert not [row for row, *_ in lines if row["ref"].startswith("surge.")]
+
+
+@pytest.mark.parametrize("source", [
+    {"section": "fixtures", "unit": "each"}, {"kind": "window", "section": "windows", "unit": "each"},
+    {"kind": "window", "section": "windows", "unit": "each", "quantity_source_ids": ["w-1"]}])
+def test_a_piece_without_its_own_size_or_rate_is_not_estimated(source):
+    row = {"ref": "x", "name": "x", "unit": "each", "quantity": 1}
+
+    def rate(_code):
+        return {"material": Decimal(100), "labor": Decimal(10)}
+
+    assert _auto_comparable_pending(row, source, {}, rate, {}) is None
+
+
+def test_junction_box_names_a_product_of_the_conduit_material():
+    box = unbilled_price_snapshot(3)["accessories"]["unbilled.junction_box"]
+    assert (box["material"], box["labor"]) == (39, 12)
+    assert "PVC" in box["source"] and box["url"].endswith("/1108812")
