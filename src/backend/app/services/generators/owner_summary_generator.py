@@ -630,8 +630,21 @@ class OwnerSummaryGenerator(BaseGenerator):
                             f"{float(solar_data['target_daily_kwh']):.2f} kWh/day",
                         ]
                     )
+                from app.services.generators.solar_reserve_sheet import solar_reserve
+
+                reserve = solar_reserve(input_data)
                 roof_area = solar_data.get("roof_area")
-                if (
+                if reserve is not None:
+                    sheet = "ผังวางแผงโซลาร์เบื้องต้น" if reserve["installed"] else "ผังพื้นที่จองแผงโซลาร์"
+                    solar_rows.append([
+                        "พื้นที่แผงบนหลังคา (Panel Area)",
+                        f"{reserve['module_area_m2']:.2f} m² ไม่รวมทางเดินซ่อม",
+                    ])
+                    solar_rows.append([
+                        "ผังบนหลังคาจริง (Roof Layout)",
+                        f"วางได้ {reserve['placed']} จาก {reserve['panel_count']} แผง · A7 {sheet}",
+                    ])
+                elif (
                     isinstance(roof_area, dict)
                     and roof_area.get("required_m2") is not None
                 ):

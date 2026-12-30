@@ -18,6 +18,7 @@ from app.services.electrical_clearance_review import (
     conduit_meets,
     conduits_below_ceiling,
     floor_openings,
+    meet_counts,
     meet_limits,
     meet_summary,
     open_air_note,
@@ -96,7 +97,8 @@ def route_pages(input_data: GeneratorInput, covered: list[dict[str, Any]] | None
     pages.append({"kind": "riser", "circuits": circuits, "thai": "แนวขึ้นชั้นและระยะท่อรายวงจร",
                   "english": "RISER AND CONDUIT LENGTHS"})
     water = water_axes(input_data)
-    sets = _meet_sets(meet_summary(conduit_meets(electrical, geometry, water)))
+    meets = conduit_meets(electrical, geometry, water)
+    sets = _meet_sets(meet_summary(meets))
     met = bool(sets[0])
     shown = conduits_below_ceiling(electrical, geometry)
     limits = [*open_air_note(electrical, geometry), *meet_limits(water)]
@@ -107,7 +109,7 @@ def route_pages(input_data: GeneratorInput, covered: list[dict[str, Any]] | None
     for index, rows in enumerate(sets, start=1):
         tail = f" ({index}/{len(sets)})" if len(sets) > 1 else ""
         pages.append({"kind": "meets", "rows": rows, "limits": limits, "circuits": circuits, "covered": covered or [],
-                      "met": met, "shown": shown, "anchors": plan_anchors(electrical, geometry),
+                      "met": met, "counts": meet_counts(meets), "shown": shown, "anchors": plan_anchors(electrical, geometry),
                       "thai": f"จุดที่แนวท่อพบคานและท่อน้ำ{tail}", "english": f"CONDUIT MEETINGS{tail}"})
     return pages
 
@@ -117,9 +119,13 @@ def _split(text: str, size: int) -> str:
     return " ".join(word[i:i + size] for word in text.split() for i in range(0, len(word), size))
 
 
+def beam_name(row: dict[str, Any]) -> str:
+    return "คานหลังคา" if row.get("roof") else f"คานชั้น {row['floor_number']}"
+
+
 def meet_cells(row: dict[str, Any]) -> tuple[str, str, str, str, str]:
     if row["kind"] == "beam":
-        facts = f"คานชั้น {row['floor_number']} ท้อง {row['bottom_m']:+.3f}"
+        facts = f"{beam_name(row)} ท้อง {row['bottom_m']:+.3f}"
     else:
         facts = f"{'ท่อนอกบ้าน' if row['site'] else 'ท่อน้ำ'} {'นอก' if row['outside_known'] else 'เรียก'} {row['outside_mm']:g}"
     x, y, z = row["xyz_m"]
@@ -578,7 +584,7 @@ def electrical_route_book_sheet(
     water = water or {"pipes": [], "unchecked": [], "available": False}
     line(("ช่วง", "พบกับ", "ชนิด", "รหัส", "X (ม.)", "Y (ม.)", "Z (ม.)", "ผิวถึงผิว (มม.)", "แนว"), title=True)
     for row in conduit_meets(electrical, geometry, water):
-        kind = f"คานชั้น {row['floor_number']}" if row["kind"] == "beam" else f"{row['system']} {row['outside_mm']:g} มม."
+        kind = beam_name(row) if row["kind"] == "beam" else f"{row['system']} {row['outside_mm']:g} มม."
         line((row["leg_id"], row["name"], kind, row["other_id"], *(float(v) for v in row["xyz_m"]),
               float(row["clearance_mm"]), "ตั้ง" if row["upright"] and not row["level"] else "ราบ"
               if row["level"] and not row["upright"] else "ราบและตั้ง"))

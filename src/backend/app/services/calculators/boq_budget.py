@@ -48,6 +48,11 @@ def _lighting_links(run: str, electrical: dict[str, Any]) -> dict[str, str]:
                     or lamp["circuit_id"] not in zone["circuit_ids"]):
                 raise ValueError(f"Lighting budget source mismatch {run}/{key}")
             links[key] = code
+    for row in report.get("entry_lights") or []:
+        lamp = lamps.get(row["device_id"]) or {}
+        if row["device_id"] in links or row["power_w"] != 12 or lamp.get("circuit_id") != row["circuit_id"]:
+            raise ValueError(f"Lighting budget source mismatch {run}/{row['device_id']}")
+        links[row["device_id"]] = "โคมผนังภายนอกที่ทางเข้า รอเลือกรุ่นและค่า IP"
     if lamps.keys() != links.keys():
         raise ValueError(f"Missing light budget sources {run}/{sorted(lamps.keys() - links.keys())}")
     return links

@@ -16,10 +16,12 @@ from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
-SCHEMA = "scaffold.branch_obstacles/3"
+SCHEMA = "scaffold.branch_obstacles/4"
+THIRD_SCHEMA = "scaffold.branch_obstacles/3"  # Earlier Runs passed through the beams under the roof.
 SECOND_SCHEMA = "scaffold.branch_obstacles/2"  # Earlier Runs crossed a terrace in the open air.
 FIRST_SCHEMA = "scaffold.branch_obstacles/1"  # The first Runs were routed without the ceilings too.
-COVERS: dict[str, set[str]] = {SCHEMA: {"ceilings", "open_air"}, SECOND_SCHEMA: {"ceilings"}, FIRST_SCHEMA: set()}
+COVERS: dict[str, set[str]] = {
+    SCHEMA: {"ceilings", "open_air"}, THIRD_SCHEMA: {"ceilings", "open_air"}, SECOND_SCHEMA: {"ceilings"}, FIRST_SCHEMA: set()}
 SKY_MM = 10_000.0  # Nothing stands over an open room, so its box reaches above every run level.
 Point = tuple[int, int, int]
 Box = tuple[int, int, int, int, int, int]  # Low corner, then high corner, in ticks of 0.1 mm.
@@ -195,19 +197,24 @@ def _row(kind: str, key: Any, low: Sequence[float], high: Sequence[float]) -> di
     return {"kind": kind, "id": str(key), "box": [*map(_ticks, low), *map(_ticks, high)]}
 
 
-def structure_rows(geometry: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Boxes around every concrete beam and column, and the height kept free over stairs and the vehicle lane."""
+def structure_rows(geometry: Mapping[str, Any], roof: bool = True) -> list[dict[str, Any]]:
+    """Boxes around every beam and column, and the height kept free over stairs and the vehicle lane.
+
+    `roof` adds the ring beams and steel tie beams under the roof. The records before SCHEMA do not hold them.
+    """
     from app.services.calculators.clearance_geometry import VEHICLE_CLEAR_MM, hip_vehicle_route
+    from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 
     ancillary = geometry.get("ancillary_geometry") or {}
     rows = []
-    for beam in ancillary.get("beams_v2") or []:
+    for kind, beam in (*(("beam", b) for b in ancillary.get("beams_v2") or []),
+                       *(("roof_beam", b) for b in (roof_beam_bodies(geometry) if roof else []))):
         ends = [(float(beam[f"{k}_x_m"]), float(beam[f"{k}_y_m"])) for k in ("start", "end")]
         (x0, y0), (x1, y1) = ends
         length = math.hypot(x1 - x0, y1 - y0)
         half, top = float(beam["width_m"]) / 2, float(beam["top_z_m"])
         across = (half * abs(y1 - y0) / length, half * abs(x1 - x0) / length)
-        rows.append(_row("beam", beam["id"],
+        rows.append(_row(kind, beam["id"],
                          (min(x0, x1) - across[0], min(y0, y1) - across[1], top - float(beam["depth_m"])),
                          (max(x0, x1) + across[0], max(y0, y1) + across[1], top)))
     sizes = ("x_m", "y_m", "z_bottom_m", "height_m", "section_width_m", "section_depth_m")

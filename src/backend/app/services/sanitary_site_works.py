@@ -314,15 +314,15 @@ class _Site:
         nominal = int((sanitary.get("route_constraints") or {}).get("main_supply_diameter_mm") or size)
         litres = _one_tank(sanitary.get("tank"), "ถังเก็บน้ำ")
         width, tall, origin = _body("storage", litres)
-        (s, v), line = self._storage_place(pump, cs, width, tall, nominal / 2000)
-        reach = width / 2 / math.dist((s, v), pump)
-        outlet = s + (ps - s) * reach, v + (pv - v) * reach, floor + 0.15
+        (s, v), line, candidate = self._storage_place(pump, cs, width, tall, nominal / 2000, header.radius)
+        # Keep the selected tank tapping, then check the entire route against both completed systems.
+        outlet = (*lot.local(*candidate[0][:2]), candidate[0][2])
         feed = _feed(router, lot, self.scene, self.storey, header, self.walls, (ps, pv, floor + 0.5), header.radius,
                      self.wide)
         incoming = _pipe("SW-02", "supply", "WM-01", "WT-01", nominal, None, None, line[1:])
         discharge = _pipe("SW-04", "supply", "PU-01", "IN-01", size, material, None, feed)
         obstructions = {"nodes": drainage["nodes"], "pipes": [*drainage["pipes"], incoming, discharge]}
-        suction = self._suction(outlet, (s, v), pump, header.radius, obstructions)
+        suction = self._suction_route(outlet, (s, v), pump, header.radius, obstructions)
         return {
             "nodes": [
                 self.node("CW-01", "water_connection", "จุดต่อน้ำประปา", "supply", (cs, 0.0), -BURIED_WATER_M),
@@ -345,7 +345,7 @@ class _Site:
                        "V-04 และเช็ควาล์ว CV-01 หลังปั๊ม"],
         }
 
-    def _suction(
+    def _suction_route(
         self, outlet: XYZ, tank: XY, pump: XY, radius: float, obstructions: dict[str, Any],
     ) -> list[XYZ]:
         """Route SW-03 in the lot axes, retaining the tank tapping and the pump inlet level."""
@@ -396,8 +396,29 @@ class _Site:
                                   "level_m": round(z, 3), "wall_m": round(part.length, 3)})
         return found
 
-    def _storage_place(self, pump: XY, entry_s: float, width: float, tall: float, radius: float) -> tuple[XY, list[XYZ]]:
-        """Nearest tank position to the pump that stays clear and that the buried line can reach."""
+    def _suction(self, tank: XY, pump: XY, width: float, radius: float) -> list[XYZ] | None:
+        """The pipe from the tank to the pump: straight, or with one corner that keeps it outside the house walls."""
+        passages = [Point(self.lot.local(*row["center_m"][:2])).buffer(row["width_m"] / 2)
+                    for row in self.scene.get("openings") or [] if float(row["z_bottom_m"]) < self.floor + 0.1
+                    and (not row.get("floor_id") or row["floor_id"] == self.storey["id"])]
+        for corner in (None, (tank[0], pump[1]), (pump[0], tank[1])):
+            way = [tank, *([corner] if corner else []), pump]
+            first = math.dist(way[0], way[1])
+            if first <= width / 2 + 0.05 or any(math.dist(a, b) < 0.05 for a, b in pairwise(way)):
+                continue
+            reach = width / 2 / first
+            way[0] = tank[0] + (way[1][0] - tank[0]) * reach, tank[1] + (way[1][1] - tank[1]) * reach
+            axis = LineString(way)
+            if axis.distance(self.walls) < radius + CLEARANCE_M or any(axis.intersects(door) for door in passages):
+                continue
+            points = self.lot.world([(*p, self.floor + 0.15) for p in way])
+            if self.router.blocked_by(points, radius, "site-water") is None:
+                return points
+        return None
+
+    def _storage_place(self, pump: XY, entry_s: float, width: float, tall: float, radius: float,
+                       suction_radius: float) -> tuple[XY, list[XYZ], list[XYZ]]:
+        """Nearest tank position to the pump that stays clear and that both water lines can reach."""
         doors = [Point(self.lot.local(*row["center_m"][:2])).buffer(row["width_m"] / 2 + 0.6)
                  for row in self.scene.get("openings") or [] if float(row["z_bottom_m"]) < self.floor + 0.1
                  and (not row.get("floor_id") or row["floor_id"] == self.storey["id"])]
@@ -411,8 +432,9 @@ class _Site:
                     or any(tank.distance(line) < BODY_GAP_M for line, _ in self.drains)
                     or any(tank.intersects(door) for door in doors)):
                 continue
-            if (line := self._incoming(s, v, entry_s, width, tall, radius)) is not None:
-                return (s, v), line
+            if ((suction := self._suction((s, v), pump, width, suction_radius)) is not None
+                    and (line := self._incoming(s, v, entry_s, width, tall, radius)) is not None):
+                return (s, v), line, suction
         raise SiteInputMissing("ไม่มีที่วางถังเก็บน้ำใกล้ปั๊มที่พ้นบ้าน ประตู และท่อระบาย")
 
     def _incoming(

@@ -105,6 +105,9 @@ def _samples(shape: Polygon) -> Iterator[tuple[float, float, float]]:
                 yield point.x, point.y, cell.area
 
 
+ENTRY_LIGHT = "scaffold.entry_light/1"
+
+
 def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dict[str, Any]:
     """Use room boundaries and solved landing polygons, never a circuit's nominal floor."""
     zones = {}
@@ -130,6 +133,7 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
 
     circuits = {c["circuit_id"]: c for c in electrical["circuits"] if c["load_type"] == "lighting"}
     owners: dict[str, list] = defaultdict(list)
+    entrance: list[dict[str, Any]] = []
     for d in electrical["coordination_devices"]:
         if d["type"] != "light":
             continue
@@ -139,8 +143,12 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
                 or zones[target][1] != d["floor_id"] or d["floor_id"] != ref.get("floor_id")
                 or d.get("circuit_id") not in circuits or not ref.get("element_id")):
             raise ValueError(f"Lighting source mismatch {geometry['design_run_id']}/{d['id']}")
+        if ref.get("basis") == ENTRY_LIGHT:
+            # It lights the step outside the door, not the floor of the room that owns it.
+            entrance.append(d)
+            continue
         owners[target].append(d)
-    counts = Counter(d["circuit_id"] for rows in owners.values() for d in rows)
+    counts = Counter(d["circuit_id"] for rows in (*owners.values(), entrance) for d in rows)
     if counts != Counter({k: c["quantity"] for k, c in circuits.items()}):
         raise ValueError(f"Lighting inventory differs from branch counts for {geometry['design_run_id']}")
     results: list[dict[str, Any]] = []
@@ -213,6 +221,10 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
     return {
         "run_id": str(geometry["design_run_id"]), "schema": "scaffold.direct_floor_illuminance/3",
         "distribution_by_circuit": coverage,
+        **({"entry_lights": [{
+            "device_id": d["id"], "circuit_id": d["circuit_id"], "floor_id": d["floor_id"],
+            "power_w": circuits[d["circuit_id"]]["unit_power_w"], "status": "PRODUCT_AND_IP_NEED_ENGINEER_INPUT",
+        } for d in entrance]} if entrance else {}),
         "status": "PROVISIONAL", "profiles": [DRY, SEALED, FOCUSED], "criteria_source": GUIDE,
         "method": "IES candela or cosine-power beam approximation, lower 0/90 degree mean for paired spreads, 0.5 m area-weighted floor grid",
         "distance_law": "https://cie.co.at/eilv/912", "zones": results,

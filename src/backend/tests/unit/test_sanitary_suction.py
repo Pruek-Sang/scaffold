@@ -27,7 +27,7 @@ def test_sw03_goes_around_a_kitchen_corner_and_keeps_both_connections():
     outlet, pump = (9.805, 11.940, 0.65), (8.575, 13.825)
     site.walls = box(4, 5, 9.6, 13.5)
     assert LineString([outlet[:2], pump]).crosses(site.walls)
-    points = site._suction(outlet, (10.12, 11.46), pump, 0.016, {"pipes": [], "nodes": []})
+    points = site._suction_route(outlet, (10.12, 11.46), pump, 0.016, {"pipes": [], "nodes": []})
     assert points == [outlet, (9.805, 13.825, 0.65), (*pump, 0.65)]
     assert LineString(points).distance(site.walls) >= 0.026
     assert sum(math.dist(a, b) for a, b in pairwise(points)) == pytest.approx(3.115)
@@ -58,4 +58,4 @@ def test_suction_never_falls_back_to_a_diagonal_when_the_router_rejects_all_path
     site.walls = box(4, 5, 9.6, 13.5)
     site.router = SimpleNamespace(blocked_by=lambda *_: "column")
     with pytest.raises(SiteInputMissing, match="SW-03"):
-        site._suction((9.805, 11.94, 0.65), (10.12, 11.46), (8.575, 13.825), 0.016, {"pipes": [], "nodes": []})
+        site._suction_route((9.805, 11.94, 0.65), (10.12, 11.46), (8.575, 13.825), 0.016, {"pipes": [], "nodes": []})
