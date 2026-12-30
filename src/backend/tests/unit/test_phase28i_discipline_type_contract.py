@@ -74,3 +74,29 @@ def test_floor_name_avoids_native_dimension_witness_line():
     assert x2 <= 3400 or x1 >= 3600
     assert (list(boundary.get_points()), measure.dimension.get_measurement()) == source
     assert name.plain_text() == "Hallway"
+
+
+@pytest.mark.parametrize("twist", [0, 90])
+def test_floor_rails_trim_only_blank_paper(twist: int):
+    from app.services.generators.discipline_dxf_package import _fit_plan_label_rails, _ViewportSolution
+
+    doc = ezdxf.new()
+    viewport = doc.layouts.new("FLOOR").add_viewport(
+        center=(210, 182), size=(310, 210), view_center_point=(0, 0), view_height=21000,
+    )
+    viewport.dxf.view_twist_angle = twist
+    frame = (-6750, -7500, 6500, 8800)
+    origin = (0, 0, 0)
+    before = viewport.get_transformation_matrix().transform(origin)
+    sol = _ViewportSolution(100, twist, 0.34)
+    fitted = _fit_plan_label_rails(viewport, frame, sol, 0.85)
+    width = float(viewport.dxf.width)
+    transform = viewport.get_transformation_matrix()
+    assert 0 < width < 310 and fitted.scale == 100 and fitted.twist_deg == twist
+    assert viewport.dxf.view_height / viewport.dxf.height == 100
+    assert before.isclose(transform.transform(origin))
+    assert fitted.geometry_fill_ratio == pytest.approx(0.34 * 310 / width)
+    assert all(abs(transform.transform((x, y, 0)).x - before.x) < width / 2
+               for x in (frame[0], frame[2]) for y in (frame[1], frame[3]))
+    assert _fit_plan_label_rails(viewport, (-30000, -30000, 30000, 30000), fitted, 0.85) is fitted
+    assert viewport.dxf.width == width

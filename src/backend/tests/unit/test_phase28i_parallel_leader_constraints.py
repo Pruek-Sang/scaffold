@@ -160,3 +160,18 @@ def test_parallel_axis_index_retains_each_exact_clearance_boundary(axis, distanc
     assert route is not None
     assert (route == (a, b)) == (distance >= .5)
     assert LineString(route).distance(LineString([fence[:2], fence[2:]])) >= .5-1e-9
+
+
+def test_parallel_rails_keep_extra_space_without_enlarging_fixed_obstacles():
+    first = AnnotationRouteRequest("a", ((0., 4.),), (40., 4.), ((1., 2., 39., 2.),))
+    second = AnnotationRouteRequest("b", ((0., 6.), (0., 10.)), (40., 10.), (),
+        preferred_routes=(((0., 6.), (24., 6.), (24., 10.), (40., 10.)), ((0., 10.), (40., 10.))))
+    for joint in (False, True):
+        routes = route_orthogonal_annotations(
+            (first, second), bounds=(0., 0., 45., 20.), clearance_mm=1.,
+            leader_clearance_mm=3.4, repair_future_conflicts=joint,
+        )
+        assert LineString(routes["a"]).distance(LineString(routes["b"])) >= 3.4
+        assert routes["a"][0] == (0., 4.)
+    with pytest.raises(ValueError, match="leader clearance"):
+        route_orthogonal_annotations((first,), bounds=(0., 0., 45., 20.), leader_clearance_mm=-1.)

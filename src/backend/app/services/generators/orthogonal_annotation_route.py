@@ -686,6 +686,7 @@ def _select_nonintersecting_routes(candidates: Sequence[Sequence[Route]], cleara
 def route_orthogonal_annotations(
     requests: Sequence[AnnotationRouteRequest], *, bounds: Bounds,
     clearance_mm: float = 1.0, max_plan_attempts: int = 24,
+    leader_clearance_mm: float | None = None,
     repair_future_conflicts: bool = False,
     search_budget: AnnotationSearchBudget | None = None,
     allow_leader_crossings: bool = False,
@@ -705,6 +706,17 @@ def route_orthogonal_annotations(
         raise ValueError("Duplicated paper annotation source")
     if not isinstance(repair_future_conflicts, bool):
         raise ValueError("Invalid joint annotation retry policy")
+    if leader_clearance_mm is not None and (not math.isfinite(leader_clearance_mm) or leader_clearance_mm < 0):
+        raise ValueError("leader clearance must be finite nonnegative paper mm")
+    leader_gap = max(clearance_mm, leader_clearance_mm or 0.)
+
+    def leader_bounds(points: Route) -> tuple[Bounds, ...]:
+        # Static obstacles retain the original clearance. Only previous and
+        # reserved leaders get the additional separation in paper space.
+        extra = leader_gap - clearance_mm
+        return tuple((x0-extra, y0-extra, x1+extra, y1+extra)
+                     for x0, y0, x1, y1 in _route_bounds(points))
+
     if not isinstance(allow_leader_crossings, bool):
         raise ValueError("Invalid annotation crossing policy")
     if (isinstance(leader_trunk_tolerance_mm, bool) or not isinstance(leader_trunk_tolerance_mm, (int, float))
@@ -784,8 +796,8 @@ def route_orthogonal_annotations(
             for other in requests[index+1:]:
                 conflict = (any(_shared_leader_trunk(a, b, leader_trunk_tolerance_mm) for a in geometry[row.source_id]
                                 for b in geometry[other.source_id]) if allow_leader_crossings else
-                            not _route_is_clear(routes[row.source_id], geometry[other.source_id], clearance_mm)
-                            or not _route_is_clear(routes[other.source_id], geometry[row.source_id], clearance_mm))
+                            not _route_is_clear(routes[row.source_id], geometry[other.source_id], leader_gap)
+                            or not _route_is_clear(routes[other.source_id], geometry[row.source_id], leader_gap))
                 if conflict:
                     raise ValueError(f"CAD_TEXT_LAYOUT_OVERFLOW: sources {row.source_id}/{other.source_id} "
                                      "final leader clearance violation")
@@ -1008,7 +1020,7 @@ def route_orthogonal_annotations(
         # existing shared CSP budget on proven options before more A* work.
         if (allow_leader_crossings or any(len(preferred_options(row, row.obstacles)) > 1 for row in requests)
                 or max_plan_attempts > 1 and any(len(options) > 1 for options in static_options.values())):
-            hint_selection = _select_nonintersecting_routes(tuple(static_options.values()), clearance_mm,
+            hint_selection = _select_nonintersecting_routes(tuple(static_options.values()), leader_gap,
                 selection_budget if allow_leader_crossings else max(1, selection_budget // 2),
                 **selection_options)
             selection_budget -= hint_selection.search_steps
@@ -1017,7 +1029,7 @@ def route_orthogonal_annotations(
                 return complete_result({row.source_id: hint_selection.routes[index] for index, row in enumerate(requests)})
             cached_selection = hint_selection
         neighbours = {key: [other for other, path in proven_routes.items()
-                           if other != key and not _route_is_clear(proven_routes[key], _route_bounds(path), clearance_mm)]
+                           if other != key and not _route_is_clear(proven_routes[key], _route_bounds(path), leader_gap)]
                       for key in proven_routes}
         candidates = []
         for index, row in enumerate(requests):
@@ -1028,7 +1040,7 @@ def route_orthogonal_annotations(
             # Repair that cut before spending A* work on every eager pair.
             for blocker in (() if cached_selection is not None else blockers[:3]):
                 try:
-                    alternatives = plan_options(row, (*row.obstacles, *_route_bounds(proven_routes[blocker])))
+                    alternatives = plan_options(row, (*row.obstacles, *leader_bounds(proven_routes[blocker])))
                 except AnnotationRoutingBudgetExceeded:
                     continue
                 # These measured-edge/room-port routes are already computed.
@@ -1040,7 +1052,7 @@ def route_orthogonal_annotations(
             if cached_selection is not None:
                 selection, cached_selection = cached_selection, None
             else:
-                selection = _select_nonintersecting_routes(candidates, clearance_mm, selection_budget,
+                selection = _select_nonintersecting_routes(candidates, leader_gap, selection_budget,
                     **selection_options)
                 selection_budget -= selection.search_steps
                 selection_search_exhausted |= selection.search_exhausted
@@ -1062,7 +1074,7 @@ def route_orthogonal_annotations(
                 row = requests[victim]
                 last_source = row.source_id
                 failures.append((last_source, tuple(requests[key].source_id for key, _ in cut_blockers)))
-                fences = tuple(box for _, path in cut_blockers for box in _route_bounds(path))
+                fences = tuple(box for _, path in cut_blockers for box in leader_bounds(path))
                 if allow_leader_crossings:
                     # Only shared ink requires a detour under the approved
                     # annotation policy; crossing segments must not seal it.
@@ -1091,9 +1103,9 @@ def route_orthogonal_annotations(
         planned: dict[int, tuple[Point, ...]] = {}
         for index in order:
             row = requests[index]
-            prior = tuple(box for points in planned.values() for box in _route_bounds(points))
+            prior = tuple(box for points in planned.values() for box in leader_bounds(points))
             future = tuple(box for key, points in reservations if key != index and key not in planned
-                           for box in _route_bounds(points))
+                           for box in leader_bounds(points))
             obstacles = (*row.obstacles, *prior, *future)
             try:
                 route = (plan_approved_one(index, (*prior, *future), reserved.get(index)) if allow_leader_crossings else
@@ -1127,7 +1139,7 @@ def route_orthogonal_annotations(
                         if (any(_shared_leader_trunk(a, b, leader_trunk_tolerance_mm)
                                 for a in _route_bounds(independent) for b in _route_bounds(points))
                             if allow_leader_crossings else
-                            not _route_is_clear(independent, _route_bounds(points), clearance_mm))]
+                            not _route_is_clear(independent, _route_bounds(points), leader_gap))]
             failures.append((last_source, tuple(requests[key].source_id for key in blockers)))
             # Geometry-derived blockers, not shuffled UUIDs or random retries.
             reordered_plans: list[tuple[tuple[int, ...], Reservations]] = []
@@ -1144,7 +1156,7 @@ def route_orthogonal_annotations(
             # Conflicting future hints cannot be treated as fixed ink forever:
             # reserve this proven path and let displaced requests route afresh.
             if repair_future_conflicts:
-                replacement = _replace_conflicting_reservations(index, independent, reservations, clearance_mm)
+                replacement = _replace_conflicting_reservations(index, independent, reservations, leader_gap)
                 if any(key != index and key not in dict(replacement) for key, _ in reservations):
                     next_plan = (order, replacement)
                     if next_plan not in seen:
