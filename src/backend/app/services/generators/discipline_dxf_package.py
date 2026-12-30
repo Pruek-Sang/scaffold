@@ -2714,11 +2714,31 @@ def _gap_grid_lines_around_room_labels(
         for entity in entities if entity.dxftype() == "DIMENSION"
         for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}
     )
+    _gap_grid_ink(entities, label_bounds, clearance_mm)
+
+
+def _gap_power_grid_at_paper_tags(entities: list[Any], layout: Any, viewport: Any) -> None:
+    """Project the final device captions back into this sheet's own model grid."""
+    inverse = viewport.get_transformation_matrix()
+    inverse.inverse()
+    boxes: list[Bounds] = []
+    for tag in layout:
+        if tag.dxftype() != "TEXT" or "DEVICE" not in _xdata_values(tag) or not tag.dxf.text.strip():
+            continue
+        bounds = _entity_bounds((tag,))
+        corners = [inverse.transform((x, y, 0)) for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3])]
+        boxes.append((min(v.x for v in corners), min(v.y for v in corners),
+                      max(v.x for v in corners), max(v.y for v in corners)))
+    scale = float(viewport.dxf.view_height) / float(viewport.dxf.height)
+    _gap_grid_ink(entities, boxes, 0.5 * scale)
+
+
+def _gap_grid_ink(entities: list[Any], label_bounds: Sequence[Bounds], clearance_mm: float) -> None:
     if not label_bounds:
         return
 
     for entity in tuple(entities):
-        if entity.dxftype() != "LINE" or "GRID" not in _xdata_values(entity):
+        if not entity.is_alive or entity.dxftype() != "LINE" or "GRID" not in _xdata_values(entity):
             continue
         start = (float(entity.dxf.start.x), float(entity.dxf.start.y))
         end = (float(entity.dxf.end.x), float(entity.dxf.end.y))
@@ -7542,6 +7562,10 @@ def _render_discipline(
         _draw_rcp_overview_legend(layout, sheet, viewport)
         _draw_rcp_room_paper_callouts(layout, sheet, [*rcp_room_callouts, *architectural_room_callouts], viewport,
                                       [*rcp_device_callouts, *power_device_callouts])
+        if sheet.model_kind == "power_plan" and power_device_callouts:
+            _gap_power_grid_at_paper_tags(sheet_entities, layout, viewport)
+            if sheet.viewport_crop_mode == "source_plan_zone":
+                _discard_unseen_grid_gap_segments(sheet_entities, viewport)
         active_layers = {
             str(entity.dxf.layer) for entity in sheet_entities if entity.is_alive
         }
