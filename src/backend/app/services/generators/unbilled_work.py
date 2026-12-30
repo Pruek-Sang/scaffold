@@ -77,6 +77,8 @@ def _paid_quantities(data: GeneratorInput, kind: str) -> dict[str, int]:
         elif kind == "site_storm_chamber":
             match = unit == "each" and (
                 "storm_chamber" in types or "site_storm_chamber" in types or code.startswith("RC-"))
+        elif kind == "rain_inlet":
+            match = unit == "each" and ("rain_inlet" in types or code.startswith("RI-"))
         else:
             match = unit == "each" and ("junction_box" in types or code == "JBOX-4X4")
         if not match:
@@ -161,6 +163,19 @@ def _site_pipes(data: GeneratorInput) -> dict[str, list[dict[str, Any]]]:
         "site_chamber": [n for n in works["nodes"] if n["kind"] == "inspection_chamber"],
         "site_storm_chamber": [n for n in works["nodes"] if n.get("kind") == "storm_chamber"],
     }
+
+
+def _rain_inlets(geometry: dict[str, Any]) -> list[tuple[str, float]]:
+    """The ground pit below each downpipe, once for each pit of the roof draft.
+
+    The roof owns these pits. The RI marks of the site rain lines name the same pits, and a lot without
+    a clear line still has them.
+    """
+    planes = (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []
+    pits = {str(point["id"]) for plane in planes
+            for point in (((plane.get("properties") or {}).get("drainage_hydraulics") or {}).get("conveyance") or {}).get(
+                "receiver_points") or []}
+    return [(pit, 1.0) for pit in sorted(pits)]
 
 
 def _drives(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple[str, float]]:
@@ -274,7 +289,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     jboxes = _junction_boxes(data) if auto_comparable else []
     billed = {
         kind: _paid_quantities(data, kind)
-        for kind in ("pile", "junction_box", "site_storm", "site_storm_chamber")
+        for kind in ("pile", "junction_box", "site_storm", "site_storm_chamber", "rain_inlet")
     } if auto_comparable else {}
     pile_loads = _pile_safe_loads(data) if auto_comparable else []
     lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
@@ -290,6 +305,8 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         known = {material for material, _dn in SIZES}
         unmatched = {f"unbilled.{key}" for key in ("site_drain", "site_storm", "site_supply")
                      if any(p["material"] not in known for p in site[key])}
+        # The checked sources sell covered inspection boxes. None names an open 300 x 300 mm inlet with a grate.
+        unmatched.add("unbilled.rain_inlet")
         side = book["rates"]["unbilled.site_storm_chamber"]["side_m"]
         if any(n.get("side_m") != side for n in site["site_storm_chamber"]):
             unmatched.add("unbilled.site_storm_chamber")
@@ -331,6 +348,8 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.site_chamber", "บ่อตรวจท่อระบายน้ำ", "each", lengths.get("site_chamber", []), "ระดับฝาบ่อจากการสำรวจ"),
         ("unbilled.site_storm_chamber", "บ่อพักท่อระบายน้ำฝนนอกบ้าน", "each",
          lengths.get("site_storm_chamber", []) if auto_comparable else [], "ระดับฝาบ่อและจุดปล่อยน้ำฝน"),
+        ("unbilled.rain_inlet", "บ่อรับน้ำฝนใต้ท่อลง", "each", _rain_inlets(geometry) if auto_comparable else [],
+         "ราคาบ่อรับน้ำ 30x30 ซม. พร้อมตะแกรง และความลึกจริง"),
         ("unbilled.porch", "คอนกรีตฐาน ขั้น เสา และหลังคาทางเข้า", "m3", entry["porch"], "วิศวกรออกแบบหน้าตัดและเหล็ก"),
         ("unbilled.cladding", "ไม้เทียมตกแต่งผนังทางเข้า", "m2", entry["cladding"], "เลือกวัสดุและโครงคร่าว"),
         ("unbilled.terrace_seal", "กันซึมพื้นระเบียงเปิดโล่งพร้อมพับขอบ", "m2", _terrace_seal(geometry) if current else [],
