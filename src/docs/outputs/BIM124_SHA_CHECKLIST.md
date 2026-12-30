@@ -2,6 +2,8 @@
 
 PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 
+18 scoped Local checks passed out of 46. REF05 withdrawn. 27 open. Frozen runs and original archives remain unchanged.
+
 - [x] Board · 47/53 previously complete · Q01–06, Q09, Q11–22, Q24–39, Q41–45, Q47–53.
 - [x] `05d88321` Opening marks and native CAD inventory · 20/20
 - [x] `e05eb16f` Plan labels and electrical layout · 65/65
@@ -26,12 +28,16 @@ PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 - [x] `ae4bc353` REF36, REF37, REF45 · local route alternative clears kitchen and house. Cover verified at both ends of eight segments. Review shallow cover and pricing before issue.
 - [x] `ae4bc353` REF42 · local slab recalculation, ten panels and 9/9 suspended slab rows reconciled. Original Run preserved.
 - [x] `ae4bc353` Q23 · all six previously different left-hand plots matched on replay with centred grid labels. Native export acceptance remains open.
+- [x] 22644622 · integrated Claude ea557a8e and b01879ac, including AGY 593e8d54. A-11 trial 17/17 pages including entrance steps and finish sheets. Selected backend checks 196/196 on 724fd428.
+- [x] 0d6d2ee7 · REF07 · 48 pile centres, 20 caps, 13 grids and 13 dimension labels reconciled in two supplemental S-101 DXFs and C4 against IFC and CAD. 47 tests passed.
+- [x] 5c27ca85 · REF14 · HIP counter corner overlap 25 by 25 mm to zero on IFC/PDF trial. 14 focused tests. Finished levels and construction clearances pending.
+- [x] d1afa2e1 · REF25 · kitchen outlets checked against E4, IFC and BOQ. Blocked points 7 to 0 out of 16. Assumed minimum grouped pitch 200 mm pending engineer confirmation.
 - [ ] `e05eb16f` CAD acceptance · MUJI 166/167 and HIP 260/261. Roof, elevations, sections and the original issued system sheets need evidence.
 - [ ] Q07 · 60 pairs, 20 missing V2 runs. Q08 · 8 HIP and 7 MUJI sheets need review, including source checks.
 - [ ] Q10 · physical touch and GPU. Q23 · both orientations and owner review. Q46 · 22 outstanding.
 - [ ] Q40 last · all systems across 13 house types. Keep the 37 stair and 3D cases separate.
 
-Local evidence SHA-256 (REF15/28, REF18, REF04, REF13, REF21/41/43, REF22, REF36, REF37/45, REF42, CAD tests)
+Local evidence SHA-256 (REF15/28, REF18, REF04, REF13, REF21/41/43, REF22, REF36, REF37/45, REF42, CAD tests, REF07, REF14, REF25 and A-11 trial)
 
 - `7f5f675d3131d24a771078bb0f55c4ff7034734901ceaec802fff2ffa766eda6`
 - `26d12bb557693f433b5e7f35a10a4e91e48d2ddcdf76cadb4bfc706616e1413e`
@@ -43,5 +49,9 @@ Local evidence SHA-256 (REF15/28, REF18, REF04, REF13, REF21/41/43, REF22, REF36
 - `9740726887642bde18de562b181c6a295e39d728c093b1ddab507f8566d1a770`
 - `7fef729ccdd040aa1ec9720f27acf71bcabe0c9858cca376ee64bd9c462199a8`
 - `80dc1cc9134c8691774d0d38d3bcd04d35523a0e12225b830995bbc9a0a7fcdb`
+- `849abc863b0cb788d7806c67bf52fc6c6796c13ae9d8fb02f2e24253263a020d`
+- `01abcb65e61932b028501430f2b7798bb3e5487f022f2899c6a003c2758338d1`
+- `820e9ade9058d05d30dd59c66722c92e79d2d0c96982fe07afb3d430d8b0f83a`
+- `b836c832cf2770ca15c6429a4c22f793d0f4a996782f78cdd029f089f92965cc`
 
 Main `a6bc3ff5` · [CI passed](https://github.com/Pruek-Sang/scaffold/actions/runs/52714223855). The integration and 3D fix remain on separate worker branches. Engineering and web acceptance are open.
