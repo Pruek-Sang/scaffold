@@ -53,3 +53,24 @@ def test_saved_room_boundary_cannot_lose_its_source_identity(actual_room_boundar
     entity.set_xdata("SCAFFOLD", tags)
     with pytest.raises(ValueError, match="room_id is required"):
         _wrap_architectural_room_names([entity], 1.)
+
+
+def test_floor_name_avoids_native_dimension_witness_line():
+    from app.services.generators.discipline_dxf_package import _entity_bounds, _reflow_room_annotations
+
+    doc = ezdxf.new(setup=True)
+    doc.appids.new("SCAFFOLD")
+    msp = doc.modelspace()
+    boundary = msp.add_lwpolyline([(0, 0), (7000, 0), (7000, 3500), (0, 3500)], close=True)
+    name = msp.add_mtext("Hallway", dxfattribs={"char_height": 220, "attachment_point": 5})
+    for entity in (boundary, name):
+        entity.set_xdata("SCAFFOLD", [(1000, "ROOM"), (1000, "room_id=hall")])
+    measure = msp.add_linear_dim(base=(3500, -800), p1=(3500, 4500), p2=(8000, 4500))
+    measure.render()
+    source = list(boundary.get_points()), measure.dimension.get_measurement()
+    _reflow_room_annotations(list(msp), clearance_mm=100, architecture_plan=True)
+    x1, y1, x2, y2 = _entity_bounds((name,))
+    assert 0 <= x1 < x2 <= 7000 and 0 <= y1 < y2 <= 3500
+    assert x2 <= 3400 or x1 >= 3600
+    assert (list(boundary.get_points()), measure.dimension.get_measurement()) == source
+    assert name.plain_text() == "Hallway"

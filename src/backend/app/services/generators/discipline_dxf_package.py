@@ -3313,6 +3313,13 @@ def _reflow_room_annotations(
         or entity.dxftype() == "DIMENSION"
         or (ceiling_plan and "RCP_CONTROL" in _xdata_values(entity))
     ]
+    if architecture_plan:
+        # Native dimension witness lines can extend across a neighbouring room.
+        # Use plotted geometry to respect suppressed lines and measured offsets.
+        obstacle_entities.extend(
+            part for dimension in entities if dimension.dxftype() == "DIMENSION"
+            for part in dimension.virtual_entities() if part.dxftype() == "LINE"
+        )
     obstacle_segments = _obstacle_segments(obstacle_entities)
     occupied_bounds: list[tuple[float, float, float, float]] = [
         _entity_bounds((entity,))
