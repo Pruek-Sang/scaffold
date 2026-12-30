@@ -86,11 +86,11 @@ OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
         "A2", "A3", "A4", "A6", "A7", "A-11", "A-12", "A-24", "C4", "E3", "E4",
         "PIPE-LAYOUT", "SLD", "BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC",
         "BOQ-DW", "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
-        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3",
+        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3", "ASSUMPTION-REGISTER",
     ),
-    "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
-    "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
-    "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
+    "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL", "ASSUMPTION-REGISTER"),
+    "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL", "ASSUMPTION-REGISTER"),
+    "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL", "ASSUMPTION-REGISTER"),
 }
 
 PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {

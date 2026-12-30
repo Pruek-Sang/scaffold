@@ -1553,7 +1553,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
       });
     });
     await page.goto(`/projects/${projectId}/documents?theme=day`);
-    await expect(page.getByText(/สร้างเอกสารครบ 31 รายการ/)).toBeVisible();
+    await expect(page.getByText(/สร้างเอกสารครบ 32 รายการ/)).toBeVisible();
     const error = page.getByTestId("package-download-error");
     for (const [audience, message] of [["contractor", "ลงนาม"], ["owner", "ไม่ตรงกับ"]]) {
       await page.getByRole("button", { name: audience + " zip" }).click();

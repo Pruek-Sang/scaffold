@@ -55,6 +55,7 @@ DOCUMENTS: dict[str, tuple[str, str]] = {
     "BIM-MODEL": ("BIM", "แบบจำลอง IFC"),
     "FLR-PLAN-DXF": ("CAD", "แบบ DXF"),
     "X2": ("QA", "รายงานผลตรวจ"),
+    "ASSUMPTION-REGISTER": ("QA", "ค่าสมมติและที่มาของราคา"),
 }
 
 

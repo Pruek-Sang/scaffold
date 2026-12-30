@@ -29,7 +29,7 @@ import logging
 import math
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from copy import deepcopy
@@ -347,10 +347,6 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "A-11": lambda: OpeningDetailSheetGenerator(),
     "A-12": lambda: Arch3DSheetsGenerator(),
     "A-24": lambda: StandardLintelDetailGenerator(),
-}
-
-# Companion human + AI registers callable via generate_one without changing the 31-code batch contract.
-COMPANION_DOCUMENT_GENERATORS: dict[str, Any] = {
     "ASSUMPTION-REGISTER": lambda: AssumptionRegisterGenerator(),
 }
 
@@ -2033,6 +2029,7 @@ def _document_order() -> list[str]:
         "A-11",
         "A-12",
         "A-24",
+        "ASSUMPTION-REGISTER",
         "BIM-MODEL",
         "FLR-PLAN-DXF",
     )
@@ -2043,6 +2040,11 @@ def _document_order() -> list[str]:
         codes.remove("A-00")
         codes.append("A-00")
     return codes
+
+
+def _work_order(pending: Iterable[str]) -> list[str]:
+    """Waiting documents in the order that the batch asked for. The index of all of them comes last."""
+    return sorted((str(code) for code in pending if code in DOCUMENT_GENERATORS), key=lambda code: code == "A-00")
 
 
 def _return_memory() -> None:
@@ -2069,7 +2071,7 @@ def _render_export(
 def _render_document(
     source: GeneratorInput, doc_code: str, export_id: uuid.UUID,
 ) -> tuple[Any, bytes, dict[str, Any]]:
-    generator_factory = DOCUMENT_GENERATORS.get(doc_code) or COMPANION_DOCUMENT_GENERATORS.get(doc_code)
+    generator_factory = DOCUMENT_GENERATORS.get(doc_code)
     if generator_factory is None:
         raise ValueError(f"Unknown document code: {doc_code}")
     generator = generator_factory()
@@ -2224,7 +2226,7 @@ class ExportService:
             return None
         # The first waiting document was being made each time. One more try without it shows
         # whether the others can finish.
-        waiting = [code for code in _document_order() if code in row.pending_codes]
+        waiting = _work_order(row.pending_codes)
         given_up = waiting[:1] if attempts == MAX_BATCH_ATTEMPTS + 1 else waiting
         logger.error("Export batch %s gave up %s after %d attempts", batch_id, given_up, attempts - 1)
         row.failed_codes, row.failure = [*row.failed_codes, *given_up], _STOPPED
@@ -2285,10 +2287,9 @@ class ExportService:
         if row is None:
             await db.rollback()
             raise BatchSupersededError("Export batch was superseded during rendering")
-        for code in row.pending_codes:
-            if code in DOCUMENT_GENERATORS and (code != "A-00" or len(row.pending_codes) == 1):
-                await db.rollback()
-                return str(code)
+        for code in _work_order(row.pending_codes):
+            await db.rollback()
+            return code
         row.status, row.pending_codes, row.worker_id = "failed" if row.failed_codes else "completed", [], None
         row.attempts = 0
         await db.commit()
@@ -2862,10 +2863,10 @@ class ExportService:
         Returns:
             Export metadata dict with id, document_code, file_format, etc.
         """
-        if doc_code not in DOCUMENT_GENERATORS and doc_code not in COMPANION_DOCUMENT_GENERATORS:
+        if doc_code not in DOCUMENT_GENERATORS:
             raise ValueError(
                 f"Unknown document code: {doc_code}. "
-                f"Available: {list(DOCUMENT_GENERATORS.keys()) + list(COMPANION_DOCUMENT_GENERATORS.keys())}"
+                f"Available: {list(DOCUMENT_GENERATORS.keys())}"
             )
 
         # Load all data using shared helper

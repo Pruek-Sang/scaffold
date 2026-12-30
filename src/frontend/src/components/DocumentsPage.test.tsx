@@ -131,7 +131,7 @@ describe("DocumentsPage", () => {
       await request;
     });
     await screen.findByText(
-      /รุ่นแบบ RUN-001 · พร้อมดาวน์โหลดแล้ว 1\/31 รายการ/,
+      /รุ่นแบบ RUN-001 · พร้อมดาวน์โหลดแล้ว 1\/32 รายการ/,
     );
     expect(read).toHaveBeenCalledTimes(1);
   });
@@ -199,11 +199,11 @@ describe("DocumentsPage", () => {
     confirm(schedule);
     await screen.findByText(/รุ่นแบบ RUN-001 · กำลังโหลดรายการเอกสาร/);
     expect(
-      screen.queryByText(/พร้อมดาวน์โหลดแล้ว|0\/31 รายการ/),
+      screen.queryByText(/พร้อมดาวน์โหลดแล้ว|0\/32 รายการ/),
     ).not.toBeInTheDocument();
     list(exportsList);
     await screen.findByText(
-      /รุ่นแบบ RUN-001 · พร้อมดาวน์โหลดแล้ว 1\/31 รายการ/,
+      /รุ่นแบบ RUN-001 · พร้อมดาวน์โหลดแล้ว 1\/32 รายการ/,
     );
   });
 
@@ -255,8 +255,8 @@ describe("DocumentsPage", () => {
     const generateAllCodes = DOCUMENTS.filter(
       (document) => document.generateAll !== false,
     ).map((document) => document.code);
-    expect(generateAllCodes).toHaveLength(31);
-    expect(new Set(generateAllCodes).size).toBe(31);
+    expect(generateAllCodes).toHaveLength(32);
+    expect(new Set(generateAllCodes).size).toBe(32);
     expect(generateAllCodes).toEqual(
       expect.arrayContaining(["A-00", "A-11", "A-12", "A-24", "BIM-MODEL"]),
     );
@@ -439,7 +439,7 @@ describe("DocumentsPage", () => {
       wrapper: createWrapper(),
     });
 
-    expect(DOCUMENTS.length).toBe(31);
+    expect(DOCUMENTS.length).toBe(32);
     const cadSet = screen.getByRole("region", { name: "CAD Set" });
     for (const title of [
       "Cover & Drawing Index",
@@ -710,9 +710,9 @@ describe("DocumentsPage", () => {
 
     expect(
       await screen.findAllByRole("button", { name: "Preview" }),
-    ).toHaveLength(29);
+    ).toHaveLength(30);
     expect(screen.getByText(/พร้อมดาวน์โหลดแล้ว/)).toHaveTextContent(
-      "29/31 รายการ",
+      "30/32 รายการ",
     );
     expect(screen.getByText(projectName)).toBeInTheDocument();
 
@@ -852,11 +852,11 @@ describe("DocumentsPage", () => {
       progress,
     );
     await vi.advanceTimersByTimeAsync(7 * 60_000);
-    expect(progress).toHaveBeenLastCalledWith(26, 31);
+    expect(progress).toHaveBeenLastCalledWith(26, 32);
     fetchFiles.mockResolvedValue(files);
     await vi.advanceTimersByTimeAsync(5_000);
     await expect(result).resolves.toEqual(files);
-    expect(progress).toHaveBeenLastCalledWith(31, 31);
+    expect(progress).toHaveBeenLastCalledWith(32, 32);
     expect(fetchFiles).toHaveBeenLastCalledWith("run-001", undefined, "slow");
     client.clear();
   });
