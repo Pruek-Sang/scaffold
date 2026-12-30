@@ -26,7 +26,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from app.services.calculators.civil_v2.pile_type import pile_type
-from app.services.calculators.opening_detail import POST, opening_details
+from app.services.calculators.opening_detail import LINTEL_DEPTH, opening_details
 from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.calculators.roof_support_register import roof_supports
 from app.services.calculators.roof_uplift_review import canopy_uplift_rows
@@ -72,6 +72,10 @@ _IFC_CIRCLE_RE = re.compile(r"IFCCIRCLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+
 
 OUTCOME_TEXT = {"PASS": "ตรงกัน", "FAIL": "ไม่ตรงหรือเกินเกณฑ์", "WARNING": "ค่าต่างกัน", "NOT_CHECKED": "ตรวจไม่ได้",
                 "NOT_APPLICABLE": "ไม่เกี่ยวข้อง"}
+REF30_HOUSE = {
+    **{f"REF30-{i:02d}": "HIP" for i in (1, 2, 6, 7, 9, 10, 13)},
+    **{f"REF30-{i:02d}": "MUJI" for i in (3, 4, 5)},
+}
 NEAR_LIMIT = 0.95  # Members at or above this share of a limit are listed for the engineer.
 
 
@@ -100,18 +104,24 @@ def _archetype_code(spec_json: Mapping[str, Any]) -> str:
     return str(pilot.get("archetype_id") or "")
 
 
-def _pdf_pages(raw: bytes | str | None) -> list[str] | None:
-    """The words of every page, or None when the file was not issued or cannot be read."""
-    if raw is None:
-        return None
-    if isinstance(raw, str):
-        return [raw]
-    if not raw.startswith(b"%PDF"):
+_RUN_IN_SUBJECT = re.compile(r"\brun[- ]([0-9a-f-]{36})(?![\w-])", re.I)
+_RUN_IN_IFC = re.compile(r"IFCPROPERTYSINGLEVALUE\('DesignRunId',\$,IFCTEXT\('([^']*)'\)", re.I)
+
+
+def _pdf_pages(raw: bytes | str | None, run_id: str) -> list[str] | None:
+    """Read only project PDFs that identify this Run in their export metadata."""
+    if not isinstance(raw, bytes) or not raw.startswith(b"%PDF"):
         return None
     import pymupdf
 
-    with pymupdf.open(stream=raw, filetype="pdf") as doc:
-        return [" ".join(page.get_text().split()) for page in doc]
+    try:
+        with pymupdf.open(stream=raw, filetype="pdf") as doc:
+            subject = (doc.metadata or {}).get("subject") or ""
+            if doc.needs_pass or set(_RUN_IN_SUBJECT.findall(subject.lower())) != {run_id}:
+                return None
+            return [" ".join(page.get_text().split()) for page in doc]
+    except (pymupdf.FileDataError, RuntimeError, ValueError):
+        return None
 
 
 def _page_list(numbers: list[int]) -> str:
@@ -137,6 +147,9 @@ def _with_pages(check: dict[str, str], side: str, spots: Iterable[Spot], pages: 
         text = pages.get(code)
         if text is None:
             placed.append(f"{code} {UNREAD}")
+            if check["outcome"] == "PASS":
+                check["outcome"] = "NOT_CHECKED"
+                check["reason"] = f"ไม่มี {code} ที่อ่านได้และยืนยันว่าเป็น Run นี้ · HOLD"
             continue
         found = [n for n, page in enumerate(text, 1)
                  if all(re.search(rf"(?<![\w.])(?<!\w-){re.escape(word)}(?![\w]|[.-]\w)", page) for word in words)]
@@ -210,7 +223,21 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
         }
     rows = opening_details(geom)
     designed = [r for r in rows if r.get("lintel") and (r["lintel"].get("design") or r["lintel"].get("post"))]
-    missing = [str(r["number"]) for r in rows if r.get("type") in {"door", "window"} and not r.get("lintel")]
+    missing: list[str] = []
+    soffits: list[str] = []
+    clashes: list[str] = []
+    for row in rows:
+        if row.get("type") not in {"door", "window"} or row.get("lintel"):
+            continue
+        number = str(row["number"])
+        over = row.get("over") or {}
+        clear = over.get("clear_mm")
+        if not over.get("beam") or clear is None or not _is_number(clear) or clear >= LINTEL_DEPTH:
+            missing.append(number)
+        elif clear < 0:
+            clashes.append(f"{number} ชน {over['beam']} {-clear:g} มม.")
+        else:
+            soffits.append(f"{number} ใช้ท้องคาน {over['beam']} อุด {clear:g} มม.")
     failed = [
         str(r["number"])
         for r in designed
@@ -221,25 +248,28 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
              if (d := r["lintel"].get("design") or {}).get("code")}
     val_b = f"{len(designed)} ช่อง ({', '.join(f'{k} {v}' for k, v in sorted(sizes.items())) or 'ตามตาราง'}) mm"
     printed = "อ้างรหัส L และ P รายช่อง ขนาดอยู่ในตาราง (mm)"
-    if failed:
+    if failed or clashes:
+        problems = ([f"ทับหลัง/เสาเอ็นไม่ผ่านเกณฑ์ {', '.join(failed[:5])}"] if failed else []) + clashes[:4]
         return {
             "ref": "REF01",
             "doc_a": "รายละเอียดทั่วไป",
             "val_a": printed,
             "doc_b": "ตารางรายช่องเปิด",
-            "val_b": f"{val_b} · ไม่ผ่าน {len(failed)} ช่อง",
+            "val_b": f"ไม่ผ่าน {len(failed) + len(clashes)} ช่อง",
             "outcome": "FAIL",
-            "reason": f"ทับหลัง/เสาเอ็นไม่ผ่านเกณฑ์: {', '.join(failed[:5])} · HOLD",
+            "reason": " · ".join([*problems, "HOLD"]),
         }
-    if missing:
+    if missing or soffits:
+        notes = [f"ขาดผลคำนวณทับหลัง {', '.join(missing[:4])}"] if missing else []
+        notes.extend(soffits[:4])
         return {
             "ref": "REF01",
             "doc_a": "รายละเอียดทั่วไป",
             "val_a": printed,
             "doc_b": "ตารางรายช่องเปิด",
-            "val_b": f"ขาดผลคำนวณ {len(missing)} ช่อง",
+            "val_b": f"ทวน {len(missing) + len(soffits)} ช่อง",
             "outcome": "WARNING",
-            "reason": f"ช่อง {', '.join(missing[:4])} ยังไม่มีผลคำนวณทับหลัง ห้ามใช้เหล็กหน้าตัวอย่างแทน",
+            "reason": " · ".join([*notes, "รอวิศวกรยืนยัน ห้ามใช้เหล็กตัวอย่างแทน"]),
         }
     return {
         "ref": "REF01",
@@ -260,7 +290,7 @@ def _check_ref02(
     artifacts = rendered_artifacts or {}
     levels, where = {}, {}
     for code in ("A6", "X3"):
-        pages = _pdf_pages(artifacts.get(code))
+        pages = _pdf_pages(artifacts.get(code), str(input_data.design_run_id))
         by_page = {n: found for n, page in enumerate(pages or (), 1) if (found := _extract_ground_levels_m(page))}
         levels[code] = sorted({z for found in by_page.values() for z in found})
         where[code] = f"{code} หน้า {_page_list(list(by_page))}" if by_page else f"{code} {UNREAD if pages is None else NOT_PRINTED}"
@@ -275,7 +305,7 @@ def _check_ref02(
             "doc_b": f"ผังบริเวณ · {where['X3']}",
             "val_b": val_b,
             "outcome": "NOT_CHECKED",
-            "reason": "ยังไม่ได้อ่านระดับดินที่พิมพ์จริงครบทั้ง A6 และ X3 จึงไม่สรุปว่าผ่าน (NOT CHECKED)",
+            "reason": "อ่านระดับดินจาก A6 และ X3 ของ Run นี้ได้ไม่ครบ ตรวจไฟล์และรหัส Run · HOLD",
         }
     agrees = set(a6_levels) == set(x3_levels)
     return {
@@ -393,6 +423,16 @@ def _check_ref20(
         }
 
     ifc_text = raw_ifc.decode("utf-8", errors="replace") if isinstance(raw_ifc, bytes) else str(raw_ifc)
+    if {key.lower() for key in _RUN_IN_IFC.findall(ifc_text)} != {str(input_data.design_run_id)}:
+        return {
+            "ref": "REF20",
+            "doc_a": "ตารางฐานราก",
+            "val_a": f"{types} · {total_piles} ต้น",
+            "doc_b": "BIM-MODEL (IfcPile)",
+            "val_b": "ตรวจรหัส Run ไม่ผ่าน",
+            "outcome": "NOT_CHECKED",
+            "reason": "ไม่มี DesignRunId หรือรหัสไม่ตรงกับ Run นี้ · HOLD",
+        }
     ifc_enums = [m.group(1).upper() for m in _IFC_PILE_RE.finditer(ifc_text)]
     if not ifc_enums:
         return {
@@ -461,12 +501,15 @@ def _check_ref22(input_data: GeneratorInput) -> dict[str, str]:
     ratios = [int(r["wind_drift_ratio"]) for r in storeys if r.get("wind_drift_ratio") is not None]
     min_ratio = f"h/{min(ratios)}" if ratios else "ไม่มีค่า"
     outcome = {True: "PASS", False: "FAIL", None: "NOT_CHECKED"}[verdict["passed"]]
+    summary = [f"{label} {len(verdict[key])}" for key, label in (
+        ("failed", "ไม่ผ่าน"), ("review", "เกินเกณฑ์ทวน"), ("unchecked", "ยังไม่ได้ตรวจ")
+    ) if verdict[key]]
     return {
         "ref": "REF22",
         "doc_a": "การเซรายชั้น",
         "val_a": f"ลมต่ำสุด {min_ratio} (เกณฑ์ทวน h/{WIND_DRIFT_REVIEW})",
         "doc_b": "X2 ข้อ 3 (ไฟล์นี้)",
-        "val_b": lateral_verdict_text(lateral)[:70],
+        "val_b": " · ".join(summary) or lateral_verdict_text(lateral),
         "outcome": outcome,
         "reason": lateral_verdict_text(lateral),
     }
@@ -613,7 +656,8 @@ def build_cross_file_reconciliation(
     """Run REF24 cross-file comparisons on the active Run and on the files that it issued."""
     checks = _compare(input_data, rendered_artifacts)
     places = _printed_places(input_data)
-    pages = {code: _pdf_pages((rendered_artifacts or {}).get(code)) for code in COMPARED_DOCUMENTS if code != "BIM-MODEL"}
+    pages = {code: _pdf_pages((rendered_artifacts or {}).get(code), str(input_data.design_run_id))
+             for code in COMPARED_DOCUMENTS if code not in {"BIM-MODEL", "A6", "X3"}}
     for check in checks:
         if check["outcome"] != "NOT_APPLICABLE":
             for side, spots in places.get(check["ref"], {}).items():
@@ -636,8 +680,13 @@ def _compare(
 
 
 def cross_file_table_rows(checks: list[dict[str, str]]) -> list[list[str]]:
+    def label(c: dict[str, str]) -> str:
+        if c["ref"] == "REF01" and c["outcome"] == "WARNING":
+            return "ต้องทวน"
+        return OUTCOME_TEXT[c["outcome"]]
+
     return [
-        [c["ref"], c["doc_a"], c["val_a"], c["doc_b"], c["val_b"], f"{OUTCOME_TEXT[c['outcome']]}: {c['reason']}"]
+        [c["ref"], c["doc_a"], c["val_a"], c["doc_b"], c["val_b"], f"{label(c)}: {c['reason']}"]
         for c in checks
     ]
 
@@ -692,6 +741,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
                     f"{t}: {s0.get('width_mm', '-')}×{s0.get('depth_mm', '-')} mm "
                     f"{s0.get('bar_count', '-')}-DB{s0.get('bar_diameter_mm', '-')}{_share([s.get('utilization') for s in segs])}{blk}"
                 )
+            else:
+                found.append(f"{t} ไม่พบใน Run นี้")
         return " · ".join(found) if found else f"รอผล Run ของแบบ {house_tag} (Run นี้ไม่พบเสารหัส {', '.join(targets)})"
 
     def fmt_beams(targets: tuple[str, ...], house_tag: str) -> str:
@@ -701,12 +752,21 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         for t in targets:
             if t in beam_by_code:
                 b = beam_by_code[t]
-                w = round(1000 * float(b.get("width_m", 0.2)))
-                d = round(1000 * float(b.get("depth_m", 0.4)))
+                if not all(_is_number(b.get(key)) for key in ("width_m", "depth_m", "top_bar_count",
+                                                                  "bottom_bar_count", "main_bar_diameter_mm")):
+                    found.append(f"{t} ขาดข้อมูลหน้าตัดหรือเหล็กเสริม")
+                    continue
+                w = round(1000 * float(b["width_m"]))
+                d = round(1000 * float(b["depth_m"]))
                 found.append(f"{t}: {w}×{d} mm บน {b.get('top_bar_count')}/ล่าง {b.get('bottom_bar_count')}-DB{b.get('main_bar_diameter_mm')}{_share(_beam_uses(b).values())}")
             elif t in rb_by_code:
                 d_rb = rb_by_code[t].get("design") or {}
+                if not all(d_rb.get(k) for k in ("width_mm", "depth_mm", "callout")):
+                    found.append(f"{t} ขาดข้อมูลหน้าตัดหรือเหล็กเสริม")
+                    continue
                 found.append(f"{t}: {d_rb.get('width_mm')}×{d_rb.get('depth_mm')} mm ({d_rb.get('callout')}){_share([d_rb.get('ratio')])}")
+            else:
+                found.append(f"{t} ไม่พบใน Run นี้")
         return " · ".join(found) if found else f"รอผล Run ของแบบ {house_tag} (Run นี้ไม่พบคาน {', '.join(targets)})"
 
     def fmt_bars(targets: tuple[str, ...], house_tag: str) -> str:
@@ -717,6 +777,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
             if segs := sorted(col_by_base.get(t) or (), key=lambda s: int(s.get("floor_number") or 0)):
                 found.append(f"{t}: " + " / ".join(
                     f"ชั้น {s.get('floor_number')} {s.get('bar_count')}-DB{s.get('bar_diameter_mm')}" for s in segs))
+            else:
+                found.append(f"{t} ไม่พบใน Run นี้")
         return " · ".join(found) if found else f"Run นี้ไม่พบเสารหัส {', '.join(targets)}"
 
     near = [(use, f"{code} {name}") for code, b in beam_by_code.items() if code == str(b.get("beam_code"))
@@ -729,11 +791,24 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
     near_txt = ", ".join(f"{name} {100 * use:.1f}%" for use, name in near[:12]) + (
         f" และอีก {len(near) - 12} รายการ" if len(near) > 12 else "")
 
-    walls_mm = sorted({round(1000 * float(w["thickness_m"])) for w in (geom.get("walls") or ()) if isinstance(w, Mapping) and w.get("thickness_m") is not None})
-    spare = f" เหลือรวมสองหน้า {min(walls_mm) - POST:g} mm สำหรับฉาบและจับเซี้ยม" if walls_mm and min(walls_mm) > POST else ""
-    wall_txt = ", ".join(f"{w} mm" for w in walls_mm) if walls_mm else "ยังไม่ระบุความหนาผนังใน Run นี้"
-
     openings = opening_details(geom) if geom.get("floors") and geom.get("openings") else []
+    # As in lintel_members, the first dimension of a post runs along the wall.
+    sections: dict[str, set[tuple[float, float]]] = {"P1": set(), "L1": set()}
+    for row in openings:
+        lintel = row.get("lintel") or {}
+        for kind, code, axis in (("post", "P1", 1), ("design", "L1", 0)):
+            part = lintel.get(kind) or {}
+            dims = part.get("section_mm") or []
+            wall = row.get("wall_mm")
+            if (part.get("code") == code and len(dims) == 2 and _is_number(dims[axis])
+                    and wall is not None and _is_number(wall)):
+                sections[code].add((float(dims[axis]), float(wall)))
+    section_notes = []
+    for code, sizes in sections.items():
+        if not sizes:
+            section_notes.append(f"{code} ไม่มีมิติรายช่อง")
+        for depth, wall_mm in sorted(sizes):
+            section_notes.append(f"{code} {depth:g} / ผนัง {wall_mm:g} มม. ต่าง {wall_mm - depth:+g} มม.")
     lintel_l5 = [
         f"{r['number']}: {((r.get('lintel') or {}).get('design') or {}).get('section_mm')} {((r.get('lintel') or {}).get('design') or {}).get('bars')}"
         for r in openings
@@ -744,12 +819,15 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
     main_brk = elec.get("main_breaker_a")
     demand_w = elec.get("total_demand_w")
     svc_type = elec.get("service_type") or (spec.get("electrical") or {}).get("service_type") or "รอระบุ"
-    feeder_txt = str(elec.get("main_feeder_cable") or elec.get("feeder_spec") or "สายเมนตามตาราง SLD / LOAD-SCHEDULE")
+    feeder_txt = str(elec.get("main_feeder_cable") or elec.get("feeder_spec") or "ยังไม่ระบุขนาดสายเมน")
+    conductor = (earthing.get("conductor") or {}) if isinstance(earthing, Mapping) else {}
+    csa = conductor.get("min_csa_mm2")
+    earth_wire = f"สายดินคำนวณขั้นต่ำ {csa:g} ตร.มม." if _is_number(csa) else "ยังไม่ระบุขนาดสายดิน"
     earth_sys = (earthing.get("system_check") or {}) if isinstance(earthing, Mapping) else {}
     earth_txt = (
-        f"{earth_sys.get('system_type', 'TN-C-S')} · R={earth_sys.get('resistance_ohm', '-')} ohm"
+        f"{earth_sys.get('system_type') or 'ยังไม่ระบุระบบ'} · R={earth_sys.get('resistance_ohm', '-')} ohm"
         if earth_sys
-        else "สายดินและหลักดินตาม SLD (รอวัดค่าความต้านทานดินหน้างาน)"
+        else "รอวัดค่าความต้านทานดินหน้างาน"
     )
 
     # Roof RB headroom & short rafters
@@ -758,8 +836,14 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         if code in rb_by_code:
             rb = rb_by_code[code]
             hr = rb.get("headroom") or {}
-            clear_txt = f"สุทธิ {hr['clear_m']:.2f} m" if hr.get("clear_m") is not None else f"ท้องคาน +{rb.get('bottom_mm', 0)/1000:.3f} m"
+            clear_txt = "ยังไม่ระบุระดับท้องคาน"
+            if _is_number(hr.get("clear_m")):
+                clear_txt = f"สุทธิ {hr['clear_m']:.2f} m"
+            elif _is_number(rb.get("bottom_mm")):
+                clear_txt = f"ท้องคาน {rb['bottom_mm']/1000:+.3f} m"
             rb_clear.append(f"{code} ({clear_txt})")
+        elif rb_clear or rb_by_code:
+            rb_clear.append(f"{code} ไม่พบใน Run นี้")
     try:
         supports_reg = roof_supports(spec) if geom.get("floors") else None
     except ValueError:
@@ -784,7 +868,23 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         c for c in circuits
         if isinstance(c, Mapping) and str(c.get("load_type") or c.get("type") or "").lower() in {"receptacle", "socket", "general_power"}
     ]
-    max_sock_va = max((float(c.get("connected_load_va") or c.get("total_load_w") or 0.0) for c in socket_ckts), default=0.0)
+    # Connected VA is not a demand in W. Report the smallest arithmetic margin, never a usable spare load.
+    voltage = elec.get("voltage_ln")
+    loaded = [float(c["connected_load_va"]) for c in socket_ckts if _is_number(c.get("connected_load_va"))]
+    socket_text = f"เต้ารับ {len(socket_ckts)} วงจร"
+    if loaded:
+        socket_text += f" · โหลดต่อวงจรสูงสุด {max(loaded):g} VA"
+    margins = []
+    for c in socket_ckts:
+        if (voltage is None or not _is_number(voltage) or voltage <= 0 or c.get("poles") != 1
+                or not _is_number(c.get("connected_load_va")) or not _is_number(c.get("breaker_a"))):
+            continue
+        margins.append((voltage * c["breaker_a"] - c["connected_load_va"], str(c.get("circuit_id") or "-")))
+    if margins and len(margins) == len(socket_ckts):
+        diff, code = min(margins)
+        socket_text += f" · {code} พิกัดลบโหลดต่ำสุด {diff:g} VA ห้ามใช้อนุมัติเพิ่มโหลด"
+    else:
+        socket_text += " · ข้อมูลเทียบพิกัดรายวงจรไม่ครบ"
     ext_count, ext_labels, has_coord_devices = _count_exterior_receptacles(spec, elec if isinstance(elec, Mapping) else {})
     if not has_coord_devices:
         ext_ref_txt = "ยังไม่มีพิกัดเต้ารับใน Run นี้ · รอวิศวกรระบุชนิดกันน้ำสำหรับเต้ารับภายนอก"
@@ -812,8 +912,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF27",
             "owner": "วิศวกรโครงสร้าง / สถาปนิก",
-            "reference": f"เสาเอ็น P1 / ทับหลัง L1 กว้าง {POST:g} mm · ผนังใน Run หนา {wall_txt}{spare}",
-            "scope": "ตัดสินความกว้างหน้าตัด P1/L1 เทียบผนังก่อ 150 mm และวิธีจับเซี้ยมฉาบเก็บผิวไม่ให้แตกร้าว ห้ามแก้หน้าตัดเองก่อนบันทึกคำตัดสิน",
+            "reference": "ขนาดขวางผนัง · " + " · ".join(section_notes),
+            "scope": "ทวนผลต่างความหนาผนังลบขนาดขวาง P1/L1 กับวิธีฉาบจับเซี้ยม ผลต่างไม่ใช่ความหนาปูนฉาบ ห้ามเปลี่ยนหน้าตัดก่อนวิศวกรยืนยัน",
             "sheets_status": "A-24, A-11 · Engineering HOLD",
         },
         {
@@ -868,7 +968,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF30-08",
             "owner": "วิศวกรไฟฟ้า",
-            "reference": f"{feeder_txt} · {earth_txt}",
+            "reference": f"{feeder_txt} · {earth_wire} · {earth_txt}",
             "scope": "ทวนขนาดสายประธาน สายต่อหลักดิน และชนิดท่อร้อยสายเมนตามมาตรฐาน วสท. 2001-56 ทั้งสองแบบ",
             "sheets_status": "SLD, LOAD-SCHEDULE, E4 · Engineering HOLD",
         },
@@ -924,7 +1024,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF39",
             "owner": "วิศวกรไฟฟ้า",
-            "reference": f"วงจรเต้ารับ {len(socket_ckts)} วงจร · โหลดสูงสุดต่อวงจร {max_sock_va:.0f} VA (ไม่ปรับขนาดสายจากภาพตัวอย่าง)",
+            "reference": socket_text,
             "scope": "ทวนกรณีใช้อุปกรณ์ไฟฟ้ากำลังสูงพร้อมกันในครัวและห้องอเนกประสงค์ เทียบพิกัดเบรกเกอร์และสายใน SLD",
             "sheets_status": "SLD, LOAD-SCHEDULE, E4 · Engineering HOLD",
         },
@@ -944,6 +1044,11 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
             "scope": "ชิ้นส่วนที่เหลือเผื่อน้อยของแบบนี้ทุกตัว ให้วิศวกรทวนน้ำหนัก สมมติฐาน และตัดสินว่าต้องเพิ่มหน้าตัดหรือไม่",
             "sheets_status": "C4, A7, STR-CALC · Engineering HOLD",
         })
+    # Keep all 13 decisions visible, but never use matching member codes from another house.
+    for packet in packets:
+        target = REF30_HOUSE.get(packet["id"])
+        if target and (not arch or other(target)):
+            packet["reference"] = other(target) or f"ยังไม่ทราบแบบบ้าน · ค่าของ Run นี้ {packet['reference']}"
     return packets
 
 

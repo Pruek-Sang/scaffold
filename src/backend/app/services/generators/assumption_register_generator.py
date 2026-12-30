@@ -18,6 +18,7 @@ from decimal import Decimal
 from hashlib import sha256
 import io
 import json
+import math
 from typing import Any
 import uuid
 from xml.sax.saxutils import escape as xml_escape
@@ -89,7 +90,7 @@ def _unwrap(val: Any) -> Any:
 
 GROUND_SOURCES = {
     "assumed_ground": "ระดับดินสมมติของระบบ ยังไม่มีผลสำรวจ",
-    "house_draft_filled_ground": "ร่างบ้านถมดินเสมอพื้นชั้นล่าง ยังไม่มีผลสำรวจ",
+    "house_draft_filled_ground": "ระดับดินถมตามร่างบ้าน ยังไม่มีผลสำรวจ",
 }
 
 
@@ -125,11 +126,20 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
         break
 
     entry = spec.get("entry_stair") or {}
-    if entry.get("ground_level_m") is not None:
-        source = str(entry.get("ground_source") or "-")
-        add("PARAM-SITE-GROUND-DATUM", "site", "ระดับดินเทียบพื้นชั้นล่าง ±0.000", entry["ground_level_m"], "m",
-            GROUND_SOURCES.get(source, source), "spec_json.entry_stair.ground_level_m",
-            "ระดับถนนและระดับดินจากผลสำรวจ", ["A2", "A6", "X3", "A-11", "PIPE-LAYOUT", "BIM-MODEL"])
+    ground = entry.get("ground_level_m")
+    has_ground = ground is not None and type(ground) in (int, float) and math.isfinite(ground)
+    source = str(entry.get("ground_source") or "").strip()
+    if entry:
+        if not has_ground or not source:
+            add("HOLD-SITE-GROUND-DATUM", "site", "ระดับดินเทียบจุดอ้างอิงโครงการ",
+                ground if has_ground else "ขาดระดับดิน", "m" if has_ground else "-",
+                "ไม่ระบุที่มาระดับดิน" if has_ground else "ร่างทางเข้าไม่มีระดับดินที่ใช้ได้",
+                "spec_json.entry_stair.ground_level_m", "ตรวจระดับและที่มาก่อนกำหนดขั้นและทางลาด",
+                ["A2", "A6", "X3", "A-11", "PIPE-LAYOUT", "BIM-MODEL"], tier="ASSUMED_HOLD")
+        else:
+            add("PARAM-SITE-GROUND-DATUM", "site", "ระดับดินเทียบจุดอ้างอิงโครงการ", ground, "m",
+                GROUND_SOURCES.get(source, source), "spec_json.entry_stair.ground_level_m",
+                "ระดับถนนและระดับดินจากผลสำรวจ", ["A2", "A6", "X3", "A-11", "PIPE-LAYOUT", "BIM-MODEL"])
         for key, name in (("target_rise_m", "ลูกตั้งเป้าหมายของบันไดทางเข้า"), ("tread_m", "ลูกนอนของบันไดทางเข้า")):
             if entry.get(key) is not None:
                 add(f"PARAM-ENTRY-STAIR-{key.split('_')[-2].upper()}", "stair", name, entry[key], "m",
@@ -181,11 +191,42 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
                     f"spec_json.architecture_geometry.ancillary_geometry.stair_shafts[{number - 1}]", action,
                     ["A-11", "C4", "BOQ-ARCH", "BIM-MODEL"], tier="ASSUMED_HOLD")
 
-    if entry and any(o.get("opening_subtype") == "entry_single_swing" for o in geometry.get("openings") or ()):
+    if entry and geometry.get("floors") and geometry.get("openings"):
+        from app.services.calculators.entry_stair import RULE
         from app.services.calculators.stair_components import entry_stairs
         from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+        from app.services.opening_register import numbers_on_walls
 
-        for row in entry_stairs(compile_plan_scene(input_data)):
+        floors = {str(f["id"]): f for f in geometry["floors"] if f.get("floor_number") == 1}
+        walls = {str(w["id"]): w for w in geometry.get("walls") or () if str(w.get("floor_id")) in floors}
+        parking = {str(r["id"]) for r in geometry.get("rooms") or () if r.get("room_type") == "parking"}
+        doors = [o for o in geometry["openings"] if o.get("opening_type") == "door"
+                 and str(o.get("wall_segment_id")) in walls and (
+                     walls[str(o["wall_segment_id"])].get("is_exterior")
+                     or parking.intersection((str(o.get("room_id")), str(o.get("connects_to_room_id")))))]
+        target = entry.get("target_rise_m")
+        complete = (entry.get("rule") == RULE and has_ground and target is not None and type(target) in (int, float)
+                    and math.isfinite(target) and target > 0)
+        flights = {}
+        if complete and any(o.get("opening_subtype") == "entry_single_swing" for o in doors):
+            flights = {r["opening_id"]: r for r in entry_stairs(compile_plan_scene(input_data))}
+        tags = numbers_on_walls(geometry) if doors else {}
+        for door in doors:
+            key = str(door["id"])
+            tag = tags.get(key, "ไม่ระบุรหัส")
+            row = flights.get(key)
+            if row:
+                offset = round(1000 * (row["floor_m"] - row["platform_m"]))
+                note = f"{row['code']} ต่าง {offset:+d} มม."
+                basis = "พื้นในลบระดับชานจากแบบจำลอง"
+            else:
+                note = "ยังไม่พบชานรายประตู"
+                basis = "ต้องทวนทางเข้าจากที่จอดรถ" if not walls[str(door["wall_segment_id"])].get("is_exterior") else "ขาดระดับเชื่อมทางเข้า"
+            add(f"ENTRY-{tags.get(key, key)}-ACCESS", "stair", f"{tag} ระดับทางเข้า", note, "-",
+                basis, f"spec_json.architecture_geometry.openings[id={key}]",
+                "ทวนธรณี ทางลาดและพื้นที่เปิดบานก่อนกำหนดขั้น", ["A-11", "A6", "FLR-PLAN-PDF", "BIM-MODEL"],
+                tier="ASSUMED_HOLD")
+        for row in flights.values():
             if row["steps"]:
                 add(f"STAIR-{row['code']}-STRUCTURE", "stair", f"{row['code']} เหล็กเสริมและดินรองรับบันไดทางเข้า",
                     "ยังไม่ได้คำนวณ", "-", "แบบจำลองมีขนาดและปริมาตรคอนกรีตเท่านั้น",

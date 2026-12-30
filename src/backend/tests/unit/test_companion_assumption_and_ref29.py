@@ -12,6 +12,7 @@ import pymupdf
 from pypdf import PdfReader
 import pytest
 
+from app.services.calculators.entry_stair import entry_basis
 from app.services.calculators.estimate_reference import (
     preliminary_basis,
     preliminary_price_data,
@@ -304,6 +305,31 @@ def test_design_values_come_from_the_run_and_a_missing_value_gets_no_row():
     rows = {row["id"]: row for row in build_assumption_register_payload(data)["parameters"]}
     assert rows["PARAM-SITE-GROUND-DATUM"]["value"] == -0.42
     assert rows["PARAM-SITE-GROUND-DATUM"]["source_field"] == "spec_json.entry_stair.ground_level_m"
+    assert "จุดอ้างอิงโครงการ" in rows["PARAM-SITE-GROUND-DATUM"]["name_th"]
+    # A filled-ground datum of zero is independent of the indoor finished floor.
+    for floor_level_m in (0.0, 0.5):
+        data.spec_json["entry_stair"] = entry_basis(floor_level_m, {"site": {"datum": "WCS_FILLED_GROUND"}})
+        ground = next(row for row in build_assumption_register_payload(data)["parameters"]
+                      if row["id"] == "PARAM-SITE-GROUND-DATUM")
+        assert ground["value"] == 0.0
+        assert "พื้นชั้นล่าง" not in ground["name_th"] + ground["source"]
+        assert "ดินถม" in ground["source"] and "ยังไม่มีผลสำรวจ" in ground["source"]
+    for invalid in (None, float("inf"), True, 0.0):
+        data.spec_json["entry_stair"] = {"rule": "SCAFFOLD-ENTRY-STAIR/1", "ground_level_m": invalid}
+        params = {r["id"]: r for r in build_assumption_register_payload(data)["parameters"]}
+        hold = params["HOLD-SITE-GROUND-DATUM"]
+        assert hold["tier"] == "ASSUMED_HOLD" and "PARAM-SITE-GROUND-DATUM" not in params
+        assert hold["value"] == (0.0 if type(invalid) is float and invalid == 0 else "ขาดระดับดิน")
+    data.spec_json["architecture_geometry"] = {
+        "floors": [{"id": "f", "floor_number": 1, "level_z_m": 0.50}],
+        "rooms": [{"id": "park", "room_type": "parking"}],
+        "walls": [{"id": "w", "floor_id": "f", "is_exterior": False, "end_x_m": 10}],
+        "openings": [{"id": name, "opening_type": "door", "wall_segment_id": "w", "width_m": 0.9,
+                      "position_along_wall_m": pos, "connects_to_room_id": name}
+                     for name, pos in [("park", 1), ("bed", 3)]]}
+    review, = [r for r in build_assumption_register_payload(data)["parameters"] if r["id"].endswith("-ACCESS")]
+    assert "ที่จอดรถ" in review["source"] and review["tier"] == "ASSUMED_HOLD"
+    assert "id=park" in review["source_field"] and "ยังไม่พบชาน" in review["value"]
     assert (rows["PARAM-SITE-LOT-AREA"]["value"], rows["PARAM-SITE-LOT-AREA"]["tier"]) == (88.0, "PROJECT_INPUT")
     assert rows["PARAM-SOIL-BEARING"]["value"] == 50.0
     del data.calc_results["civil"]["civil_v2"]["profile"]["soil"]["allowable_bearing_kpa"]
