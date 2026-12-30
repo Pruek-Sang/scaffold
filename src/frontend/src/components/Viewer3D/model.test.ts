@@ -169,7 +169,8 @@ describe("3D coordination", () => {
     );
     const point = siteNodeGeometry({ ...node, level_m: 0 });
     expect(size(point)[2]).toBeCloseTo(0.16);
-    expect(new Set(Object.values(pipeTints)).size).toBe(4);
+    expect(new Set(Object.values(pipeTints)).size).toBe(5);
+    expect(pipeTints.storm).toBeTruthy();
   });
   it("shows an outdoor unit at its catalogue size with its pipes on one switch", () => {
     const s = sample();

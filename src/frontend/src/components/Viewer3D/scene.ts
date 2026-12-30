@@ -92,7 +92,7 @@ export interface CoolingUnit extends Position {
 export interface SiteNode {
   id: string;
   design_run_id?: string;
-  system?: "supply" | "drain" | "vent";
+  system?: "supply" | "drain" | "vent" | "storm";
   kind?: string;
   /** Plan size and levels of a body whose size is in the run. */
   diameter_m?: number;
@@ -228,7 +228,7 @@ export interface Scene {
       shared?: boolean;
     })[];
     site_routes?: (CoordinationRoute & {
-      system: "supply" | "drain" | "vent";
+      system: "supply" | "drain" | "vent" | "storm";
     })[];
     site_nodes?: SiteNode[];
     cooling_units?: CoolingUnit[];
@@ -274,7 +274,8 @@ export function invalidRoutes(
     return true;
   const anchors = new Map(nodes.map((n) => [n.id, n] as const));
   for (const route of s.layers.site_routes ?? []) {
-    if (!["supply", "drain", "vent"].includes(route.system)) return true;
+    if (!["supply", "drain", "vent", "storm"].includes(route.system))
+      return true;
     for (const id of [route.from, route.to]) {
       const anchor = anchors.get(id);
       if (
@@ -513,6 +514,7 @@ const pipeSystems: Record<string, string> = {
   drain: "น้ำทิ้ง",
   soil: "น้ำโสโครก",
   vent: "ท่ออากาศ",
+  storm: "น้ำฝน",
 };
 /** Read a picked house pipe with the values that BOQ-SAN lists under the same ID. */
 export function describePipe(s: Scene, pipe: HousePipe) {

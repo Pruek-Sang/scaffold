@@ -33,7 +33,9 @@ Box = tuple[float, float, float, float]
 
 ATTRS = {"ITEM_ID": "item_id", "TAG": "item_id", "TYPE": "item_type", "NAME": "name", "ROOM": "room_id",
          "LEVEL_M": "level_m", "STATUS": "source_status"}
-PIPE_LAYERS = {"supply": "P-PIPE-CW", "drain": "P-PIPE-SAN", "vent": "P-PIPE-VNT"}
+PIPE_LAYERS = {"supply": "P-PIPE-CW", "drain": "P-PIPE-SAN", "vent": "P-PIPE-VNT",
+               # Rain shares the drain layer of the office standard. Its codes and tables keep it apart.
+               "storm": "P-PIPE-SAN"}
 SQUARE = {"grease_trap", "water_meter", "rack"}
 TEXT_MM, ROW_MM, PAD_MM, SYMBOL_MM = 2.5, 4.6, 14.0, 1.6
 NORTH_M = 2.8  # The strip beside the plan for the north arrow, in metres of the house.
@@ -95,7 +97,8 @@ def _site_plan(input_data: GeneratorInput, ground: Mapping[str, Any]) -> Plan | 
     works = drafted_site_works(register)
     if not works or not works.get("parts"):
         return None
-    plan = Plan("P-SITE.dxf", "P-501", "ผังน้ำดี น้ำทิ้ง และท่ออากาศนอกบ้าน", "SITE WATER AND DRAINAGE", ground,
+    title = "ผังน้ำดี น้ำทิ้ง น้ำฝน และท่ออากาศนอกบ้าน" if works.get("storm") else "ผังน้ำดี น้ำทิ้ง และท่ออากาศนอกบ้าน"
+    plan = Plan("P-SITE.dxf", "P-501", title, "SITE WATER AND DRAINAGE", ground,
                 "P-ANNO", "P-FIXT", lot=True, room_names=False)
     plan.items = [{"id": n["id"], "kind": n["kind"], "name": n["name"], "x": n["x_m"], "y": n["y_m"], "z": n["level_m"],
                    "size": n.get("diameter_m") or n.get("side_m"), "square": bool(n.get("side_m")) or n["kind"] in SQUARE}
