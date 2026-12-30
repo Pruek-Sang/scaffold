@@ -109,7 +109,7 @@ def draw_mechanical_page(
         c, w, h, project_name=input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT",
         project_code=input_data.project_code or "-", drawing_title_th=page["thai"], drawing_title_en=page["english"],
         scale_text=f"1:{scale}", sheet_no=sheet_no, sheet_tag="A3P" if portrait else "A3L",
-        status_text=status, short_ref=short_audit_ref(audit_tag), plan_width_ratio=0.56, show_side_panel=True)
+        status_text=status, short_ref=short_audit_ref(audit_tag), plan_width_ratio=0.56, show_side_panel=True, reserve_house_locator=True)
     loc_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, input_data.dxf_composition)
     ac_codes = [str(u["mark"]) for u in [*page["units"], *page["outside"]] if u.get("mark")]
     draw_chrome_house_locator(

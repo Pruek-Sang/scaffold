@@ -473,7 +473,7 @@ def _begin(
         c, w, h, project_name=input_data.project_name, project_code=input_data.project_code,
         drawing_title_th=title_th, drawing_title_en=title_en, scale_text=scale, sheet_no=sheet_no,
         sheet_tag="A3P" if h > w else "A3L", status_text=status, short_ref=short_audit_ref(header["audit_tag"]),
-        show_side_panel=False)
+        show_side_panel=False, reserve_house_locator=True)
     loc_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, input_data.dxf_composition)
     draw_chrome_house_locator(
         c, (w, h), loc_ctx, sheet_no=sheet_no,

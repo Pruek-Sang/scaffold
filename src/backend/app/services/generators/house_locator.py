@@ -26,16 +26,11 @@ from typing import Any
 from uuid import UUID
 
 from reportlab.lib import colors
-from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.generators.pdf_design_system import (
-    GO_ENG_SIDEBAR_WIDTH_MM,
-    SHEET_BORDER_INSET_MM,
-    SheetTypography,
-)
+from app.services.generators.pdf_design_system import house_locator_rect
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
 Point2D = tuple[float, float]
@@ -703,22 +698,7 @@ def draw_chrome_house_locator(
     standard_scope_note: str | None = None,
 ) -> dict[str, Any]:
     """Place a collision-free House Locator inside the unused right slot of the sheet's top header strip."""
-    page_w, page_h = page_size
-    typo = SheetTypography.for_page(page_size)
-    k = typo.scale_factor
-    inset = SHEET_BORDER_INSET_MM * mm
-    header_h = 14.0 * k * mm
-    header_y = page_h - inset - header_h
-    is_portrait = page_h > page_w
-    if is_portrait:
-        # Leave right 33% clear for status pill
-        right_edge = page_w - inset - (page_w - 2.0 * inset) * 0.33 - 2.0 * mm
-        loc_w = 54.0 * k * mm
-    else:
-        sidebar_w = GO_ENG_SIDEBAR_WIDTH_MM * k * mm
-        right_edge = page_w - inset - sidebar_w - 2.0 * k * mm
-        loc_w = 84.0 * k * mm
-    box_rect = (right_edge - loc_w, header_y + 1.0 * k * mm, loc_w, header_h - 2.0 * k * mm)
+    box_rect = house_locator_rect(page_size)
     return draw_house_locator(
         c,
         box_rect,

@@ -1247,6 +1247,26 @@ def _draw_fitted_lines(
     return cur_y
 
 
+def house_locator_rect(page_size: tuple[float, float]) -> tuple[float, float, float, float]:
+    """Shared header bounds so the sheet title and locator use disjoint slots."""
+    page_w, page_h = page_size
+    typo = SheetTypography.for_page(page_size)
+    k = typo.scale_factor
+    inset = SHEET_BORDER_INSET_MM * mm
+    header_h = 14.0 * k * mm
+    header_y = page_h - inset - header_h
+    is_portrait = page_h > page_w
+    if is_portrait:
+        # Leave right 33% clear for status pill
+        right_edge = page_w - inset - (page_w - 2.0 * inset) * 0.33 - 2.0 * mm
+        loc_w = 54.0 * k * mm
+    else:
+        sidebar_w = GO_ENG_SIDEBAR_WIDTH_MM * k * mm
+        right_edge = page_w - inset - sidebar_w - 2.0 * k * mm
+        loc_w = 84.0 * k * mm
+    return (right_edge - loc_w, header_y + 1.0 * k * mm, loc_w, header_h - 2.0 * k * mm)
+
+
 def draw_go_eng_hybrid_sheet_chrome(
     c: Canvas,
     page_w: float,
@@ -1264,6 +1284,7 @@ def draw_go_eng_hybrid_sheet_chrome(
     date_str: str | None = None,
     plan_width_ratio: float = 0.56,
     show_side_panel: bool = True,
+    reserve_house_locator: bool = False,
 ) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float], SheetTypography]:
     """Draw GO-Engineering Hybrid Sheet Chrome (Zero diagonal watermarks, Extra-Large >=10pt).
 
@@ -1296,6 +1317,19 @@ def draw_go_eng_hybrid_sheet_chrome(
 
     header_h = 14.0 * k * mm
 
+    def fit_header_title(line: str, width: float) -> str:
+        size = typo.sheet_title
+        if reserve_house_locator:
+            left = house_locator_rect((page_w, page_h))[0]
+            width = min(width, left - inset - 10.0 * k * mm)
+            size = max(typo.min_label, min(size, (width - 0.1) / c.stringWidth(line, bold, 1)))
+            c.setFont(bold, size)
+        if c.stringWidth(line, bold, size) > width:
+            line = drawing_title_en
+        while len(line) > 8 and c.stringWidth(line, bold, size) > width:
+            line = line[:-2] + "…"
+        return line
+
     if is_portrait:
         tb_h = 44.0 * k * mm
         header_y = page_h - inset - header_h
@@ -1317,10 +1351,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         c.setFillColor(INK_PRIMARY)
         title_line = f"{drawing_title_th}  |  {drawing_title_en}"
         max_title_w = (page_w - 2.0 * inset) * 0.66 - 9 * k * mm
-        if c.stringWidth(title_line, bold, typo.sheet_title) > max_title_w:
-            title_line = drawing_title_en
-        while len(title_line) > 8 and c.stringWidth(title_line, bold, typo.sheet_title) > max_title_w:
-            title_line = title_line[:-2] + "…"
+        title_line = fit_header_title(title_line, max_title_w)
         c.drawString(inset + 7.5 * k * mm, header_y + header_h * 0.34, title_line)
 
         # Top-right clean status pill (solid tint, zero alpha)
@@ -1505,10 +1536,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         c.setFillColor(INK_PRIMARY)
         title_line = f"{drawing_title_th}  |  {drawing_title_en}"
         max_tw = (main_right - inset) - 12.0 * k * mm
-        if c.stringWidth(title_line, bold, typo.sheet_title) > max_tw:
-            title_line = drawing_title_en
-        while len(title_line) > 8 and c.stringWidth(title_line, bold, typo.sheet_title) > max_tw:
-            title_line = title_line[:-2] + "…"
+        title_line = fit_header_title(title_line, max_tw)
         c.drawString(inset + 7.5 * k * mm, header_y + header_h * 0.34, title_line)
 
         # Right Vertical Sidebar container

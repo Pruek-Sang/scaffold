@@ -22,7 +22,7 @@ from app.services.generators.house_locator import (
     emit_dxf_house_locator,
 )
 from app.services.generators.opening_detail_sheet_generator import OpeningDetailSheetGenerator
-from app.services.generators.pdf_design_system import draw_go_eng_hybrid_sheet_chrome
+from app.services.generators.pdf_design_system import draw_go_eng_hybrid_sheet_chrome, house_locator_rect
 
 
 def _sample_spec_and_calc() -> tuple[dict, dict]:
@@ -295,3 +295,20 @@ def test_the_strip_prints_whole_codes_and_counts_the_rest():
         printed = re.findall(r"L01-[A-Z0-9-]*", text)
         assert set(printed) <= set(codes), text
         assert f"+{len(codes) - len(printed)}" in text or f"{len(codes)} จุด" in text, text
+
+@pytest.mark.parametrize("size", [portrait(A3), landscape(A3)])
+def test_bathroom_title_keeps_both_languages_clear_of_locator(size):
+    buf = io.BytesIO()
+    c = pdf_canvas.Canvas(buf, pagesize=size)
+    draw_go_eng_hybrid_sheet_chrome(
+        c, *size, project_name="Test", project_code="LOC", sheet_no="SN-01", scale_text="1:25",
+        drawing_title_th="รูปผนังภายในห้องน้ำ", drawing_title_en="BATHROOM WALL ELEVATIONS",
+        reserve_house_locator=True,
+    )
+    c.save()
+    left, bottom, _, height = house_locator_rect(size)
+    with pymupdf.open(stream=buf.getvalue(), filetype="pdf") as pdf:
+        header = pymupdf.Rect(0, size[1] - bottom - height, left, size[1] - bottom)
+        text = pdf[0].get_text(clip=header)
+        assert "รูปผนังภายใน" in text and "BATHROOM WALL ELEVATIONS" in text
+        assert all(w[2] < left for w in pdf[0].get_text("words") if w[4] == "ELEVATIONS" and w[1] < header.y1)
