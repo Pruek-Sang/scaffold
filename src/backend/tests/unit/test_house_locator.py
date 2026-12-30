@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from uuid import uuid4
 
 import ezdxf
@@ -13,9 +14,11 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.house_locator import (
+    LocatorTarget,
     build_house_locator_context,
     draw_chrome_house_locator,
     draw_house_locator,
+    with_printed_codes,
     emit_dxf_house_locator,
 )
 from app.services.generators.opening_detail_sheet_generator import OpeningDetailSheetGenerator
@@ -89,15 +92,21 @@ def _sample_spec_and_calc() -> tuple[dict, dict]:
                 "beams_v2": [
                     {"beam_code": "GB-01", "floor_number": 1, "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 5.5, "end_y_m": 0.0},
                 ],
-                "stairs": [
+                "stair_shafts": [
                     {
-                        "id": "ST1",
-                        "flights": [
-                            {"treads": [{"vertices_mm": [[3500, 1000, 180], [4600, 1000, 180], [4600, 3200, 1600], [3500, 3200, 1600]]}]},
-                        ],
-                        "landings": [
-                            {"vertices_mm": [[3500, 3200, 1600], [5700, 3200, 1600], [5700, 4300, 1600], [3500, 4300, 1600]]},
-                        ],
+                        "id": "shaft-1",
+                        "floor_id": "f1",
+                        "bottom_floor_number": 1,
+                        "properties": {
+                            "stair_geometry": {
+                                    "flights": [
+                                        {"treads": [{"vertices_mm": [[3500, 1000, 180], [4600, 1000, 180], [4600, 3200, 1600], [3500, 3200, 1600]]}]},
+                                    ],
+                                    "landings": [
+                                        {"vertices_mm": [[3500, 3200, 1600], [5700, 3200, 1600], [5700, 4300, 1600], [3500, 4300, 1600]]},
+                                    ],
+                            },
+                        },
                     }
                 ],
             },
@@ -208,6 +217,18 @@ def test_house_locator_modes_and_zero_chrome_collision():
                 assert hb[3] <= body_top_pymupdf + 1.0
 
 
+def test_a_target_is_shown_on_its_own_floor_and_unknown_positions_are_not_guessed():
+    spec, calc = _sample_spec_and_calc()
+    spec["architecture_geometry"]["openings"].append({"id": "op-x", "opening_type": "door", "wall_segment_id": "w1"})
+    ctx = build_house_locator_context(spec, calc)
+    assert "op-x" not in ctx.targets_by_code
+    ctx = with_printed_codes(ctx, {"op-d1": "D01"})
+    assert [t.code for t in ctx.targets_by_code["op-d1"]] == ["D01"]
+    c = pdf_canvas.Canvas(io.BytesIO(), pagesize=landscape(A3))
+    receipt = draw_house_locator(c, (20, 20, 200, 130), ctx, sheet_no="A-11/5", floor_number=2, target_codes=["shaft-1"])
+    assert (receipt["mode"], receipt["floor_number"], receipt["target_codes"]) == ("located", 1, ["ST1"])
+
+
 def test_dxf_house_locator_roundtrip():
     spec, calc = _sample_spec_and_calc()
     ctx = build_house_locator_context(spec, calc)
@@ -242,3 +263,35 @@ async def test_a11_opening_generator_attaches_house_locator_receipts():
     res = await OpeningDetailSheetGenerator().generate(inp)
     assert res.metadata["house_locators"]
     assert res.metadata["house_locators"][0]["mode"] == "located"
+
+
+def test_a_note_for_the_whole_house_is_printed_in_full() -> None:
+    note = "มาตรฐานงอเหล็ก ระยะฝัง และระยะทาบ ใช้กับโครงสร้าง ค.ส.ล. ทั้งหลัง"
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+    receipt = draw_chrome_house_locator(c, landscape(A3), build_house_locator_context({}), sheet_no="S-17-01",
+                                        floor_number=None, standard_scope_note=note)
+    c.save()
+    assert receipt["mode"] == "standard_scope"
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+        assert "".join(note.split()) in "".join(doc[0].get_text().split())
+
+
+def test_the_strip_prints_whole_codes_and_counts_the_rest():
+    """A code cut in the middle can be read as another one, so the strip never shortens a name."""
+    codes = [f"L01-LAV-{n:02d}" for n in range(1, 9)]
+    ctx = build_house_locator_context(*_sample_spec_and_calc())
+    targets = [LocatorTarget(code=code, kind="point", floor_number=1, points_m=((0.5 * n, 1.0),))
+               for n, code in enumerate(codes, start=1)]
+    for box in ((20, 20, 160, 110), (20, 20, 120, 32), (20, 20, 90, 30)):
+        buf = io.BytesIO()
+        c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
+        rec = draw_house_locator(c, box, ctx, sheet_no="T-1", floor_number=1, explicit_targets=targets)
+        c.save()
+        assert rec["highlighted_count"] == len(codes)
+        with pymupdf.open(stream=buf.getvalue(), filetype="pdf") as doc:
+            text = " ".join(doc[0].get_text().split())
+        assert "…" not in text
+        printed = re.findall(r"L01-[A-Z0-9-]*", text)
+        assert set(printed) <= set(codes), text
+        assert f"+{len(codes) - len(printed)}" in text or f"{len(codes)} จุด" in text, text

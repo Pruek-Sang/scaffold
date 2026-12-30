@@ -85,11 +85,12 @@ def _extract_pdf_text(data: bytes) -> str:
     return "\n".join(pages_text)
 
 
-# The 30 issued documents. The optional drawing archive has its own delivery check.
+# The 31 issued documents. The optional drawing archive has its own delivery check.
 _DOCUMENT_FORMATS = {
     **dict.fromkeys((
         "A-00", "A-11", "A-12", "A-24", "A2", "A6", "A7", "C3", "C4", "E3", "E4",
         "FLR-PLAN-PDF", "OWNER-SUMMARY", "PIPE-LAYOUT", "PUMP-CALC", "SLD", "STR-CALC", "X2", "X3",
+        "ASSUMPTION-REGISTER",
     ), "pdf"),
     **dict.fromkeys((
         "A3", "A4", "BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN",
@@ -150,7 +151,7 @@ async def test_individual_document_readback(
     from tests.api.test_brief_configuration import _pilot_turn
     from tests.integration.test_phase28h_design_run_roundtrip import _run_design
 
-    assert len(EXPECTED_CODES) == 30
+    assert len(EXPECTED_CODES) == 31
     check_delivery_registry(DOCUMENT_GENERATORS)
     project = await project_factory(name="MUJI right individual document readback")
     project_id = project["id"]

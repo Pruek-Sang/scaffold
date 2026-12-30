@@ -83,6 +83,7 @@ AVAILABLE_DOCUMENTS: list[dict[str, str]] = [
     {"code": "A-11", "name": "Door & Window Graphic Schedule PDF"},
     {"code": "A-12", "name": "3D Cutaway Plans & Stair Diagram PDF"},
     {"code": "A-24", "name": "Standard Stiffener Column & Lintel Detail PDF"},
+    {"code": "ASSUMPTION-REGISTER", "name": "Assumptions & Price Sources PDF"},
     {"code": "BIM-MODEL", "name": "3D BIM Model (IFC4)"},
 ]
 

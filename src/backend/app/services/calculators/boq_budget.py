@@ -97,9 +97,6 @@ def _nearest_pipe_code(material: Any, diameter_mm: Any, fallback_code: str) -> t
                     for (mat, dn), series in SIZES.items() if mat == material]
         if same_mat:
             return min(same_mat, key=lambda pair: (pair[0], pair[1]))[1], False
-        any_mat = [(abs(float(dn) - target), series.price_code) for (_, dn), series in SIZES.items()]
-        if any_mat:
-            return min(any_mat, key=lambda pair: (pair[0], pair[1]))[1], False
     return fallback_code, False
 
 
@@ -125,9 +122,9 @@ def _unbilled_rate(
             "unbilled.short_column": "เฉพาะคอนกรีต ไม่รวมแบบหล่อและเหล็กเสริม",
             "unbilled.porch": "เฉพาะคอนกรีต ไม่รวมแบบหล่อ เหล็กเสริม และผิว",
         }.get(ref, "คิดตามปริมาณสุทธิจากแบบ")
-    if ref in book["site_pipes"] or (ref == "unbilled.site_storm" and book.get("auto_comparable")):
+    if ref in book["site_pipes"]:
         basis = "ความยาวแนวแกน ไม่รวมข้อต่อและงานขุด"
-        default_mat, default_dn, default_code = book["site_pipes"].get(ref) or ["PVC", 100, "SAN-PVC-4"]
+        default_mat, default_dn, default_code = book["site_pipes"][ref]
         rate_code = default_code
         if book.get("auto_comparable") and site_pipes:
             key = ref.removeprefix("unbilled.")
@@ -192,12 +189,6 @@ def _unbilled_rate(
         item = book["accessories"][ref]
         return dict(shared, code=item["code"], source=item["source"], url=item["url"], note=item["note"],
                     material=Decimal(item["material"]), labor=Decimal(item["labor"])), item["note"]
-    if ref == "unbilled.site_storm_chamber" and ref not in book["rates"] and book.get("auto_comparable"):
-        chamber = book["rates"]["unbilled.site_chamber"]
-        return dict(shared, code="STORM-CHAMBER-600", source=chamber["source"] + " (เทียบบ่อพักน้ำฝน RC-xx)",
-                    url=chamber["url"], note=chamber["note"],
-                    material=Decimal(chamber["material"]), labor=Decimal(chamber["labor"])), (
-            "เทียบบ่อพักคอนกรีต 60×60 ซม. สำหรับบ่อพักน้ำฝน RC-xx ไม่รวมฝาตะแกรงและงานขุด")
     item = book["rates"][ref]
     if book.get("auto_comparable") and "vat_basis" in item:
         shared["vat_basis"] = item["vat_basis"]
@@ -413,14 +404,8 @@ def _equipment_lines(
         for key, name, item in (("spd", "อุปกรณ์กันไฟกระชาก", surge), ("breaker", "เบรกเกอร์ของ SPD", surge["breaker"])):
             rate = book["surge"].get(item["model"])
             if rate is None:
-                if not auto_comparable or not book["surge"]:
-                    gaps.append(f"surge.{key}")
-                    continue
-                fallback_model = next(iter(book["surge"]))
-                rate = book["surge"][fallback_model]
-                lines.append((dict(ref=f"surge.{key}", name=f"{name} {item['name']}", quantity=1, unit="each"),
-                              price(fallback_model, rate, Decimal(rate["amount"]), Decimal(0), tier="AUTO_COMPARABLE"),
-                              f"หนึ่งชุดที่ตู้เมนตาม SLD · เทียบเคียงรุ่น {fallback_model} รอใบเสนอราคา"))
+                # Another model is another device or rating, so its price says nothing about this one.
+                gaps.append(f"surge.{key}")
                 continue
             lines.append((dict(ref=f"surge.{key}", name=f"{name} {item['name']}", quantity=1, unit="each"),
                           price(item["model"], rate, Decimal(rate["amount"]), Decimal(0)),
@@ -623,6 +608,10 @@ def _frame_special_members(spec: dict[str, Any], roof_id: str) -> list[dict[str,
     return found
 
 
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _auto_comparable_pending(
     row: dict[str, Any], source: dict[str, Any], spec: dict[str, Any],
     rate: Callable[[str], dict[str, Any]], local: dict[str, dict[str, Any]],
@@ -659,7 +648,7 @@ def _auto_comparable_pending(
         return None
 
     if kind == "branch_breaker" or section == "branch_protection":
-        prot = source.get("required_protection") if isinstance(source.get("required_protection"), dict) else {}
+        prot = _mapping(source.get("required_protection"))
         is_mcb = str(prot.get("type") or "").upper() == "MCB" or prot.get("requires_rcd") is False
         code = "ELEC-MCB-1P" if is_mcb else "ELEC-RCBO-DIN"
         rating = prot.get("rating_a")
@@ -667,7 +656,7 @@ def _auto_comparable_pending(
         return rate(code), f"เทียบราคาอัตโนมัติสำหรับอุปกรณ์ป้องกัน ({label}) รอใบเสนอราคาตรงพิกัด"
 
     if kind == "distribution_panel" or section == "panel":
-        req = source.get("required_rating") if isinstance(source.get("required_rating"), dict) else {}
+        req = _mapping(source.get("required_rating"))
         phases = req.get("phase_count")
         panel_book = panel_price_snapshot()
         key = "ELEC-MDB-3PH-40A" if phases == 3 else "ELEC-MDB-1PH-80A"
@@ -679,7 +668,7 @@ def _auto_comparable_pending(
         ), f"เทียบราคาอัตโนมัติจากตู้เมนเทียบเคียง ({key}) รอใบเสนอราคาตรงรุ่นและพิกัด"
 
     if kind == "air_conditioner":
-        req = source.get("required_rating") if isinstance(source.get("required_rating"), dict) else {}
+        req = _mapping(source.get("required_rating"))
         btu = req.get("btu")
         if isinstance(btu, (int, float)) and btu > 0:
             nearest = min((9000, 12000, 18000), key=lambda x: abs(x - float(btu)))
@@ -694,7 +683,7 @@ def _auto_comparable_pending(
         return rate("HVAC-AC-12K"), "เทียบราคาอัตโนมัติจากเครื่องปรับอากาศ 12,000 BTU รอยืนยันขนาด BTU"
 
     if kind == "pump":
-        req = source.get("required_rating") if isinstance(source.get("required_rating"), dict) else {}
+        req = _mapping(source.get("required_rating"))
         watts = req.get("power_w")
         code = "C2066" if isinstance(watts, (int, float)) and watts <= 300 else "C2067"
         if code in local:
@@ -733,7 +722,9 @@ def _auto_comparable_pending(
             ids = source.get("quantity_source_ids") or []
             areas = [float(openings[k]["width_m"]) * float(openings[k]["height_m"])
                      for k in ids if k in openings and openings[k].get("width_m") and openings[k].get("height_m")]
-            avg_m2 = Decimal(str(round(sum(areas) / len(areas), 3))) if areas else Decimal("1.50")
+            if not ids or len(areas) != len(ids):
+                return None  # A window without its size has no price per piece.
+            avg_m2 = Decimal(str(round(sum(areas) / len(areas), 3)))
             price["material"] = (price["material"] * avg_m2).quantize(_CENT, rounding=ROUND_HALF_UP)
             price["labor"] = (price["labor"] * avg_m2).quantize(_CENT, rounding=ROUND_HALF_UP)
             return price, f"เทียบราคาอัตโนมัติจากหน้าต่างอะลูมิเนียมเฉลี่ย {avg_m2} ตร.ม./บาน รอใบเสนอราคาตรงขนาด"
@@ -786,13 +777,13 @@ def _auto_comparable_pending(
         return rate("ARCH-WALL-AAC-150"), "เทียบราคาอัตโนมัติงานก่อผนัง 150 มม. รอใบเสนอราคา"
 
     if section == "wiring" and unit == "m":
-        sizes = {2.5: "ELEC-THW-25", 4: "ELEC-THW-40", 10: "ELEC-THW-10", 16: "ELEC-THW-16"}
+        sizes: dict[float, str] = {2.5: "ELEC-THW-25", 4: "ELEC-THW-40", 10: "ELEC-THW-10", 16: "ELEC-THW-16"}
         try:
             area = float(catalog_code.removeprefix("ELEC-CABLE-THW-").removesuffix("MM2"))
         except ValueError:
-            area = 2.5
-        nearest = min(sizes, key=lambda a: (abs(area - a), -a))
-        return rate(sizes[nearest]), f"เทียบราคาสาย THW {nearest:g} ตร.มม. ต่อเมตร"
+            return None  # A wire without its size has no comparable.
+        wire = min(sizes, key=lambda a: (abs(area - a), -a))
+        return rate(sizes[wire]), f"เทียบราคาสาย THW {wire:g} ตร.มม. ต่อเมตร"
     if section == "conduit" and unit == "m":
         equipment = spec.get("equipment_price_reference") or equipment_price_snapshot(5)
         if not (equipment.get("communication") or {}).get("conduit"):
@@ -809,11 +800,9 @@ def _auto_comparable_pending(
         return rate("SAN-PVC-2"), "เทียบราคาอัตโนมัติงานท่อสุขาภิบาล รอใบเสนอราคา"
 
     if section == "fixtures":
-        price = rate("SAN-FIXT-SET")
-        if unit == "each":
-            price["material"] = (price["material"] / Decimal(4)).quantize(_CENT, rounding=ROUND_HALF_UP)
-            price["labor"] = (price["labor"] / Decimal(4)).quantize(_CENT, rounding=ROUND_HALF_UP)
-        return price, "เทียบราคาอัตโนมัติชุดสุขภัณฑ์ระดับกลาง รอใบเสนอราคาตรงรุ่น"
+        if unit != "room":
+            return None  # The book prices a set for one room. A share of it is not the price of one fixture.
+        return rate("SAN-FIXT-SET"), "เทียบราคาอัตโนมัติชุดสุขภัณฑ์ระดับกลาง รอใบเสนอราคาตรงรุ่น"
 
     return None
 
@@ -852,8 +841,8 @@ def _build_pricing_summary(
     for item in amounts:
         key = (item["code"], item["unit"], item["unit_price_thb"], item["vat_basis"], item["source"],
                item.get("url") or "", item["version"])
-        bucket = grouped.get(key)
-        if bucket is None:
+        group = grouped.get(key)
+        if group is None:
             grouped[key] = {
                 "code": item["code"], "group": item["group"], "unit": item["unit"],
                 "unit_price_thb": item["unit_price_thb"], "material_thb": item["material_thb"],
@@ -864,9 +853,9 @@ def _build_pricing_summary(
                 "total_price_thb": float(item["total_price_thb"]),
             }
         else:
-            bucket["line_count"] += 1
-            bucket["total_quantity"] = round(bucket["total_quantity"] + float(item["quantity"]), 3)
-            bucket["total_price_thb"] = sum_thb((bucket["total_price_thb"], item["total_price_thb"]))
+            group["line_count"] += 1
+            group["total_quantity"] = round(group["total_quantity"] + float(item["quantity"]), 3)
+            group["total_price_thb"] = sum_thb((group["total_price_thb"], item["total_price_thb"]))
     return {
         "priority_order": ["PROJECT_PRICE", "OWNER_DEFAULT", "AUTO_COMPARABLE"],
         "status_notice": "PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD",
@@ -933,7 +922,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     if spec.get("site_parts_price_reference") not in (None, site_parts_price_snapshot()):
         raise ValueError("Invalid site parts price reference")
     if unbilled is not None and unbilled not in (
-            unbilled_price_snapshot(4), unbilled_price_snapshot(3), unbilled_price_snapshot(2), unbilled_price_snapshot(1)):
+            unbilled_price_snapshot(3), unbilled_price_snapshot(2), unbilled_price_snapshot(1)):
         raise ValueError("Invalid unbilled price reference")
     auto_comparable = spec.get("comparable_pricing_version") == 1
     amounts: list[dict[str, Any]] = []
@@ -1219,7 +1208,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             material = segment["material"]
             series = SIZES.get((material, segment["diameter_mm"]))
             if not series:
-                if auto_comparable:
+                if auto_comparable and any(known == material for known, _ in SIZES):
                     code, _ = _nearest_pipe_code(material, segment.get("diameter_mm"), "SAN-PVC-2")
                     record(row, "pipe", pipe_rate(code),
                            f"เทียบราคาอัตโนมัติท่อ {material} DN{segment.get('diameter_mm')} จาก {code} เผื่อวัสดุ 10%",

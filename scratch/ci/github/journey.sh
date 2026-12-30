@@ -25,6 +25,8 @@ if [[ "$suite" == web_documents ]]; then
   # The page test signs in as the smoke account. Its password lives only in this job.
   SMOKE_SEED_PASSWORD="$(openssl rand -hex 24)"
   export SMOKE_SEED_PASSWORD
+  # These pages press Generate for single files. The automatic set has its own tests.
+  export AUTO_ISSUE_DOCUMENTS=false
   SCAFFOLD_LIVE_HASH_B64="$(python -c 'import base64, os
 from argon2 import PasswordHasher
 print(base64.b64encode(PasswordHasher(time_cost=2).hash(os.environ["SMOKE_SEED_PASSWORD"]).encode()).decode())')" \

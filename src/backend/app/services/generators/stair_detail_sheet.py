@@ -27,7 +27,11 @@ from app.services.generators.open_area_sheets import (
     fit_scale,
     level_text,
 )
-from app.services.generators.house_locator import HouseLocatorContext, draw_chrome_house_locator
+from app.services.generators.house_locator import (
+    HouseLocatorContext,
+    draw_chrome_house_locator,
+    draw_house_locator,
+)
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     INK_PRIMARY,
@@ -38,6 +42,7 @@ from app.services.generators.pdf_design_system import (
 
 Row = dict[str, Any]
 FLOOR_SLAB = 150.0
+KEY_PLAN = 60 * mm  # Largest height of the key plan at the foot of the side column.
 OPEN_TEXT = {
     "edge_guard": ("ขอบชานบน ไม่มีราวกันตก", "เพิ่มราว และจุดยึด"),
     "window_guard": ("ขอบล่างหน้าต่าง เทียบชานพัก", "ราวกันตก กระจกนิรภัย"),
@@ -49,6 +54,8 @@ OPEN_TEXT = {
     "guard_review": ("ราวกันตก คำนวณเบื้องต้น", "วิศวกรตรวจแรง จุดยึด รอยเชื่อม"),
     "guard_price": ("ราวบันได รอราคาสินค้าจริง", "เลือกสินค้า แล้วขอใบเสนอราคา"),
 }
+# These two do not change the shape. They stand in ASSUMPTION-REGISTER only.
+REGISTER_ONLY = frozenset({"guard_review", "guard_price"})
 UNITS = {"m": "ม.", "mm": "มม.", "m3": "ม³", "place": "จุด"}
 
 
@@ -89,7 +96,7 @@ def stair_notes(row: Row) -> list[str]:
                     "แผ่นฐานยึดข้างท้องบันได เพราะเสาห่างขอบขั้นเพียง 25 มม." if rail else
                     f"ลูกกรงขั้นละต้น เว้น {row['rail']['gap_mm']:.0f} มม. และราวไม่ต่อกันที่ชานพัก ยังไม่มีชนิดเหล็ก แผ่นฐาน หรือสมอ"))
     if rail:
-        notes.append("แรงที่ราว 0.89 kN หรือ 0.73 kN/m ตาม ASCE 7 เพราะกฎกระทรวง 2566 ไม่ได้กำหนดค่านี้ รอวิศวกรยืนยัน")
+        notes.append("แรงที่ราว 0.89 kN หรือ 0.73 kN/m ตาม ASCE 7 เพราะกฎกระทรวง 2566 ไม่ได้กำหนดค่านี้")
     if head["measured_mm"] is not None:
         notes.append(f"ระยะศีรษะต่ำสุด {head['measured_mm']:.0f} มม. เทียบเกณฑ์ในแบบ {head['minimum_mm']:.0f} มม. "
                      "ไม่รวมฝ้าหรืองานระบบที่ยังไม่มีในข้อมูล")
@@ -98,7 +105,7 @@ def stair_notes(row: Row) -> list[str]:
                  f"ชานพัก {quantity['landing_m2']:.2f} ม² "
                  + (f"คอนกรีตบันได {design['concrete_m3']:.2f} ม³ อยู่ใน BOQ แล้ว ท้องบันได {row['waist_mm']:.0f} และชาน "
                     f"{row['landing_mm']:.0f} มม. เหล็ก {', '.join(design['bars'])} สองหน้า รับด้วยคาน {', '.join(design['beam_codes'])} "
-                    "เป็นผลคำนวณเบื้องต้น รอวิศวกรตรวจ" if design.get("passed") else
+                    "เป็นผลคำนวณเบื้องต้น" if design.get("passed") else
                     f"ยังไม่อยู่ใน BOQ ท้องบันได {WAIST:.0f} และชาน {LANDING_SLAB:.0f} มม. เป็นค่าของภาพ 3 มิติ"))
     return notes
 
@@ -312,14 +319,6 @@ def draw_stair_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag
         scale = fit_scale(length + 300, tall, (plan_w - 44) * mm, (plan_h - low_h - 28) * mm)
         area, side, typo = detail_sheet(c, size, audit_tag, page, ("แบบขยายบันไดและราวกันตก", "STAIR SECTION AND LEVELS"),
                                         f"1:{scale} / 1:{plan_scale} / 1:15", project_name, project_code)
-        if locator_ctx is not None:
-            rec = draw_chrome_house_locator(
-                c, size, locator_ctx, sheet_no=f"A-11/{page}",
-                floor_number=1,
-                target_codes=[str(row.get("shaft_id") or "ST1"), "ST1"],
-            )
-            if locator_receipts is not None:
-                locator_receipts.append(rec)
         x, y, full, height = area
         c.saveState()
         draw_go_eng_view_title(c, x, y + height, "รูปตัดบันได", "STAIR SECTION", f"1:{scale}", typo, max_width=full)
@@ -332,12 +331,20 @@ def draw_stair_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag
                                max_width=full * .34)
         _rail_foot(DetailView(c, typo, (x + full * .66 + 12 * mm, y + 16 * mm), (0, 0), 15), row)
         c.restoreState()
-        detail_panel(c, side, typo, [
+        found = [r for r in row["open"] if r["code"] not in REGISTER_ONLY]
+        free = detail_panel(c, side, typo, [
             {"section_title": "ระดับรายขั้น (ม.)", "headers": ("ขั้น", "ระดับ", "ศีรษะ", "ขั้น", "ระดับ", "ศีรษะ"),
              "col_ratios": (0.12, 0.21, 0.17, 0.12, 0.21, 0.17), "rows": _level_rows(row["steps"])},
-            {"section_title": "สิ่งที่ยังขาด", "headers": ("รายการ", "ค่า", "ต้องทำ"), "col_ratios": (0.40, 0.20, 0.40),
+            *([{"section_title": "จุดที่ต้องแก้ในแบบ", "headers": ("รายการ", "ค่า", "ต้องทำ"), "col_ratios": (0.40, 0.20, 0.40),
              "rows": [(OPEN_TEXT[r["code"]][0], "-" if r["value"] is None else f"{round(r['value'], 2):g} {UNITS[r['unit']]}",
-                       OPEN_TEXT[r["code"]][1]) for r in row["open"]]}], stair_notes(row))
+                       OPEN_TEXT[r["code"]][1]) for r in found]}] if found else [])], stair_notes(row))
+        if locator_ctx is not None:
+            # The side column is mostly empty below the notes, so the key plan there is large enough to read.
+            place: Any = {"sheet_no": f"A-11/{page}", "floor_number": 1, "target_codes": [str(row["shaft_id"])]}
+            receipt = (draw_house_locator(c, (side[0], side[1], side[2], min(free, KEY_PLAN)), locator_ctx, **place)
+                       if free > 30 * mm else draw_chrome_house_locator(c, size, locator_ctx, **place))
+            if locator_receipts is not None:
+                locator_receipts.append(receipt)
         pages.append({"page": page, "scale": scale, "plan_scale": plan_scale, **{k: row[k] for k in (
             "shaft_id", "geometry_sha256", "steps", "edges", "windows", "passages", "headroom", "rail", "quantity", "open")}})
     return pages

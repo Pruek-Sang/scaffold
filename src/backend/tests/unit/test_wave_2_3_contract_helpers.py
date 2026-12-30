@@ -84,8 +84,8 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
             "project_id": str(project.id), "spec_id": str(run.spec_id), "design_run_id": str(run.id),
         }
         assert "BIM-MODEL" in manifest["unavailable_codes"]
-        assert manifest["expected_document_count"] == 31
-        assert len(manifest["unavailable_codes"]) == 29
+        assert manifest["expected_document_count"] == 32
+        assert len(manifest["unavailable_codes"]) == 30
         # A script that an older run issued stays out of the package.
         assert not [name for name in archive.namelist() if name.endswith(".lsp")]
         assert "AUTOLISP" not in archive.read("README-PRELIMINARY.txt").decode("utf-8-sig")
@@ -98,7 +98,7 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
     from app.services.exports import DOCUMENT_GENERATORS, ExportService
 
     codes = bundles.OPTIONAL_PACKAGE_DOCUMENT_CODES["preview"]
-    assert len(codes) == 31 and set(codes) == set(DOCUMENT_GENERATORS)
+    assert len(codes) == 32 and set(codes) == set(DOCUMENT_GENERATORS)
     for code in codes:
         fmt = ("ifc" if code == "BIM-MODEL"
                else "zip" if code == "FLR-PLAN-DXF" else "pdf")
@@ -110,11 +110,11 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
     full = await bundles.build_project_package(*args)
     with ZipFile(io.BytesIO(full.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-        assert manifest["document_count"] == 31 and not manifest["unavailable_codes"]
+        assert manifest["document_count"] == 32 and not manifest["unavailable_codes"]
         assert {d["doc_code"] for d in manifest["documents"]} == set(codes)
         assert all(d["design_run_id"] == str(run.id) for d in manifest["documents"])
         assert not manifest["construction_release"]
-        assert len(render_index.await_args.args[-1]) == 31
+        assert len(render_index.await_args.args[-1]) == 32
 
     exports["C3"].design_run_id = uuid4()
     exports["X2"].format = "lsp"

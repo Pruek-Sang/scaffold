@@ -188,7 +188,7 @@ def test_storm_drain_rd_and_chamber_rc_boq_pricing_and_no_double_count():
         public_price_reference=bundled_snapshot(),
         preliminary_price_book=preliminary_price_data(),
         preliminary_price_origin="bundled",
-        unbilled_price_reference=unbilled_price_snapshot(4),
+        unbilled_price_reference=unbilled_price_snapshot(3),
         comparable_pricing_version=1,
     )
     data.calc_results["boq"]["items"] = data.calc_results["boq"]["items"][:1]
@@ -205,7 +205,7 @@ def test_storm_drain_rd_and_chamber_rc_boq_pricing_and_no_double_count():
                 ],
                 "nodes": [
                     {"id": "RI-01", "kind": "rain_inlet", "system": "storm"},
-                    {"id": "RC-01", "kind": "storm_chamber", "system": "storm"},
+                    {"id": "RC-01", "kind": "storm_chamber", "system": "storm", "side_m": 0.3},
                     {"id": "RO-01", "kind": "storm_outfall", "system": "storm"},
                 ],
             }
@@ -224,7 +224,7 @@ def test_storm_drain_rd_and_chamber_rc_boq_pricing_and_no_double_count():
     assert by_ref["unbilled.site_storm"]["quantity"] == 12.0
     assert by_ref["unbilled.site_storm"]["total_price_thb"] > 0
     assert by_ref["unbilled.site_storm_chamber"]["quantity"] == 1
-    assert by_ref["unbilled.site_storm_chamber"]["total_price_thb"] == Decimal("1573")
+    assert by_ref["unbilled.site_storm_chamber"]["total_price_thb"] == Decimal("172")
 
     # Project-priced storm row deducts paid quantity so RD-xx is never double-counted!
     data.boq_items.append({
