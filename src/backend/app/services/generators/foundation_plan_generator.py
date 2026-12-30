@@ -53,6 +53,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
+from app.services.calculators.civil_v2.pile_type import pile_outline, reinforcement_callout
 from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
 from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN, EARLIER_PILE_SAFE_LOAD_KN
 from app.services.calculators.structural_document import (
@@ -209,6 +210,7 @@ class FoundationPlanGenerator(BaseGenerator):
             draft_grade_beams=draft_grade_beams,
             total_sheets=total_sheets,
             sheet_orientation=sheet_orientation,
+            has_setting_out=any(sheet["kind"] == "setting_out" for sheet in framing),
         )
         if has_schedule_page and isinstance(civil_v2, dict):
             # Wide 9-column Civil V2 Foundation Schedule always uses A3 Landscape for Extra-Large readability
@@ -379,7 +381,7 @@ class FoundationPlanGenerator(BaseGenerator):
                     row.get("long_axis", "—"),
                     *loads,
                     demand,
-                    reinforcement.get("callout") or reinforcement.get("long_bot") or "See STR-CALC",
+                    reinforcement_callout(reinforcement.get("callout") or reinforcement.get("long_bot") or "See STR-CALC"),
                 )
                 column_widths = (*[width * mm for width in columns_mm], table_w - fields[-1] * mm)
                 for x, width, value in zip(fields, column_widths, values, strict=True):
@@ -442,6 +444,7 @@ class FoundationPlanGenerator(BaseGenerator):
         draft_grade_beams: list[dict[str, Any]],
         total_sheets: int = 1,
         sheet_orientation: str = "landscape",
+        has_setting_out: bool = False,
     ) -> int:
         page_w, page_h = page_size
         is_portrait = sheet_orientation == "portrait" or page_h > page_w
@@ -710,7 +713,7 @@ class FoundationPlanGenerator(BaseGenerator):
             grouped: dict[tuple[str, float, float, float, str], list[str]] = {}
             for fnd in v2_foundations:
                 rb = fnd.get("rebar") or {}
-                callout = str(rb.get("callout") or rb.get("long_bot") or "SD40")
+                callout = reinforcement_callout(rb.get("callout") or rb.get("long_bot") or "SD40")
                 key = (
                     str(fnd.get("foundation_type", "isolated")),
                     float(fnd["width_m"]),
@@ -731,11 +734,13 @@ class FoundationPlanGenerator(BaseGenerator):
                 soil_basis_label(v2_soil),
                 "ดูตารางฐานรากฉบับเต็มพร้อมแรงปฏิกิริยา P_svc / P_u ในแผ่นที่ 2 (C-02)",
             ]
+            if has_setting_out:
+                notes_list.append("ระยะกริด ศูนย์ฐานและเข็มดูแผ่น S-05-01 และตาราง S-05-T เหล็กฐานดูแผ่น S-06")
             caps = [row for row in v2_foundations if row.get("foundation_type") == "pile_cap"]
             if caps:
-                sizes = ", ".join(f"{size:g}" for size in sorted({float(row["pile_diameter_mm"]) for row in caps}))
-                notes_list.insert(0, f"เสาเข็ม {sum(int(row['pile_count']) for row in caps)} ต้น ขนาด {sizes} มม. "
-                                     "ความยาวเสาเข็มรอผลสำรวจดินและวิศวกร")
+                sizes = ", ".join(pile_outline(size) for size in sorted({float(row["pile_diameter_mm"]) for row in caps}))
+                notes_list.insert(0, f"เสาเข็ม {sum(int(row['pile_count']) for row in caps)} ต้น {sizes} "
+                                     "ชนิดและความยาวเข็มรอผลสำรวจดินและวิศวกรยืนยัน")
         elif has_foundation_data:
             pad_groups: dict[tuple[float, float, float], list[str]] = {}
             for ft in geo.footings:

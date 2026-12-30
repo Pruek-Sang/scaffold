@@ -28,6 +28,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.structural_steel_sheets import draw_steel_sheet, steel_metadata, steel_sheets
 
 Row = dict[str, Any]
 LINES_PER_SHEET = 10
@@ -58,7 +59,8 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
     if not has_framing(geometry, bundle):
         return []
     sheets: list[Row] = []
-    for floor in floor_framing(geometry, bundle):
+    floors = floor_framing(geometry, bundle)
+    for floor in floors:
         base = f"S-07-F{floor['number']}"
         sheets.append({"id": base, "kind": "plan", "floor": floor, "axis_moves": bundle["framing"].get("axis_moves") or []})
         panels = floor["panels"]
@@ -80,7 +82,8 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
     for start in range(0, len(segments), SEGMENTS_PER_TABLE):
         sheets.append({"id": f"S-14-T{start // SEGMENTS_PER_TABLE + 1}", "kind": "column_table",
                        "segments": segments[start:start + SEGMENTS_PER_TABLE], "all_lines": lines})
-    return sheets
+    # Setting out and bar details follow the number of their own sheet, S-05 before the framing plans of S-07.
+    return sorted([*sheets, *steel_sheets(geometry, bundle, floors, lines)], key=lambda s: int(s["id"].split("-")[1]))
 
 
 def framing_metadata(sheets: list[Row]) -> Row:
@@ -88,7 +91,7 @@ def framing_metadata(sheets: list[Row]) -> Row:
     floors = [s["floor"] for s in sheets if s["kind"] == "plan"]
     lines: list[Row] = next((s["all_lines"] for s in sheets if s["kind"] == "columns"), [])
     return {
-        "sheets": [s["id"] for s in sheets],
+        "sheets": [s["id"] for s in sheets], "steel": steel_metadata(sheets),
         "column_lines": [{"grid": line["grid"], "footing": line["footing"],
                           "columns": [s["code"] for s in line["segments"]],
                           "level_gaps_m": line["level_gaps_m"]} for line in lines],
@@ -126,7 +129,11 @@ def draw_framing_sheet(
     sheet: Row, number: int, total: int,
 ) -> None:
     draw = {"plan": _draw_plan, "panels": _draw_panels, "columns": _draw_columns,
-            "column_table": _draw_column_table}[sheet["kind"]]
+            "column_table": _draw_column_table}.get(sheet["kind"])
+    if draw is None:
+        draw_steel_sheet(c, data, sheet, lambda titles, scale, side: _chrome(
+            c, data, audit_tag, status, sheet, number, total, titles, scale, side))
+        return
     draw(c, data, audit_tag, status, sheet, number, total)
 
 

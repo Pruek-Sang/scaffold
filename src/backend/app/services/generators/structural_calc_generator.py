@@ -23,6 +23,7 @@ from reportlab.platypus import (
 )
 
 from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
+from app.services.calculators.civil_v2.pile_type import pile_type, reinforcement_callout
 from app.services.calculators.roof_framing_search import DRAFT_SCOPE
 from app.services.calculators.roof_multiport_reanalysis import digest
 from app.services.calculators.roof_parameter_register import (
@@ -998,13 +999,13 @@ class StructuralCalcGenerator(BaseGenerator):
             if ftype == "isolated":
                 b_util = footing_pressure_label(fnd, soil)
                 sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{fnd['punching_shear']['utilization']:.2f}"
-                rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
+                rb_str = reinforcement_callout((fnd.get("rebar") or {}).get("callout", ""))
             elif ftype == "pile_cap":
                 b_util = pile_load_label(fnd)
                 punches = [part for part in fnd["punching_shear"].values() if isinstance(part, dict)]
                 sh_str = (f"1W:{'OK' if fnd['one_way_shear']['passed'] else 'NG'} / "
                           f"2W:{'OK' if all(part['passed'] for part in punches) else 'NG'}")
-                rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
+                rb_str = reinforcement_callout((fnd.get("rebar") or {}).get("callout", ""))
             else:
                 b_util = footing_pressure_label(fnd, soil)
                 punch = fnd["punching_shear"]
@@ -1067,12 +1068,12 @@ class StructuralCalcGenerator(BaseGenerator):
         if pile_caps:
             story.append(Paragraph("Pile cap schedule", styles["h2"]))
             pile_rows: list[list[Any]] = [[
-                "Cap", "Pile count", "Section size (mm)", "Draft capacity (kN)", "Pile length (m)",
+                "Cap", "Pile count", "Type / outline (mm)", "Draft capacity (kN)", "Pile length (m)",
             ]]
             for fnd in pile_caps:
                 length = fnd.get("pile_length_m")
                 pile_rows.append([
-                    fnd["footing_code"], fnd["pile_count"], f"{fnd['pile_diameter_mm']:g}",
+                    fnd["footing_code"], fnd["pile_count"], f"{pile_type(fnd['pile_diameter_mm'])} / {fnd['pile_diameter_mm']:g}",
                     f"{fnd['pile_safe_load_kn']:g}" if fnd.get("pile_safe_load_kn") else "NEEDS EVIDENCE",
                     f"{length:.3f}" if length is not None else "NEEDS EVIDENCE",
                 ])
