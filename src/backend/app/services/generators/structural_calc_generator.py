@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 from collections import defaultdict
 from copy import deepcopy
 from typing import Any
@@ -90,6 +91,13 @@ TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
 _SWAY_RESULT: dict[bool | None, str] = {True: "OK", False: "REVIEW", None: "NOT CHECKED"}
+
+
+def _sway_cell(template: str, *values: object) -> str:
+    """Only print a measurement or a drift/limit pair when all its values are available."""
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+        return "-"
+    return template.format(*values)
 
 
 def fit_column_words(
@@ -660,12 +668,12 @@ class StructuralCalcGenerator(BaseGenerator):
                 seismic = seismic_sway(row)
                 table.append([
                     f"{row['storey']} {row['axis']}", f"{row['height_m']:.2f}",
-                    f"{row['wind_shear_kn']:.2f}" if "wind_shear_kn" in row else "-",
-                    f"h/{row['wind_drift_ratio']}" if row.get("wind_drift_ratio") is not None else "-",
+                    _sway_cell("{:.2f}", row.get("wind_shear_kn")),
+                    _sway_cell("h/{}", row.get("wind_drift_ratio")),
                     _SWAY_RESULT[wind_sway(row)],
-                    f"{row['seismic_shear_kn']:.2f}" if "seismic_shear_kn" in row else "-",
-                    f"{row['seismic_drift_mm']:.2f} / {row['seismic_drift_limit_mm']:.2f}" if "seismic_drift_mm" in row else "-",
-                    f"{row['stability']:.3f}" if "stability" in row else "-",
+                    _sway_cell("{:.2f}", row.get("seismic_shear_kn")),
+                    _sway_cell("{:.2f} / {:.2f}", row.get("seismic_drift_mm"), row.get("seismic_drift_limit_mm")),
+                    _sway_cell("{:.3f}", row.get("stability")),
                     "EXEMPT" if seismic is None and exempt else _SWAY_RESULT[seismic]])
             story.append(Paragraph("Storey shear and drift", styles["h2"]))
             self._append_table(story, table, [width * mm for width in (15, 17, 18, 22, 20, 20, 28, 17, 21)])
