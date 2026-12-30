@@ -57,7 +57,13 @@ _PDF_DATUM_RE = re.compile(
     r"(?:GROUND(?:\s+LEVEL)?|GL|ดินร่าง|ระดับดิน(?:เดิม|ถม|รอบบ้าน)?)\s*[:=]?\s*([+-]?\d+\.\d{2,3})",
     re.IGNORECASE,
 )
-_IFC_PILE_RE = re.compile(r"#\d+\s*=\s*IFCPILE\([^;]*,\.(DRIVEN|BORED|JETGROUTING|COHESION|FRICTION|SUPPORT|USERDEFINED|NOTDEFINED)\.,", re.IGNORECASE)
+# A STEP string may contain escaped quotes and semicolons, including the
+# illustrative-length notice on the exported pile.
+_IFC_PILE_RE = re.compile(
+    r"#\d+\s*=\s*IFCPILE\((?:'[^']*'|[^';])*,\s*"
+    r"\.(DRIVEN|BORED|JETGROUTING|COHESION|FRICTION|SUPPORT|USERDEFINED|NOTDEFINED)\.\s*,",
+    re.IGNORECASE,
+)
 _IFC_RECT_RE = re.compile(r"IFCRECTANGLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)", re.IGNORECASE)
 _IFC_CIRCLE_RE = re.compile(r"IFCCIRCLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)", re.IGNORECASE)
 
@@ -373,9 +379,7 @@ def _check_ref20(
     })
     count_mismatch = ifc_count != total_piles
     shape_conflict = (has_circle_pile and "I-22" in types) or ("I-22" in types and not rect_sizes_mm)
-    ifc_desc = f"{'/'.join(distinct_enums)} {ifc_count} ต้น" + (
-        f" ({rect_sizes_mm[0]:g}×{rect_sizes_mm[0]:g} mm)" if rect_sizes_mm else ""
-    )
+    ifc_desc = f"{'/'.join(distinct_enums)} {ifc_count} ต้น"
     if count_mismatch or shape_conflict:
         return {
             "ref": "REF20",
@@ -392,8 +396,10 @@ def _check_ref20(
         "val_a": f"{types} · {total_piles} ต้น",
         "doc_b": "BIM-MODEL (IfcPile)",
         "val_b": ifc_desc,
-        "outcome": "PASS",
-        "reason": "อ่าน BIM-MODEL.ifc จริงแล้ว จำนวนและหน้าตัดสี่เหลี่ยมตรงกับ I-22 ใน C4/STR-CALC (รอวิศวกรยืนยันความยาวจากผลเจาะดิน)",
+        # A square profile anywhere in the file cannot verify the physical
+        # section of any particular pile, even if the size and count agree.
+        "outcome": "NOT_CHECKED",
+        "reason": "จำนวนเข็มตรงกัน กรอบนอกใน IFC ไม่ยืนยันหน้าตัดจริง รอวิศวกรยืนยันชนิด หน้าตัด ความยาวและกำลังเข็ม · HOLD",
     }
 
 

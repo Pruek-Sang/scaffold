@@ -146,7 +146,14 @@ def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
             inp, rendered_artifacts={"BIM-MODEL": ifc_driven_4, "A6": a6_ok, "X3": x3_ok}
         )
     }
-    assert checks_ok["REF20"]["outcome"] == "PASS"
+    # A free-standing square profile cannot prove an I-section.
+    assert checks_ok["REF20"]["outcome"] == "NOT_CHECKED"
+    assert "HOLD" in checks_ok["REF20"]["reason"]
+    with_note = ifc_driven_4.replace(",$,$,#20", ",'Illustrative pile length; verify engineer''s design',$,#20")
+    with_note += "\n#200=IFCPROPERTYSINGLEVALUE('GeometryRole',$,IFCLABEL('ENVELOPE_ONLY'),$);"
+    noted = {c["ref"]: c for c in build_cross_file_reconciliation(inp, rendered_artifacts={"BIM-MODEL": with_note})}
+    assert noted["REF20"]["outcome"] == "NOT_CHECKED"
+    assert noted["REF20"]["val_b"] == "DRIVEN 4 ต้น"
     assert checks_ok["REF02"]["outcome"] == "PASS"
 
     # Mismatched A6 (-0.150) vs X3 (+0.000) and BORED round IFC pile -> FAIL!
