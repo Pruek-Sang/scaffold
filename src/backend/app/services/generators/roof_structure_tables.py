@@ -144,6 +144,6 @@ def structure_notes(roof: Row) -> list[str]:
     if structure["gaps"] or not structure["passed"]:
         notes.append("ยังมีรายการไม่ผ่านหรือไม่มีจุดรับ ดูตารางออกแบบ ห้ามใช้ก่อสร้าง")
     if roof["openings"]:
-        low = min(roof["openings"], key=lambda o: o["clear_mm"])
-        notes.append(f"หัวช่องเปิดห่างท้องคาน RB น้อยสุด {low['clear_mm']:.0f} มม. ที่ {low['code']} ใต้ {low['beam']}")
+        tight = min(roof["openings"], key=lambda o: o["clear_mm"])
+        notes.append(f"หัวช่องเปิดห่างท้องคาน RB น้อยสุด {tight['clear_mm']:.0f} มม. ที่ {tight['code']} ใต้ {tight['beam']}")
     return notes

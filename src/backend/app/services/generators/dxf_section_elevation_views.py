@@ -627,6 +627,11 @@ def _draw_section_dimensions(
     return count
 
 
+def _level_text(level_mm: float) -> str:
+    """Two decimals in metres, or three where the level is not a whole 10 mm."""
+    return f"{level_mm / 1000:+.{2 if abs(level_mm / 10 - round(level_mm / 10)) < 1e-6 else 3}f}"
+
+
 def _draw_section_level_label(
     msp: Modelspace, text: str, marker: str, section: DXFSectionLineInput,
     *, x: float, y: float, level_mm: float, audit_tag: str,
@@ -877,12 +882,18 @@ def draw_section_views(
     beam_sources: list[dict[str, Any]] | None = None,
     stair_body_sources: dict[str, dict[str, Any]] | None = None,
     grid_sources: list[dict[str, Any]] | None = None,
+    outside_ground_mm: float | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
     guards: list[TerracePart] | None = None,
     foundation_sources: dict[str, list[dict[str, Any]]] | None = None,
     dimension_grids: list[dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
-    """Project persisted section cuts through the canonical wall handoff."""
+    """Project persisted section cuts through the canonical wall handoff.
+
+    The section datum is level 0.000 of the drawing. ``outside_ground_mm`` is the draft ground of the 3D model,
+    drawn apart from the datum when it lies elsewhere.
+    """
+    outside = outside_ground_mm if outside_ground_mm is not None and abs(outside_ground_mm) >= 1 else None
 
     source_floors = [asdict(floor) for floor in floors]
     unframed_ids = (
@@ -993,6 +1004,13 @@ def draw_section_views(
         )
         ground.set_xdata(APPID_SCAFFOLD, ground_xdata)
         entity_count += 1
+        if outside is not None:
+            earth = msp.add_line((cursor_x, base_y + outside), (cursor_x + length, base_y + outside),
+                                 dxfattribs={"layer": "A-ELEV"})
+            earth.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                "SECTION_OUTSIDE_GROUND", f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+                f"level_z_mm={outside:g}", "source_status=preliminary", audit_tag))
+            entity_count += 1
         entity_count += _draw_section_grid(
             msp, grid_sources or [], section, length, start=start, unit=unit,
             offset_x=cursor_x, ground_y=base_y, bubble_y=offset_y - 450.0, audit_tag=audit_tag,
@@ -1016,7 +1034,7 @@ def draw_section_views(
                 dxfattribs={"layer": "A-ELEV"},
             )
             level.set_xdata(APPID_SCAFFOLD, floor_xdata)
-            ground_suffix = " / GL" if floor.floor_number == min(levels) and abs(floor.level_z_mm) < 1e-6 else ""
+            ground_suffix = (" / GL" if outside is None else " / DATUM") if floor.floor_number == min(levels) and abs(floor.level_z_mm) < 1e-6 else ""
             label = msp.add_text(
                 f"FFL F{floor.floor_number} {floor.level_z_mm / 1000.0:+.2f}m{ground_suffix}",
                 dxfattribs={"layer": "A-ANNO", "height": 150.0},
@@ -1464,8 +1482,15 @@ def draw_section_views(
                 # The lowest floor is not at the ground line, so the ground needs its own label.
                 above = ground_level >= LEVEL_LABEL_GAP_MM or ground_level < 0
                 entity_count += _draw_section_level_label(
-                    msp, "GL +0.00m", "SECTION_GROUND_LEVEL", section, x=cursor_x,
+                    msp, "GL +0.00m" if outside is None else "DATUM +0.00m", "SECTION_GROUND_LEVEL", section, x=cursor_x,
                     y=base_y + (120.0 if above else -420.0), level_mm=0.0, audit_tag=audit_tag)
+            if outside is not None:
+                # The label hangs below its own line. It steps down again where the datum label already does.
+                shared = 0 < ground_level < LEVEL_LABEL_GAP_MM
+                drop = min(-420.0, -750.0 - outside) if shared and outside < 0 else -420.0
+                entity_count += _draw_section_level_label(
+                    msp, f"OUTSIDE GROUND {_level_text(outside)}m (DRAFT)", "SECTION_OUTSIDE_GROUND_LEVEL", section,
+                    x=cursor_x, y=base_y + outside + drop, level_mm=outside, audit_tag=audit_tag)
 
         title = msp.add_text(
             f"SECTION {section.section_id} / {section.view_direction.replace('_', ' ')}",
