@@ -454,10 +454,26 @@ def _beside_devices(router: _Router, search: Callable[[], Any], otherwise: Calla
     return (otherwise or search)()
 
 
+_DEVICES_ON_ONE_LINE = 3
+
+
 def _steps_beside(router: _Router, path: Sequence[XY], lane: float, radius: float) -> list[list[XY]]:
-    """The same plan path with one step around each device front that it meets, shortest first."""
+    """The same plan path with a step around each device front that it meets, shortest first."""
+    found: dict[tuple[XY, ...], None] = {}
+    frontier = [tuple(path)]
+    # One wall can carry a fan of each of two rooms, so a stepped path may still meet the next device.
+    for _ in range(_DEVICES_ON_ONE_LINE):
+        frontier = [p for p in dict.fromkeys(q for line in frontier for q in _one_step_beside(router, line, lane, radius))
+                    if p not in found and not _turns_back(p)]
+        found.update(dict.fromkeys(frontier))
+    return [list(p) for p in sorted(found, key=lambda p: (
+        round(sum(math.dist(a, b) for a, b in pairwise(p)), 4), len(p), p))]
+
+
+def _one_step_beside(router: _Router, path: Sequence[XY], lane: float, radius: float) -> list[tuple[XY, ...]]:
+    """The path with one step, for each device front that it meets. A step never enters the wall behind the device."""
     gap = radius + CLEARANCE_M + 1e-4
-    found: dict[tuple[XY, ...], float] = {}
+    found: dict[tuple[XY, ...], None] = {}
     for index, (a, b) in enumerate(pairwise(path)):
         axis = 0 if a[1] == b[1] else 1  # The direction of this leg in plan.
         for body in router.fronts:
@@ -471,15 +487,20 @@ def _steps_beside(router: _Router, path: Sequence[XY], lane: float, radius: floa
                 x, y = (along, across) if axis == 0 else (across, along)
                 return round(x, 4), round(y, 4)
 
+            # The first edge of a front leads from the wall axis into the room, see `device_fronts`.
+            wall, room = list(body.footprint.exterior.coords)[:2]
+
+            def behind(p: XY, wall: tuple[float, ...] = wall, room: tuple[float, ...] = room) -> bool:
+                return sum((p[k] - wall[k]) * (room[k] - wall[k]) for k in (0, 1)) < 0
+
             for side in high:
-                # A bend of the path beside the device moves with the step instead of adding two more bends.
-                enter = [at(a[axis], side)] if index else [a, at(near, a[1 - axis]), at(near, side)]
-                leave = [at(far, side), at(far, b[1 - axis]), b]
-                corner = [at(b[axis], side)] if index + 2 < len(path) else leave
-                for middle in ([*enter, *leave], [*enter, *corner]):
-                    found[_corners([*path[:index], *middle, *path[index + 2:]])] = 0.0
-    return [list(p) for p in sorted((p for p in found if not _turns_back(p)), key=lambda p: (
-        round(sum(math.dist(a, b) for a, b in pairwise(p)), 4), len(p), p))]
+                # A bend of the path beside the device can move with the step instead of adding two more bends.
+                enters = [[a, at(near, a[1 - axis]), at(near, side)], *([[at(a[axis], side)]] if index else [])]
+                leaves = [[at(far, side), at(far, b[1 - axis]), b], *([[at(b[axis], side)]] if index + 2 < len(path) else [])]
+                for middle in ([*enter, *leave] for enter in enters for leave in leaves):
+                    if not any(behind(p) for p in middle if p not in (a, b)):
+                        found[_corners([*path[:index], *middle, *path[index + 2:]])] = None
+    return list(found)
 
 
 def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list[tuple[SanitarySegment, list[XYZ]]],

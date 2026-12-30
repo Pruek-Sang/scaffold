@@ -587,8 +587,10 @@ def test_a_header_steps_beside_a_fan_and_keeps_its_length(mirror):
     vent = next(s for s in draft.segments if s.system_class == "vent")
     foot, end = (at(3.5), 2.4, 1.0), (at(1.3), 3.1, lane)
 
-    def built(fronts):
+    def built(fronts, riser=None):
         router = _Router({**house, "device_fronts": fronts}, None)
+        if riser:
+            router.add(replace(vent, segment_id="COLD"), "supply", [(*riser, 0.6), (*riser, 3.0)])
         router.add(replace(vent, segment_id="RISER"), "vent", [end, (*end[:2], 3.0)])
         _overhead(router, "vent", replace(vent, segment_id="MAIN"), [(vent, [foot])], end, lane, house["spaces"], at_riser=True)
         line = next(p.points for p in router.pipes if p.segment.segment_id == "MAIN")
@@ -605,6 +607,15 @@ def test_a_header_steps_beside_a_fan_and_keeps_its_length(mirror):
     assert pipes_in_front([{"id": "MAIN", "outside_mm": 50, "points": stepped}], rows) == []
     # At most two steps to the far side of the kept space.
     assert length - 1e-6 <= longer <= length + 2 * (SPACES_M["ventilation_fan"][2] + 0.1)
+
+    # Two rooms can put a fan on the same line, with a riser between them where one long step would pass.
+    # The header steps into the room at each fan, never into the wall behind.
+    low, high = sorted((a[0], b[0]))
+    pair = device_fronts([SimpleNamespace(**{**vars(fan), "id": f"EF{i}", "x_m": x})
+                          for i, x in enumerate((low + 0.45, high - 0.45))], {"R": "F1"}, {"F1": 0.5})
+    twice, _ = built(pair, ((low + high) / 2, a[1] - 0.2))
+    assert pipes_in_front([{"id": "MAIN", "outside_mm": 50, "points": twice}], pair) == []
+    assert max(y for _, y, _ in twice) < fan.y_m + 0.165
 
 
 @pytest.mark.parametrize("normal", [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)],
