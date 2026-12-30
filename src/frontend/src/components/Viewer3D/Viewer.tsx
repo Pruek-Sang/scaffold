@@ -37,7 +37,7 @@ import {
   tones,
   useExplode,
   type ExplodedView,
-} from "./Explode";
+} from "./ExplodePanel";
 import { RoutePicker, routeCategory, type ViewerRoute } from "./RoutePicker";
 import {
   applyClay,
@@ -167,6 +167,10 @@ function Orbit({
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
     if (!size.width || !size.height) return;
+    // Three rounds the viewport after a resize, but cuts it down to whole pixels
+    // like the canvas after drawing a shadow. At 1227.55 px that moved the house
+    // by up to a pixel until the next shadow. Always use the size of the canvas.
+    gl.setRenderTarget(null);
     const lens = camera as THREE.PerspectiveCamera;
     const aspect = size.width / size.height;
     const photo = view === "cover" ? catalog?.camera : undefined;
@@ -737,8 +741,11 @@ export default function Viewer({
   const tone = tones[explode.open ? explode.tone : "bright"];
   const content = (
     <>
+      {/* Not "args": Fiber can miss a new one after a resize and keep the old light. */}
       <hemisphereLight
-        args={presented ? ["#fafafa", "#d8d7d2", 1] : tone.sky}
+        color={presented ? "#fafafa" : tone.sky[0]}
+        groundColor={presented ? "#d8d7d2" : tone.sky[1]}
+        intensity={presented ? 1 : tone.sky[2]}
         position={[0, 0, 10]}
       />
       <primitive object={light.target} />

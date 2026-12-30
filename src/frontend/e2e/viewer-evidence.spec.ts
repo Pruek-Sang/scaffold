@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readAroundSheet } from "./planPixels";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import {
   Box3,
@@ -109,8 +109,8 @@ if (input && output) {
       // HIP takes about 190 s; a slow runner took over 240 s without any picture failing.
       const explodes = /^(hip|muji)-left$/.test(hand);
       test.setTimeout(explodes ? 600_000 : 360_000);
-      const paths = (await readdir(input, { recursive: true })).filter((name) =>
-        name.endsWith(`/viewer-${hand}.json`),
+      const paths = (await readdir(input, { recursive: true })).filter(
+        (name) => basename(name) === `viewer-${hand}.json`,
       );
       expect(paths).toHaveLength(1);
       const file = await readFile(join(input, paths[0]!));
@@ -956,6 +956,8 @@ if (input && output) {
           geometries: Number(await surface.getAttribute("data-geometries")),
         });
         await dialog.locator('[data-mode="up"]').click();
+        // Start from the finished house, as a visitor does.
+        await look.check();
         await preset.selectOption("overview");
         await settle("overview");
         // What decides the picture: the camera with its window, the shift of the
@@ -971,9 +973,10 @@ if (input && output) {
           surface.evaluate((node) =>
             (node as HTMLCanvasElement).toDataURL("image/png").slice(22),
           );
-        // Share of pixels that differ visibly between two pictures.
-        const changed = (a: string, b: string) =>
-          page.evaluate(
+        // Keep both pictures and a map of the pixels that differ visibly, and
+        // return their share.
+        const changed = async (name: string, a: string, b: string) => {
+          const { share, map } = await page.evaluate(
             async (pair) => {
               const [p, q] = await Promise.all(
                 pair.map(async (data) => {
@@ -988,19 +991,39 @@ if (input && output) {
                   return ctx.getImageData(0, 0, copy.width, copy.height);
                 }),
               );
-              if (p!.width !== q!.width || p!.height !== q!.height) return 1;
+              if (p!.width !== q!.width || p!.height !== q!.height)
+                return { share: 1, map: "" };
               let count = 0;
-              for (let i = 0; i < p!.data.length; i += 4)
-                if (
-                  [0, 1, 2, 3].some(
-                    (j) => Math.abs(p!.data[i + j]! - q!.data[i + j]!) > 8,
-                  )
-                )
-                  count++;
-              return (count * 4) / p!.data.length;
+              const seen = new ImageData(p!.width, p!.height);
+              for (let i = 0; i < p!.data.length; i += 4) {
+                const off = [0, 1, 2, 3].some(
+                  (j) => Math.abs(p!.data[i + j]! - q!.data[i + j]!) > 8,
+                );
+                if (off) count++;
+                seen.data.set(off ? [220, 0, 0, 255] : [255, 255, 255, 255], i);
+              }
+              const sheet = document.createElement("canvas");
+              sheet.width = p!.width;
+              sheet.height = p!.height;
+              sheet.getContext("2d")!.putImageData(seen, 0, 0);
+              return {
+                share: (count * 4) / p!.data.length,
+                map: sheet.toDataURL("image/png").slice(22),
+              };
             },
             [a, b],
           );
+          for (const [part, data] of [
+            ["before", a],
+            ["after", b],
+            ["diff", map],
+          ] as const)
+            await writeFile(
+              join(output, ["compare", name, hand, part].join("-") + ".png"),
+              Buffer.from(data, "base64"),
+            );
+          return share;
+        };
         const { png: assembled } = await stableFrame();
         const assembledFacts = await facts();
         exploded.before = await cost();
@@ -1185,28 +1208,31 @@ if (input && output) {
         await expect.poll(facts).toEqual(wideFacts);
         const { png: again } = await stableFrame();
         expect(await facts()).toEqual(wideFacts);
-        await writeFile(join(output, "resized-" + hand + ".png"), again);
         exploded.resized = {
           picture: await changed(
+            "resized",
             wide.toString("base64"),
             again.toString("base64"),
           ),
-          model: await changed(wideDrawing, await drawing()),
+          model: await changed("model", wideDrawing, await drawing()),
         };
         console.log(hand, "after resizing", JSON.stringify(exploded.resized));
-        expect((exploded.resized as { picture: number }).picture).toBeLessThan(
-          0.005,
-        );
+        const resized = exploded.resized as { picture: number; model: number };
+        // The model has no text. Only single edge pixels may differ there.
+        expect.soft(resized.model).toBeLessThan(0.001);
+        expect.soft(resized.picture).toBeLessThan(0.005);
         // Closing brings back the same house and leaves no copy behind.
         await toggle.click();
         await settle("overview");
         await expect.poll(facts).toEqual(assembledFacts);
         const { png: closed } = await stableFrame();
         exploded.closed = await changed(
+          "closed",
           assembled.toString("base64"),
           closed.toString("base64"),
         );
-        expect(exploded.closed).toBeLessThan(0.005);
+        console.log(hand, "after closing", exploded.closed);
+        expect.soft(exploded.closed).toBeLessThan(0.001);
         exploded.after = await cost();
         expect(exploded.after).toEqual(exploded.before);
       }

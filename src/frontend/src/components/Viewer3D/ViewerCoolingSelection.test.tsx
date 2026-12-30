@@ -17,6 +17,7 @@ function paint({ canvas }: GLInput) {
     domElement: canvas,
     info: { render: { triangles: 1 } },
     shadowMap: {},
+    setRenderTarget: () => {},
     getContext: () => ({ isContextLost: () => false }),
     setPixelRatio() {},
     setSize() {},
