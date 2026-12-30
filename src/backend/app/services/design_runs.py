@@ -692,7 +692,8 @@ async def create_design_run(
     spec_json = getattr(project_spec, "spec_json", None)
     # A request that chose a region, panel or price book also saved auto_panel. Without it the
     # source run derived its panel reference itself. This run derives it again from the same
-    # rules, so no regional soil or price book appears that the source run did not use.
+    # rules, so no price book appears that the source run did not use. The draft soil follows the
+    # site for every new run, also for a revision of a run from before that rule.
     inherited_basis = (
         inherit_from_snapshot.get("preliminary_basis")
         if isinstance(inherit_from_snapshot, dict) and "auto_panel" in inherit_from_snapshot
@@ -748,6 +749,8 @@ async def create_design_run(
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
+    from app.services.runtime_spec import draft_soil_basis
+
     run = DesignRun(
         project_id=project_id,
         spec_id=spec_id,
@@ -761,6 +764,10 @@ async def create_design_run(
             "regional_cost_reference": regional_snapshot(),
             "floor_plate_policy": FLOOR_PLATE_RULE,
             "foundation_policy": FOUNDATION_RULE,
+            # The soil follows the site. It must not depend on which price book this run uses.
+            "draft_soil_basis": draft_soil_basis(
+                spec_json, region_code or ((inherited_basis or {}).get("region") or {}).get("region_code"),
+            ),
             "wall_datum_policy": WALL_DATUM_RULE,
             "civil_method_version": "TH_RESIDENTIAL_RC_LEVEL2/2",
         },
@@ -1397,17 +1404,22 @@ async def execute_design_run(
                     "statement": statement})
             runtime_snapshot["derived_floor_assumptions"] = floor_assumptions
         selected = (initial_snapshot or {}).get("preliminary_basis")
-        if selected:
-            from app.services.runtime_spec import apply_regional_soil
+        soil_basis = (initial_snapshot or {}).get("draft_soil_basis")
+        if selected or soil_basis:
+            from app.services.runtime_spec import apply_draft_soil, apply_regional_soil
 
-            note = apply_regional_soil(house_spec, selected)
-            runtime_snapshot["preliminary_basis"] = deepcopy(selected)
+            # A run created before the soil rule keeps the soil of its price selection.
+            note = apply_draft_soil(house_spec, soil_basis) if soil_basis else apply_regional_soil(house_spec, selected)
+            if soil_basis:
+                runtime_snapshot["draft_soil_basis"] = deepcopy(soil_basis)
             if note:
                 runtime_snapshot["civil"] = deepcopy(house_spec["civil"])
                 wall_assumptions.append(note)
+        if selected:
+            runtime_snapshot["preliminary_basis"] = deepcopy(selected)
         elif draft:
             # A paid price book must not remove the draft panel from the coordination review.
-            # Never substitute a regional soil assumption or change the bound price book here.
+            # Never change the bound price book here.
             from app.services.calculators.estimate_reference import preliminary_basis
 
             selected = preliminary_basis("central_bkk", "thai_standard_plugon")

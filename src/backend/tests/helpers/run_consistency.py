@@ -3009,7 +3009,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         soil = v2["profile"]["soil"]
         qa = soil["allowable_bearing_kpa"]
         if case.startswith(("hip", "muji")):
-            assert qa == 80 and soil["basis"] == "gross"
+            # These Briefs name no province and have no soil report. The price book must not matter.
+            assert run["input_snapshot"]["draft_soil_basis"]["region_code"] == "central_bkk"
+            assert qa == 50 and soil["basis"] == "gross"
             assert soil["source_status"] == "profile_assumed" and soil["soil_test_required"] is True
             with _pdf(files["OWNER-SUMMARY"]) as summary:
                 stated = " ".join(" ".join(p.get_text().split()) for p in summary)
@@ -3037,31 +3039,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     check("FOUNDATION-PRESSURE", foundation_pressures)
 
     def pile_foundations_fit():
-        """The test web puts these houses on Bangkok soil and piles. Size those caps from the loads of this run."""
-        from app.services.calculators.civil_v2.pile_cap import design_pile_cap_aci318
-        from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
-        from app.services.calculators.estimate_reference import preliminary_basis
+        """These houses stand on the draft soil of Bangkok, so every support is a pile cap that carries its load."""
         from app.services.calculators.structural_document import foundation_failures
-        from app.services.runtime_spec import apply_regional_soil
 
         v2 = calculations["civil"]["civil_v2"]
-        spec = {}
-        apply_regional_soil(spec, preliminary_basis("central_bkk", "full_rcbo_din_rail"))
-        profile = resolve_civil_v2_profile(spec)
-        assert (profile["soil"]["allowable_bearing_kpa"], profile["framing_policy"]["foundation_mode"]) == (50, "pile_cap")
-        ground = min(c["floor_number"] for c in v2["framing"]["columns"]) if v2["framing"].get("columns") else 1
-        sections = {c["column_label"]: c for c in geometry["ancillary_geometry"]["columns_v2"] if c["floor_number"] == ground}
-        caps = []
-        for pad in v2["foundations"]:
-            assert pad["foundation_type"] == "isolated", pad["footing_code"]
-            post, column = pad["pedestals"][0], sections[pad["column_label"]]
-            caps.append(design_pile_cap_aci318(
-                cap_code=pad["footing_code"], column_label=pad["column_label"], grid_ref=pad["grid_ref"],
-                x_m=pad["center_x_m"], y_m=pad["center_y_m"], col_c1_m=column["section_width_m"],
-                col_c2_m=column["section_depth_m"], service_p_kn=pad["service_p_kn"], service_mx_knm=0, service_my_knm=0,
-                factored_pu_kn=pad["factored_pu_kn"], factored_mux_knm=0, factored_muy_knm=0, profile=profile,
-                cover_height_m=post["height_m"], pedestal_m=post["side_m"]))
-        assert foundation_failures({"foundations": caps}) == {}
+        caps = v2["foundations"]
+        assert caps and {row["foundation_type"] for row in caps} == {"pile_cap"}
+        assert foundation_failures(v2) == {}
         assert all(row["passed"] and max(row["pile_reactions_service_kn"]) <= row["pile_safe_load_kn"] for row in caps)
         most = max(caps, key=lambda row: row["pile_utilization"])
         return (f"{sum(row['pile_count'] for row in caps)} piles, highest use {most['pile_utilization']:.3f} "
