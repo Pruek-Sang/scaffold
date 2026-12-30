@@ -177,6 +177,8 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
     def project(x: float, y: float) -> Point2:
         return (origin[0]+x/scale)*mm, (origin[1]+y/scale)*mm
 
+    earth_marker = ("SECTION_OUTSIDE_GROUND" if any("SECTION_OUTSIDE_GROUND" in _tags(row) for row in entities)
+                    else "SECTION_GROUND")
     # The canonical emitter has a controlled entity inventory. Unsupported
     # geometry fails rather than being silently discarded or approximated.
     for entity in sorted(entities, key=lambda row: row.dxftype() != "HATCH"):
@@ -193,6 +195,9 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         if "SECTION_GROUND" in markers:
             canvas.setStrokeGray(.32)
             canvas.setLineWidth(.18*mm)
+        if "SECTION_OUTSIDE_GROUND" in markers:
+            canvas.setStrokeGray(.2)
+            canvas.setLineWidth(.3*mm)
         if "SECTION_LEVEL" in markers:
             canvas.setStrokeGray(.48)
             canvas.setLineWidth(.13*mm)
@@ -236,8 +241,8 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
             p0 = project(start.x, start.y)
             p1 = project(end.x, end.y)
             canvas.line(*p0, *p1)
-            # Architectural ground-earth diagonal hatch beneath SECTION_GROUND datum (P4-02)
-            if "SECTION_GROUND" in markers and abs(p1[0] - p0[0]) > 8.0 * mm:
+            # Architectural ground-earth diagonal hatch beneath the outside ground, or the datum without one (P4-02)
+            if earth_marker in markers and abs(p1[0] - p0[0]) > 8.0 * mm:
                 canvas.saveState()
                 canvas.setStrokeGray(0.55)
                 canvas.setLineWidth(0.12 * mm)
@@ -341,18 +346,22 @@ def draw_canonical_section_pdf(
         section_framing_sources,
         section_grid_sources,
     )
+    from app.services.generators.elevation_material_sheets import ground_level
+    from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
     from app.services.generators.roof_material_presentation import frozen_parapet_solids
     from app.services.generators.section_dimensions import section_dimension_grids
     from app.services.generators.section_foundations import section_foundation_sources
     from app.services.generators.stair_presentation import section_stair_body_sources
-
     from app.services.generators.terrace_projection import terrace_parts
 
+    scene = compile_plan_scene(source)
+    outside_ground = None if scene is None else ground_level(scene)
     assembler = CompositeAssembler()
     views = draw_section_views(assembler.msp, composition.floors, composition.roof, composition.footings,
         composition.section_lines, offset_x=0., offset_y=0., audit_tag=audit_tag,
         stair_shafts=composition.stair_sources, frame_reports=assessed_roofs(composition),
         beam_sources=section_framing_sources(source.spec_json),
+        outside_ground_mm=outside_ground,
         stair_body_sources=section_stair_body_sources(source),
         grid_sources=section_grid_sources(source.spec_json),
         foundation_sources=section_foundation_sources(source.spec_json),
@@ -516,7 +525,10 @@ def draw_canonical_section_pdf(
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
             ceiling_key = (" · CH = ความสูงฝ้าจาก FFL (m)"
                            if any("SECTION_CEILING_HEIGHT" in _tags(row) for row in entities) else "")
-            note_rows.append(f"Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด){ceiling_key}")
+            split = any("SECTION_OUTSIDE_GROUND" in _tags(row) for row in entities)
+            note_rows.append((f"DATUM 0.000 = ระดับอ้างอิงของแบบ · FFL = ผิวพื้นสำเร็จ · ดินร่าง {outside_ground / 1000:+.3f} ม. ใช้ค่าเดียวกับ X3 ไม่ใช่ระดับรังวัด"
+                              if split and outside_ground is not None
+                              else "Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด)") + ceiling_key)
         if any("SECTION_VEHICLE_CLEARANCE" in _tags(row) for row in entities):
             note_rows.append("CLEAR = ความสูงใต้ชิ้นส่วนที่แนวตัดผ่าน (m) ไม่รวมท่อ โคม และทางลาด")
         if any("SECTION_GABLE_WALL" in _tags(row) for row in entities):

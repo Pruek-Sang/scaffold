@@ -397,7 +397,7 @@ def test_equal_neighbours_share_a_row_and_no_number_is_lost(houses: dict[str, di
 def test_sheets_print_every_number_or_name_the_missing_one(
     houses: dict[str, dict[str, Any]], name: str, size: tuple[float, float],
 ) -> None:
-    data: Any = SimpleNamespace(spec_json=houses[name], project_name="Roof", project_code="RF")
+    data: Any = SimpleNamespace(spec_json=houses[name], project_name="Roof", project_code="RF", calc_results={}, dxf_composition=None)
     buffer = io.BytesIO()
     canvas = pdf_canvas.Canvas(buffer, pagesize=size)
     canvas.drawString(20, 20, "existing page")
@@ -489,3 +489,33 @@ def test_workbook_sheet_lists_quantities_apart_from_prices(houses: dict[str, dic
         empty = openpyxl.Workbook()
         roof_support_book_sheet(empty, SimpleNamespace(spec_json={}))  # type: ignore[arg-type]
         assert SHEET_NAME not in empty.sheetnames
+
+
+def test_ring_beam_sheet_and_budget_state_the_same_steel(houses: dict[str, dict[str, Any]]) -> None:
+    """C4 prints the bars of the RB beams that the budget bills once, apart from the bar schedule (REF06)."""
+    from app.services.calculators.civil_v2 import resolve_civil_v2_profile
+    from app.services.generators.structural_steel_sheets import gable_steel_kg, ring_rows
+    from app.services.generators.unbilled_work import _roof_structure
+
+    for name, spec in houses.items():
+        geometry = spec["architecture_geometry"]
+        profile = resolve_civil_v2_profile(spec)
+        rings = ring_rows(geometry, {"profile": profile})
+        frozen = geometry["ancillary_geometry"]["roof_structure_v2"]["ring_beams"]
+        assert [r["code"] for r in rings] == [r["code"] for r in frozen] and rings, name
+        billed = _roof_structure(SimpleNamespace(calc_results={"civil": {"civil_v2": {"profile": profile}}}), geometry)["bars"]  # type: ignore[arg-type]
+        assert sum(r["kg"] for r in rings) + gable_steel_kg(geometry) == pytest.approx(sum(kg for _, kg in billed)), name
+
+
+def test_roof_braces_have_their_own_codes_and_end_on_the_rafters(houses: dict[str, dict[str, Any]]) -> None:
+    ancillary = houses["gable"]["architecture_geometry"]["ancillary_geometry"]
+    plane = next(p for p in ancillary["roof_planes"] if p["plane_label"] == "R1")
+    row, = ancillary["roof_structure_v2"]["bracing"]
+    rafters = [m["axis_mm"] for m in plane["properties"]["draft_design"]["members"] if m["role"] == "rafter"]
+    corners = [(round(x, 1), round(y, 1)) for axis in rafters for x, y, *_ in (axis[0], axis[-1])]
+    assert [r["code"] for r in row["rods"]] == [f"BR-{n:02d}" for n in range(1, row["count"] + 1)]
+    for rod in row["rods"]:
+        assert tuple(rod["start_mm"]) in corners and tuple(rod["end_mm"]) in corners
+        assert abs(rod["start_mm"][0] - rod["end_mm"][0]) == pytest.approx(row["bay_mm"], abs=1)
+    assert not {r["code"] for r in row["rods"]} & {r["code"] for r in ancillary["roof_structure_v2"]["ring_beams"]}
+    assert houses["hip"]["architecture_geometry"]["ancillary_geometry"]["roof_structure_v2"]["bracing"] == []

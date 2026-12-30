@@ -4295,6 +4295,10 @@ class DXFGenerator(BaseGenerator):
         guards = terrace_parts(input_data.spec_json) if (include_sections or include_elevations) and composition else []
         parapets = frozen_parapet_solids(input_data) if (include_sections or include_elevations) and composition else []
         if include_sections and composition and composition.section_lines:
+            from app.services.generators.elevation_material_sheets import ground_level
+            from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+
+            ground_scene = compile_plan_scene(input_data)
             section_views = draw_section_views(
                 asm.msp,
                 whole_building_floors,
@@ -4307,6 +4311,7 @@ class DXFGenerator(BaseGenerator):
                 stair_shafts=composition.stair_sources,
                 frame_reports=assessed,
                 beam_sources=section_framing_sources(input_data.spec_json),
+                outside_ground_mm=None if ground_scene is None else ground_level(ground_scene),
                 stair_body_sources=section_stair_body_sources(input_data),
                 grid_sources=section_grid_sources(input_data.spec_json),
                 parapet_solids=parapets,
