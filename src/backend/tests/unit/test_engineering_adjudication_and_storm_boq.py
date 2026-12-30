@@ -118,6 +118,34 @@ def _base_input() -> GeneratorInput:
     )
 
 
+def test_x2_beam_soffit_and_drift_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.calculators import engineering_adjudication_register as register
+
+    inp = _base_input()
+    geom = inp.spec_json["architecture_geometry"]
+    geom.update(floors=[{"id": "f2"}], openings=[{"id": "w"}])
+    row = {"type": "window", "number": "W207", "lintel": None, "over": {"beam": "RB-02", "clear_mm": 133}}
+    monkeypatch.setattr(register, "opening_details", lambda _: [row])
+    check = register._check_ref01(inp)
+    assert check["outcome"] == "WARNING" and "W207 ใช้ท้องคาน RB-02 อุด 133 มม." in check["reason"]
+    assert "ขาดผลคำนวณ" not in check["reason"]
+    assert register.cross_file_table_rows([check])[0][-1].startswith("ต้องทวน")
+    row["over"] = {"beam": "RB-02", "clear_mm": -10}
+    assert register._check_ref01(inp)["outcome"] == "FAIL"
+    for over in (None, {"beam": "RB-02", "clear_mm": 150}):
+        row["over"] = over
+        assert "ขาดผลคำนวณทับหลัง W207" in register._check_ref01(inp)["reason"]
+
+    inp.calc_results["civil"]["civil_v2"]["lateral_analysis"] = {
+        "failed": [], "sliding": {"passed": True},
+        "storeys": [{"storey": 2, "axis": axis, "wind_drift_ratio": ratio} for axis, ratio in (("X", 265), ("Y", 276))],
+    }
+    drift = register._check_ref22(inp)
+    assert drift["outcome"] == "FAIL" and "เกินเกณฑ์ทวน 2" in drift["val_b"]
+    assert "ยังไม่ได้ตรวจ" in drift["val_b"]
+    assert all(text in drift["reason"] for text in ("h/265", "h/276", "แผ่นดินไหว"))
+
+
 def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
     inp = _base_input()
     # 1. Without rendered artifacts: REF02 and REF20 MUST be NOT_CHECKED (never PASS!).

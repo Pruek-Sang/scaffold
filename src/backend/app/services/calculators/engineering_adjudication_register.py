@@ -26,7 +26,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from app.services.calculators.civil_v2.pile_type import pile_type
-from app.services.calculators.opening_detail import POST, opening_details
+from app.services.calculators.opening_detail import LINTEL_DEPTH, POST, opening_details
 from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.calculators.roof_support_register import roof_supports
 from app.services.calculators.roof_uplift_review import canopy_uplift_rows
@@ -219,7 +219,21 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
         }
     rows = opening_details(geom)
     designed = [r for r in rows if r.get("lintel") and (r["lintel"].get("design") or r["lintel"].get("post"))]
-    missing = [str(r["number"]) for r in rows if r.get("type") in {"door", "window"} and not r.get("lintel")]
+    missing: list[str] = []
+    soffits: list[str] = []
+    clashes: list[str] = []
+    for row in rows:
+        if row.get("type") not in {"door", "window"} or row.get("lintel"):
+            continue
+        number = str(row["number"])
+        over = row.get("over") or {}
+        clear = over.get("clear_mm")
+        if not over.get("beam") or clear is None or not _is_number(clear) or clear >= LINTEL_DEPTH:
+            missing.append(number)
+        elif clear < 0:
+            clashes.append(f"{number} ชน {over['beam']} {-clear:g} มม.")
+        else:
+            soffits.append(f"{number} ใช้ท้องคาน {over['beam']} อุด {clear:g} มม.")
     failed = [
         str(r["number"])
         for r in designed
@@ -230,25 +244,28 @@ def _check_ref01(input_data: GeneratorInput) -> dict[str, str]:
              if (d := r["lintel"].get("design") or {}).get("code")}
     val_b = f"{len(designed)} ช่อง ({', '.join(f'{k} {v}' for k, v in sorted(sizes.items())) or 'ตามตาราง'}) mm"
     printed = "อ้างรหัส L และ P รายช่อง ขนาดอยู่ในตาราง (mm)"
-    if failed:
+    if failed or clashes:
+        problems = ([f"ทับหลัง/เสาเอ็นไม่ผ่านเกณฑ์ {', '.join(failed[:5])}"] if failed else []) + clashes[:4]
         return {
             "ref": "REF01",
             "doc_a": "รายละเอียดทั่วไป",
             "val_a": printed,
             "doc_b": "ตารางรายช่องเปิด",
-            "val_b": f"{val_b} · ไม่ผ่าน {len(failed)} ช่อง",
+            "val_b": f"ไม่ผ่าน {len(failed) + len(clashes)} ช่อง",
             "outcome": "FAIL",
-            "reason": f"ทับหลัง/เสาเอ็นไม่ผ่านเกณฑ์: {', '.join(failed[:5])} · HOLD",
+            "reason": " · ".join([*problems, "HOLD"]),
         }
-    if missing:
+    if missing or soffits:
+        notes = [f"ขาดผลคำนวณทับหลัง {', '.join(missing[:4])}"] if missing else []
+        notes.extend(soffits[:4])
         return {
             "ref": "REF01",
             "doc_a": "รายละเอียดทั่วไป",
             "val_a": printed,
             "doc_b": "ตารางรายช่องเปิด",
-            "val_b": f"ขาดผลคำนวณ {len(missing)} ช่อง",
+            "val_b": f"ทวน {len(missing) + len(soffits)} ช่อง",
             "outcome": "WARNING",
-            "reason": f"ช่อง {', '.join(missing[:4])} ยังไม่มีผลคำนวณทับหลัง ห้ามใช้เหล็กหน้าตัวอย่างแทน",
+            "reason": " · ".join([*notes, "รอวิศวกรยืนยัน ห้ามใช้เหล็กตัวอย่างแทน"]),
         }
     return {
         "ref": "REF01",
@@ -480,12 +497,15 @@ def _check_ref22(input_data: GeneratorInput) -> dict[str, str]:
     ratios = [int(r["wind_drift_ratio"]) for r in storeys if r.get("wind_drift_ratio") is not None]
     min_ratio = f"h/{min(ratios)}" if ratios else "ไม่มีค่า"
     outcome = {True: "PASS", False: "FAIL", None: "NOT_CHECKED"}[verdict["passed"]]
+    summary = [f"{label} {len(verdict[key])}" for key, label in (
+        ("failed", "ไม่ผ่าน"), ("review", "เกินเกณฑ์ทวน"), ("unchecked", "ยังไม่ได้ตรวจ")
+    ) if verdict[key]]
     return {
         "ref": "REF22",
         "doc_a": "การเซรายชั้น",
         "val_a": f"ลมต่ำสุด {min_ratio} (เกณฑ์ทวน h/{WIND_DRIFT_REVIEW})",
         "doc_b": "X2 ข้อ 3 (ไฟล์นี้)",
-        "val_b": lateral_verdict_text(lateral)[:70],
+        "val_b": " · ".join(summary) or lateral_verdict_text(lateral),
         "outcome": outcome,
         "reason": lateral_verdict_text(lateral),
     }
@@ -656,8 +676,13 @@ def _compare(
 
 
 def cross_file_table_rows(checks: list[dict[str, str]]) -> list[list[str]]:
+    def label(c: dict[str, str]) -> str:
+        if c["ref"] == "REF01" and c["outcome"] == "WARNING":
+            return "ต้องทวน"
+        return OUTCOME_TEXT[c["outcome"]]
+
     return [
-        [c["ref"], c["doc_a"], c["val_a"], c["doc_b"], c["val_b"], f"{OUTCOME_TEXT[c['outcome']]}: {c['reason']}"]
+        [c["ref"], c["doc_a"], c["val_a"], c["doc_b"], c["val_b"], f"{label(c)}: {c['reason']}"]
         for c in checks
     ]
 
