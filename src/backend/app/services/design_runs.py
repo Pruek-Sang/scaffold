@@ -38,6 +38,7 @@ from app.core.config import settings
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.boq_selection import FLOOR_DEFAULTS
 from app.services.house_traits import has_fixed_frame, is_multi_storey
+from app.services.calculators.eave_board import KEY as EAVE_BOARD, RULE as EAVE_BOARD_RULE
 from app.services.calculators.entry_stair import KEY as ENTRY_STAIR, entry_basis
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
@@ -1134,6 +1135,7 @@ async def execute_design_run(
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
         runtime_snapshot["wall_identity_rule"] = "source_only/1"
+        runtime_snapshot[EAVE_BOARD] = EAVE_BOARD_RULE
         from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         ground_floor = min(architecture_snapshot["floors"], key=lambda floor: int(floor["floor_number"]))

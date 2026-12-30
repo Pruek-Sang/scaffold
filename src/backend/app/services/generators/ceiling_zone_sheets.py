@@ -15,6 +15,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from app.services.calculators.eave_board import eave_board
 from app.services.generators.ceiling_finish_model import CeilingFinish, board_areas_m2, exposure_label, finish_surface
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -63,22 +64,10 @@ def _eaves(roof: object, tags: dict[str, str]) -> list[Row]:
     """Flat area between the roof edge and the building outline, as the bill assumes it."""
     rows = []
     for plane in _read(roof, "planes") or []:
-        props = _read(plane, "properties") or {}
-        solved, design = props.get("solved_geometry"), props.get("draft_design") or {}
-        if not solved:
+        board = eave_board(_read(plane, "properties"))
+        if board is None or board["ring"].area < 1e5:
             continue
-        inside = (design.get("footprint") or {}).get("corners_mm") or solved["inputs"].get("footprint_mm")
-        if not inside:
-            continue
-        house = Polygon([p[:2] for p in inside])
-        ring = Polygon([p[:2] for p in solved["boundary_mm"]]).difference(house)
-        if ring.area < 1e5:
-            continue
-        soffit = design.get("soffit") or {}
-        level = soffit.get("underside_mm")
-        if level is None and props.get("edge_trim"):
-            level = solved["eave_elevation_mm"] - props["edge_trim"]["fascia_drop_mm"]
-        code = soffit.get("code")
+        house, ring, level, code = board["house"], board["ring"], board["level_mm"], board["code"]
         rows.append({"id": f"eave:{_read(plane, 'id')}", "name": f"ชายคา {_read(plane, 'label')}", "kind": "eave",
                      "tag": tags.get(str(code), str(code)) if code else "ยังไม่ระบุ", "shape": ring, "house": house,
                      "height_mm": None, "level_mm": level, "bill_m2": ring.area / 1e6, "clear_m2": None,
