@@ -20,7 +20,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.site_works_sheet import TEXT, _draw_lot, _draw_nodes, _draw_pipes, _half, _Labels, _level
-from app.services.site_storm_drainage import SYSTEM, storm_lines
+from app.services.site_storm_drainage import PRICE_NOTE, SYSTEM, storm_lines
 
 
 def has_storm_sheet(works: dict[str, Any] | None) -> bool:
@@ -93,7 +93,7 @@ def draw_storm_sheet(
         col_ratios=(36, 90, 30, 44, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
     font = get_pdf_font_name()
-    lines = [*storm_lines(works), "ราคาท่อและบ่อน้ำฝนนอกบ้านยังไม่รวมในงบ"]
+    lines = [*storm_lines(works), PRICE_NOTE]
     wrapped = [part for line in lines for part in simpleSplit(line, font, TEXT, side_w)]
     if top - 37 - 13 * len(wrapped) < side_y:
         raise ValueError("PIPE-LAYOUT storm notes do not fit beside the plan")

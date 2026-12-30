@@ -28,7 +28,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.sanitary_site_works import grease_coordination, site_quantities, treatment_coordination
-from app.services.site_storm_drainage import storm_lines
+from app.services.site_storm_drainage import PRICE_NOTE, storm_lines
 
 TEXT = 10.5
 SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "vent": "ท่ออากาศ", "storm": "น้ำฝน"}
@@ -711,7 +711,7 @@ def site_works_sheet(book: Any, works: dict[str, Any]) -> None:
                  *(works.get("valves") or ()),
                  *(f"ยังไม่ได้ร่าง{MISSING[k]}: {v}" for k, v in sorted(works["missing"].items())),
                  *works["holds"], *storm_lines(works),
-                 *(("ราคาท่อและบ่อน้ำฝนนอกบ้านยังไม่รวมในงบ",) if (works.get("storm") or {}).get("lines") else ())):
+                 *((PRICE_NOTE,) if (works.get("storm") or {}).get("lines") else ())):
         line((text,))
         page.merge_cells(start_row=page.max_row, end_row=page.max_row, start_column=1, end_column=8)
         page.row_dimensions[page.max_row].height = 36

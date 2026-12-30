@@ -14,7 +14,7 @@ from reportlab.pdfgen import canvas
 
 from app.services.brief_configuration import FIELDS, _valid
 from app.services.calculators.pipe_accessories import WYE_EDITION, takeoff
-from app.services.calculators.public_price_reference import equipment_price_snapshot, site_parts_price_snapshot
+from app.services.calculators.public_price_reference import equipment_price_snapshot, site_parts_price_snapshot, unbilled_price_snapshot
 from app.services.calculators.sanitary import household_tank_minimum, septic_tank_size
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.pipe_line_sheet import valve_rows
@@ -23,9 +23,10 @@ from app.services.generators.site_storm_sheet import draw_storm_sheet, has_storm
 from app.services.generators.site_works_sheet import (
     draw_site_profiles, draw_site_system_views, draw_site_works_sheet, site_works_sheet,
 )
+from app.services.generators.unbilled_work import unbilled_work
 from app.services.sanitary_site_parts import _bypass, _under_house, checked_parts, frozen_choice, part_lines
 from app.services.sanitary_site_works import _Site, design_site_works, drafted_site_works, feed_head
-from app.services.site_storm_drainage import capacity_lpm, storm_lines
+from app.services.site_storm_drainage import PRICE_NOTE, capacity_lpm, storm_lines
 from app.services.soakaway import design_rate
 from tests.unit.test_sanitary_site_works import _samples, _source
 
@@ -519,4 +520,33 @@ def test_the_rain_sheet_lists_every_level_and_the_water_sheet_stays_clear(rained
     listed = {row[0]: row for row in book["ระบบนอกบ้านรอตรวจ"].values}
     for pipe in _storm(works):
         assert listed[pipe["id"]][1] == "น้ำฝน" and listed[pipe["id"]][6] == pipe["length_m"]
-    assert any("ยังไม่รวมในงบ" in str(row[0]) for row in book["ระบบนอกบ้านรอตรวจ"].values)
+    assert PRICE_NOTE in {row[0] for row in book["ระบบนอกบ้านรอตรวจ"].values}
+
+
+def _priced_scope(works):
+    register = {"model_hash": "m", "site_works": {**works, "model_hash": "m"}}
+    spec = {"unbilled_price_reference": unbilled_price_snapshot(3),
+            "architecture_geometry": {"floors": [], "walls": [], "openings": [], "ancillary_geometry": {}}}
+    data = SimpleNamespace(spec_json=spec, calc_results={"sanitary": {"route_measurements": register}},
+                           boq_items=[], dxf_composition=None)
+    return data, {row["ref"]: row for row in unbilled_work(data)}
+
+
+def test_the_price_list_measures_each_rain_pipe_and_chamber_once(rained):
+    _, works = rained
+    data, scope = _priced_scope(works)
+    pipes, chambers = _storm(works), [n for n in works["nodes"] if n["kind"] == "storm_chamber"]
+    row = scope["unbilled.site_storm"]
+    assert row["source_ids"] == sorted(p["id"] for p in pipes)
+    assert row["quantity"] == pytest.approx(sum(p["length_m"] for p in pipes), abs=0.001)
+    drains = scope["unbilled.site_drain"]["source_ids"]
+    assert drains and not set(drains) & set(row["source_ids"])
+    row = scope["unbilled.site_storm_chamber"]
+    assert row["source_ids"] == sorted(n["id"] for n in chambers) and row["quantity"] == len(chambers)
+    side = data.spec_json["unbilled_price_reference"]["rates"]["unbilled.site_storm_chamber"]["side_m"]
+    assert chambers and {n["side_m"] for n in chambers} == {side}
+    assert row["status"] == "UNPRICED"  # The budget puts the comparable rate on it.
+    other = deepcopy(works)
+    next(n for n in other["nodes"] if n["kind"] == "storm_chamber")["side_m"] = 0.6
+    changed = _priced_scope(other)[1]["unbilled.site_storm_chamber"]
+    assert changed["status"] != row["status"] or changed["reason"] != row["reason"]
