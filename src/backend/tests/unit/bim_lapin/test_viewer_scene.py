@@ -508,6 +508,20 @@ def test_cp1_muji_architectural_geometry_left_and_right(monkeypatch) -> None:
         old_x = [p[0] for p in before["soffit-porch-recess-op-entry"]["exterior_m"]]
         # From the wall face to the building outline, as wide as the way between the side walls.
         assert entry_shape.area == pytest.approx((max(old_x) - min(old_x)) * (0.6 - wall_m / 2))
+        # The verge boards follow the roof slope at the same drop. Seen from below, all boards fill the billed outline once.
+        verges = [sf for sf in ruled["roof_soffit"] if sf["id"].startswith("soffit-verge")]
+        assert len(verges) == 4 and not any(sf["id"].startswith("soffit-verge") for sf in scene["roof_soffit"])
+        billed = eave_board({"solved_geometry": r1_solved, "edge_trim": r1_trim})["ring"].area / 1e6
+        assert eaves.area == pytest.approx(billed, abs=0.01)
+        assert sum(Polygon(sf["exterior_m"]).area for sf in boards.values()) == pytest.approx(billed, abs=0.01)
+        for sf in verges:
+            assert "ASSUMED" in sf["description"]
+            for x, y, z in sf["vertices_wcs_m"]:
+                run_in = min(y - r1_solved["boundary_mm"][0][1] / 1000, r1_solved["boundary_mm"][2][1] / 1000 - y)
+                assert z == pytest.approx(level + run_in * math.tan(math.radians(30)), abs=1e-3)
+        ruled_step = render_ifc4_step(ruled)
+        assert ruled_step.count("ASSUMED closed verge soffit") == 4
+        assert render_scene_preview_png(ruled)
         porch = {p["id"]: p for p in ruled["entry_porch"]}
         top = porch["porch-post-op-entry"]["z_bottom_m"] + porch["porch-post-op-entry"]["height_m"]
         assert top == pytest.approx(level, abs=1e-4)

@@ -554,6 +554,38 @@ def _canonicalize_walls_and_openings(
     return clean_walls, final_openings
 
 
+def _verge_boards(
+    strips: Any, faces: list[dict[str, Any]], drop_m: float, plane_number: int, floor_id: str,
+) -> list[dict[str, Any]]:
+    """Boards under the sloped roof ends, one per roof face, at the same drop as the flat eave board.
+
+    A closed verge is an assumption until the owner confirms it. Plan areas add up to the billed flat area.
+    """
+    boards: list[dict[str, Any]] = []
+    for face in faces:
+        nx, ny, nz = (float(v) for v in face["normal"])
+        x0, y0, z0 = (float(v) / 1000 for v in face["vertices_mm"][0])
+        part = strips.intersection(Polygon([(p[0] / 1000, p[1] / 1000) for p in face["vertices_mm"]]))
+        for piece in getattr(part, "geoms", [part]):
+            if not isinstance(piece, Polygon) or piece.area <= 0.05:
+                continue
+            surface = [[round(x, 4), round(y, 4), round(z0 - (nx * (x - x0) + ny * (y - y0)) / nz - drop_m, 4)]
+                       for x, y in piece.exterior.coords[:-1]]
+            boards.append({
+                "id": f"soffit-verge-{plane_number}-{len(boards) + 1}",
+                "name": f"Roof Verge Soffit {plane_number}-{len(boards) + 1}",
+                "description": "ASSUMED closed verge soffit. Owner to confirm.",
+                "floor_id": floor_id,
+                "z_bottom_m": min(p[2] for p in surface),
+                "thickness_m": 0.025,
+                "exterior_m": [p[:2] for p in surface],
+                "holes_m": [],
+                "vertices_wcs_m": surface,
+                "normal": [nx, ny, nz],
+            })
+    return boards
+
+
 def _roof_elevation_at_xy(x: float, y: float, roof_planes: list[dict[str, Any]]) -> float | None:
     """Evaluate exact underside (soffit) Z elevation of any solved or fallback roof at world (x, y)."""
     pt = Point(x, y)
@@ -2086,7 +2118,12 @@ def compile_bim_3d_scene(
                             elif sx_e >= ix1 - 0.02:
                                 eave_strips.append(box(ix1, iy0, ox1, iy1))
                     if eave_strips:
+                        whole_ring = ring_diff
                         ring_diff = ring_diff.intersection(union_all(eave_strips))
+                        if board and board["level_mm"] is not None:
+                            # E3 and BOQ-ARCH count the board under the verge too. Here it follows the roof slope.
+                            roof_soffit.extend(_verge_boards(
+                                whole_ring.difference(ring_diff), solved["faces"], soffit_drop_m, rp_idx, roof_storey["id"]))
                 parts = [ring_diff] if isinstance(ring_diff, Polygon) else (
                     list(ring_diff.geoms) if isinstance(ring_diff, MultiPolygon) else []
                 )
