@@ -97,6 +97,8 @@ GATEWAY_TIMEOUT = 900
 DOCUMENT_LIMIT = 0.72 * GATEWAY_TIMEOUT / CLOUD_RUN_FACTOR
 # GitHub lends machines of different speed: the same code took 98 to 186 s for that package. So the
 # limit holds for the machine of the 101 s, where the fixed work of machine_speed.py takes this long.
+# In Actions run 52657957344 a HIP package took 22 to 27 times the fixed work on five machines, and 52 to
+# 55 times when it was drawn twice. The limit is 45 times.
 REFERENCE_SECONDS = 4.0
 # A slower machine than any seen so far explains nothing. Then the limit stops growing.
 MAX_SLOWDOWN = 2.5
