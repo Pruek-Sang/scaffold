@@ -37,6 +37,7 @@
         "tests/unit/civil/test_stair_steel_sheets.py::test_sheets_name_each_schedule_row_once[True]",
         "tests/unit/civil/test_stair_steel_sheets.py::test_printed_sheets_carry_the_schedule_numbers[True]",
         "tests/unit/civil/test_stair_steel_sheets.py::test_a_stair_without_a_design_gets_no_steel_sheet",
+        "tests/unit/test_entry_elevation.py::test_pdf_steps_must_match_the_cad_steps",
         "tests/unit/test_entry_elevation.py::test_front_shows_each_step_once_and_the_back_shows_none",
         "tests/unit/test_entry_elevation.py::test_overall_width_moves_below_steps_that_stand_in_its_way[0.0-1000.0-below_entry_steps]",
         "tests/unit/test_entry_elevation.py::test_overall_width_moves_below_steps_that_stand_in_its_way[400.0-1000.0-readable_wall_span]",

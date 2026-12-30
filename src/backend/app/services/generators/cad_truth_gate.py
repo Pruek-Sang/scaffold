@@ -7436,7 +7436,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                     continue
                 contour_points = list(entity.get_points("xy"))
                 data = _xdata_mapping(entity)
-                identity = data.get("opening_id") or data.get("wall_id") or "missing-id"
+                identity = data.get("opening_id") or data.get("wall_id") or data.get("part_code") or "missing-id"
                 if "ELEVATION_SLAB" in markers:
                     identity = f"slab:{data.get('floor_id', 'missing-id')}"
                     slab_ids.add(identity)

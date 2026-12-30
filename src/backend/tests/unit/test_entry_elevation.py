@@ -1,11 +1,18 @@
 """The platform and steps before an entry in the line elevations."""
 from __future__ import annotations
 
+from dataclasses import replace
+from uuid import uuid4
+
 import pytest
+from app.services.generators import elevation_generator, elevation_material_sheets
 from app.services.generators.architectural_plan_geometry import elevation_facades
+from app.services.generators.cad_truth_gate import verify_elevation_pdf_against_cad
+from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.terrace_projection import elevation_span_policy, entry_elevation
 from shapely.geometry import box
 
+from tests.services.test_phase28_architectural_dxf_views import _architectural_input
 from tests.unit.test_elevation_materials import _floor
 
 PORCH = [
@@ -37,3 +44,27 @@ def test_front_shows_each_step_once_and_the_back_shows_none() -> None:
 def test_overall_width_moves_below_steps_that_stand_in_its_way(bottom: float, left: float, policy: str) -> None:
     steps = [("EN1-STEP-1", "x", box(left, bottom, left + 500, 480))]
     assert elevation_span_policy(steps, 500.0, 6000.0) == policy
+
+
+@pytest.mark.asyncio
+async def test_pdf_steps_must_match_the_cad_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _architectural_input()
+    lower, upper = source.dxf_composition.floors
+    for wall in lower.wall_segments:
+        wall["height_mm"] = upper.level_z_mm - upper.slab_thickness_mm
+    lowered = [{**part, "z_bottom_m": part["z_bottom_m"] - 0.5} for part in PORCH]
+    scene = {**SCENE, "entry_porch": lowered, "ground_level_m": -0.5, "storeys": [{"id": "F1", "elevation_m": 0.0}]}
+    monkeypatch.setattr(elevation_material_sheets, "entry_scene", lambda *_args: scene)
+    monkeypatch.setattr(elevation_generator, "entry_scene", lambda *_args: scene)
+    cad = (await DXFGenerator().generate(source)).content
+
+    async def errors(parts: list[dict]) -> list[str]:
+        drawn = {**scene, "entry_porch": parts}
+        monkeypatch.setattr(elevation_generator, "entry_scene", lambda *_args: drawn)
+        pdf = await elevation_generator.ElevationGenerator().generate(replace(source, export_id=uuid4()))
+        return verify_elevation_pdf_against_cad(pdf.content, cad)["errors"]
+
+    assert await errors(lowered) == []
+    assert "A2:SOUTH:contour_inventory" in await errors(lowered[:-1])
+    moved = [*lowered[:-1], {**lowered[-1], "center_m": [2.05, -1.55]}]
+    assert "A2:SOUTH:geometry" in await errors(moved)
