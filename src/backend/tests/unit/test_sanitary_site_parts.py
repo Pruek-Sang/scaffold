@@ -526,7 +526,8 @@ def test_the_rain_sheet_lists_every_level_and_the_water_sheet_stays_clear(rained
 def _priced_scope(works):
     register = {"model_hash": "m", "site_works": {**works, "model_hash": "m"}}
     spec = {"unbilled_price_reference": unbilled_price_snapshot(3),
-            "architecture_geometry": {"floors": [], "walls": [], "openings": [], "ancillary_geometry": {}}}
+            "architecture_geometry": {"floors": [], "walls": [], "openings": [], "ancillary_geometry": {"roof_planes": [
+                {"properties": {"drainage_hydraulics": {"conveyance": {"receiver_points": [{"id": k} for k in PITS]}}}}]}}}
     data = SimpleNamespace(spec_json=spec, calc_results={"sanitary": {"route_measurements": register}},
                            boq_items=[], dxf_composition=None)
     return data, {row["ref"]: row for row in unbilled_work(data)}
@@ -541,6 +542,9 @@ def test_the_price_list_measures_each_rain_pipe_and_chamber_once(rained):
     assert row["quantity"] == pytest.approx(sum(p["length_m"] for p in pipes), abs=0.001)
     drains = scope["unbilled.site_drain"]["source_ids"]
     assert drains and not set(drains) & set(row["source_ids"])
+    # The roof counts the inlets, and each one is an inlet of the drawn lines.
+    inlets = {n["pit_id"] for n in works["nodes"] if n["kind"] == "rain_inlet"}
+    assert set(scope["unbilled.rain_inlet"]["source_ids"]) == inlets and scope["unbilled.rain_inlet"]["quantity"] == len(inlets)
     row = scope["unbilled.site_storm_chamber"]
     assert row["source_ids"] == sorted(n["id"] for n in chambers) and row["quantity"] == len(chambers)
     side = data.spec_json["unbilled_price_reference"]["rates"]["unbilled.site_storm_chamber"]["side_m"]

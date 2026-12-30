@@ -41,8 +41,8 @@ HOLDS = [
 ]
 
 
-# The price list measures RD and RC from this step. No row measures the inlets below the downpipes.
-PRICE_NOTE = "ราคาท่อ RD และบ่อพัก RC ดูใน BOQ ส่วนบ่อรับน้ำฝน RI ยังไม่มีรายการใน BOQ"
+# The price list measures RD and RC from this step, and counts the inlets from the roof draft.
+PRICE_NOTE = "ราคาท่อ RD และบ่อพัก RC ดูใน BOQ · BOQ นับจำนวน RI แล้ว ราคายังรอ"
 
 
 def capacity_lpm() -> float:
