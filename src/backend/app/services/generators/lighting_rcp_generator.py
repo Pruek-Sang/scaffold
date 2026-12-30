@@ -149,7 +149,8 @@ def _room_ceiling_tag(
         return base_tag
     for row in spec.get("preliminary_ceiling_parameter_register") or ():
         if isinstance(row, dict) and str(row.get("room_id")) == str(room_id):
-            src = row.get("catalog_source") if isinstance(row.get("catalog_source"), dict) else {}
+            src = row.get("catalog_source")
+            src = src if isinstance(src, dict) else {}
             if src.get("environment") == "interior_humid" or src.get("board") == "MoistBloc":
                 return base_tag if base_tag.endswith("-M") else f"{base_tag}-M"
     return base_tag
