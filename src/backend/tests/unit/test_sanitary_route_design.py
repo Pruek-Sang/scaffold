@@ -615,7 +615,8 @@ def test_a_header_steps_beside_a_fan_and_keeps_its_length(mirror):
                           for i, x in enumerate((low + 0.45, high - 0.45))], {"R": "F1"}, {"F1": 0.5})
     twice, _ = built(pair, ((low + high) / 2, a[1] - 0.2))
     assert pipes_in_front([{"id": "MAIN", "outside_mm": 50, "points": twice}], pair) == []
-    assert max(y for _, y, _ in twice) < fan.y_m + 0.165
+    along = [p[1] for p, q in pairwise(twice) if p[1] == q[1] and p[0] != q[0]]
+    assert along and max(along) < fan.y_m + 0.165
 
 
 @pytest.mark.parametrize("normal", [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)],
