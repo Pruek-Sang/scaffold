@@ -217,6 +217,9 @@ def test_sheet_prints_numbers_levels_strings_and_missing_entry(scene: dict[str, 
         for word in ("D101", "W101", "M3", "M9", "M10", "+2.900", "ARCH-PLAST-EXT"):
             assert word in text, word
         assert ("ไม่มีข้อมูลทางเข้า" in text) == (scene is None)
+        # A6 and X3 print this same draft ground, so the sheet must not claim that they differ.
+        assert ("ดินร่าง -0.150 ม. ใช้ค่าเดียวกับ A6 และ X3" in text) == (scene is not None)
+        assert "รูปตัดใช้" not in text
         assert all(span["size"] >= 2.5 * 72 / 25.4 for block in document[0].get_text("dict")["blocks"] if "lines" in block
                    for line in block["lines"] for span in line["spans"])
     assert view["strings_m"]["grid"] == [8.0] and view["grid"] == ["A", "B"]

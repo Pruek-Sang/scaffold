@@ -2087,6 +2087,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert all(number == plan_numbers[key] for key, number in named.items())
         ground = 1000 * min([0.0, *(float(p["z_bottom_m"]) for p in scene["entry_porch"])])
         assert {v["ground_mm"] for v in views} == {round(ground)}
+        # The elevations, the sections and the site sheet print one draft ground.
+        for code in ("A2", "A6", "X3") if ground < -1 else ("X3",):
+            with _pdf(files[code]) as pdf:
+                assert f"ดินร่าง {ground / 1000:+.3f}" in " ".join(page.get_text() for page in pdf), code
         for part in ("porch", "canopy") if scene["entry_porch"] else ():
             assert any(part in v["visible_area_m2"] for v in views), part
         gable = {v["direction"]: v["visible_area_m2"].get("gable", 0) for v in views}
