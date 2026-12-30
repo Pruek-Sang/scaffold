@@ -72,7 +72,7 @@ def internal_stairs(geometry: Mapping[str, Any]) -> list[Row]:
     rows: list[Row] = []
     for number, shaft in enumerate((geometry.get("ancillary_geometry") or {}).get("stair_shafts") or (), 1):
         stair = (shaft.get("properties") or {}).get("stair_geometry")
-        if not stair:
+        if not (stair and stair.get("flights")):
             continue
         code, key = f"ST{number}", str(shaft["id"])
         parts: list[Row] = []
@@ -82,7 +82,7 @@ def internal_stairs(geometry: Mapping[str, Any]) -> list[Row]:
                 parts.append({"code": f"{code}-{flight['id']}-{rail.upper()}", "kind": "rail",
                               "source_id": f"{key}:{flight['id']}:{rail}"})
         parts += [{"code": f"{code}-{landing['id']}", "kind": "landing", "source_id": f"{key}:{landing['id']}"}
-                  for landing in stair["landings"]]
+                  for landing in stair.get("landings") or ()]
         rows.append({
             "code": code, "kind": "internal", "shaft_id": key, "floor_id": str(shaft.get("floor_id") or ""),
             "floors": [int(shaft.get("bottom_floor_number") or 1), int(shaft.get("top_floor_number") or 2)],

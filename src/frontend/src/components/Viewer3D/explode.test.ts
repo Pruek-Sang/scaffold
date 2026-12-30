@@ -318,8 +318,14 @@ describe("exploded view", () => {
         applyExplode(model, state({ mode, amount }));
         expect(triangles(model.meshes)).not.toEqual(before);
         for (const m of model.meshes) {
-          const { group, floor } = m.userData;
-          const full = explodeOffset(model, state({ mode }), group, floor);
+          const { group, floor, rank } = m.userData;
+          const full = explodeOffset(
+            model,
+            state({ mode }),
+            group,
+            floor,
+            rank,
+          );
           expect(m.position.distanceTo(full.multiplyScalar(amount))).toBe(0);
         }
       }
@@ -327,6 +333,42 @@ describe("exploded view", () => {
       expect(model.meshes.every((m) => m.position.length() === 0)).toBe(true);
       expect(triangles(model.meshes)).toEqual(before);
     }
+  });
+
+  it("pulls the parts of a stair apart in climbing order, by their own codes", () => {
+    const s = sample();
+    const parts = [
+      ["st:FLIGHT-2", box(6, 6, 2, 1, 1, 2)],
+      ["st:LANDING-TURN", box(5, 6, 1.4, 1, 1, 0.2)],
+      ["st:FLIGHT-1", box(4, 6, 0.6, 1, 1, 1.2)],
+    ] as const;
+    const row = (id: string, start: number) => ({
+      start,
+      count: 12,
+      id,
+      category: "stair",
+      floor_id: "f1",
+    });
+    s.surfaces.stair = parts.flatMap(([, faces]) => faces);
+    s.element_ranges!.stair = parts.map(([id], i) => row(id, i * 12));
+    s.surfaces.frame = [...s.surfaces.frame!, ...box(4, 6, 1, 0.1, 1, 0.9)];
+    s.element_ranges!.frame!.push(row("st:FLIGHT-1:rail", 12));
+    s.part_marks = { "st:FLIGHT-1": { mark: "ST1-FLIGHT-1" } };
+    const root = buildModel(s);
+    const model = buildExploded(s, root);
+    const lift = (mode: ExplodeState["mode"], id: string) => {
+      applyExplode(model, state({ mode }));
+      return model.parts.find((p) => p.id === id)!.pieces[0]!.mesh.position.z;
+    };
+    const order = ["FLIGHT-1", "LANDING-TURN", "FLIGHT-2", "FLIGHT-1:rail"];
+    const heights = order.map((id) => lift("element", "st:" + id));
+    expect(heights).toEqual([...heights].sort((a, b) => a - b));
+    expect(new Set(heights).size).toBe(4);
+    // One storey stays together in the other modes.
+    for (const mode of ["floor", "systems"] as const)
+      expect(new Set(order.map((id) => lift(mode, "st:" + id))).size).toBe(1);
+    disposeExploded(model);
+    disposeModel(root);
   });
 
   it("moves storeys, elements and systems apart as each mode says", () => {
