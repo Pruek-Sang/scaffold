@@ -14,6 +14,7 @@ import dataclasses
 import re
 import statistics
 import uuid
+from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any
 
@@ -28,6 +29,7 @@ from app.services.bim_lapin.preview_renderer import PILE_STUB_M, _pile_triangles
 from app.services.calculators.orchestrator import calculate_house
 from app.services.calculators.structural_document import resolve_structural_document_source
 from app.services.generators.arch_3d_sheets_generator import Arch3DSheetsGenerator
+from app.services.generators.artifact_render import artifact_render_scope
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFDeviceInput,
@@ -268,7 +270,23 @@ async def test_a4_reports_meet_ingetrazo_layout_and_font_standards(generator_cls
 )
 async def test_a3_drawing_sheets_meet_ingetrazo_layout_and_font_standards(generator_cls: type) -> None:
     inp = await _sample_generator_input()
-    result = await generator_cls().generate(inp)
+    export_id = uuid.uuid4()
+    inp = dataclasses.replace(inp, export_id=export_id)
+    with artifact_render_scope(datetime(2030, 11, 1, tzinfo=timezone.utc), export_id):
+        result = await generator_cls().generate(inp)
+    if generator_cls in (ElevationGenerator, SectionGenerator):
+        with pymupdf.open(stream=result.content, filetype="pdf") as doc:
+            for page in doc:
+                footer = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                          for span in line["spans"] if span["origin"][1] > page.rect.height - 10 * mm]
+                notice, fields = sorted(footer, key=lambda span: span["origin"][0])
+                assert "Design source 01 NOV 2030" in notice["text"]
+                assert str(inp.design_run_id)[:8].upper() in notice["text"]
+                assert "NOT FOR CONSTRUCTION" in notice["text"]
+                for key in ("รุ่น", "ผู้เขียน", "ผู้ตรวจ", "ผู้รับรอง", "เลขใบอนุญาต"):
+                    assert key + " ____" in fields["text"]
+                assert notice["bbox"][2] + 3 * mm < fields["bbox"][0]
+                assert all(page.rect.contains(pymupdf.Rect(span["bbox"])) for span in footer)
     stats = _inspect_pdf(result.content)
 
     assert stats["page_count"] >= 1

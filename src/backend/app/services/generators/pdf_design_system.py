@@ -31,7 +31,7 @@ from app.services.opening_register import (
 )
 from unicodedata import category
 
-from app.services.generators.artifact_render import render_source_time
+from app.services.generators.artifact_render import render_source_date_label, render_source_time
 from app.services.generators.document_labels import project_label
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib import colors
@@ -681,6 +681,13 @@ def _issue_footer(c: Canvas, page_w: float, inset: float, font: str, size: float
     c.setFillColor(INK_MUTED)
     c.drawString(inset, baseline, notice)
     c.drawRightString(page_w - inset, baseline, fields)
+
+
+def draw_dated_issue_footer(c: Canvas, page_w: float, inset: float, audit_tag: str) -> None:
+    """Date the custom A2 and A6 frames using the same source clock as the other sheets."""
+    date = render_source_time().strftime("%d %b %Y").upper()
+    ref = f"{short_audit_ref(audit_tag)} · {render_source_date_label()} {date}"
+    _issue_footer(c, page_w, inset, get_pdf_font_name(), 7.5, ref, 5.5 * mm)
 
 
 def draw_ingetrazo_sheet_frame(
