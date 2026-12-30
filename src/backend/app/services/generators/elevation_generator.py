@@ -812,7 +812,7 @@ class ElevationGenerator(BaseGenerator):
                     cur_gx += 3.2 * mm
             canvas.restoreState()
             if lowest > 0:
-                self._text(canvas, wall_end + 24.0, origin_z - 1.0, "GL +0.000 m", 3.2)
+                self._text(canvas, wall_end + 24.0, g_y / mm - 1.0, f"GL {min(0.0, ground_level(entry)) / 1000:+.3f} m", 3.2)
         # Subtle structural grid bubbles along projected facade axis (0.11 mm slate dash + circle,
         # distinct from CAD contour/dimension/roof strokes and >= 2.5 mm text height).
         self._draw_elevation_grid_bubbles(canvas, source, facade, origin_x, origin_z, min_z, max_z, scale)

@@ -819,7 +819,7 @@ def draw_material_view(
     if undrained:
         notes.append(f"หลังคา {', '.join(undrained)} ยังไม่มีแนวรางและท่อน้ำฝน")
     if ground < -1:
-        notes.append(f"ภาพ 3 มิติวางดินที่ {ground / 1000:+.3f} แต่รูปตัดใช้ +0.000 รอค่าสำรวจ")
+        notes.append(f"ดินร่าง {ground / 1000:+.3f} ม. ใช้ค่าเดียวกับ A6 และ X3 ไม่ใช่ระดับรังวัด")
     frame(scale, lambda card: _tables(canvas, card, areas, list(dict.fromkeys(m[0] for m in materials)),
                                       list(dict.fromkeys(m[1] for m in materials)), rows, notes))
     canvas.saveState()
