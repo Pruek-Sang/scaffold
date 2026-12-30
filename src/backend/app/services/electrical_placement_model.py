@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 # A preliminary placement profile, not a certified installation clearance.
 _PRELIMINARY_SWITCH_SEPARATION_M = 0.4
+# The entrance switch may stand beside the room switch. Their symbols still stay apart on the plan.
+_GANGED_SWITCH_M = 0.24
 # Wall devices sit 165 mm or more from the axis, so a nearer leaf stands in front of them.
 _OPEN_LEAF_COVER_MM = 300.
 # A 70 mm switch plate with 60 mm left on each side for the door and window frames.
@@ -253,6 +255,11 @@ def _coordinate_room_controls(
         for switch_index, light_index, room_id in links:
             switch, light = placements[switch_index], placements[light_index]
             boundary = [(x * 1000, y * 1000) for x, y in _room_polygon(rooms[room_id])]
+            outside = light.mounting == "wall"
+            if outside:
+                if relocate:
+                    continue
+                boundary = _through_the_wall(boundary, light)
             symbols = [
                 (coordinates(placements[index]), RCP_SWITCH_RADIUS_MM
                  if placements[index].device_type == "switch" else RCP_LIGHT_RADIUS_MM)
@@ -771,6 +778,91 @@ def _room_counts(circuit: dict[str, Any]) -> dict[str, int]:
     return {room_id: count for room_id, count in counts.items() if count > 0}
 
 
+def _indoor_counts(circuit: dict[str, Any]) -> dict[str, int]:
+    """Counts per room without the entrance light, which stands outside the room that owns it."""
+    counts = _room_counts(circuit)
+    entry = circuit.get("entry_light")
+    if entry:
+        counts[str(entry["room_id"])] -= 1
+    return {room_id: count for room_id, count in counts.items() if count > 0}
+
+
+def _entry_pair(
+    design_run_id: uuid.UUID, circuit: dict[str, Any], entrance: dict[str, Any], source_model_hash: str,
+    options: Sequence[tuple[tuple[float, float], dict[str, Any]]], occupied: Sequence[tuple[tuple[float, float], float]],
+    polygon: Sequence[tuple[float, float]], sweeps: Sequence[BaseGeometry], issues: list[str],
+) -> list[ElectricalPlacementDraft]:
+    """The wall light outside the front door and its own switch inside, near the same door."""
+    from shapely.geometry import Point
+
+    key, room_id = str(circuit["circuit_id"]), str(entrance["room_id"])
+    indoor = _indoor_counts(circuit)
+    index = indoor.get(room_id, 0) + 1
+    common = {
+        "circuit_id": key, "room_id": room_id, "source_ref": dict(circuit.get("source_ref") or {}),
+        "source_model_hash": source_model_hash, "placement_basis": entrance["schema"],
+        "requires_engineer_signoff": True,
+    }
+    light = ElectricalPlacementDraft(
+        id=_stable_id(design_run_id, circuit_key=key, room_id=room_id, device_type="light", index=index),
+        circuit_key=key, room_id=room_id, device_type="light", mounting="wall",
+        x_m=entrance["x_m"], y_m=entrance["y_m"], label=_display_code("L", key, sum(indoor.values()) + 1),
+        source_status="derived_preliminary",
+        properties={
+            **common, "device_index": index, "circuit_device_index": sum(indoor.values()) + 1,
+            "device_count_in_room": index, "host_wall_segment_id": entrance["host_wall_segment_id"],
+            "position_along_wall_m": entrance["position_along_wall_m"],
+            "wall_inward_normal_xy": entrance["outward_normal_xy"], "host_wall_status": "derived_preliminary_host",
+            "mounting_height_m": entrance["mounting_height_m"], "mounting_height_status": "derived_preliminary",
+            "mounting_height_source": {
+                "basis": entrance["schema"], "floor_id": entrance["floor_id"], "room_id": room_id,
+                "door_id": entrance["door_id"], "element_id": entrance["host_wall_segment_id"],
+                "height_m": entrance["mounting_height_m"], "ingress_protection": "NEEDS_ENGINEER_INPUT",
+            },
+        },
+    )
+    door = Point(entrance["x_m"] * 1000, entrance["y_m"] * 1000)
+
+    def rank(option: tuple[tuple[float, float], dict[str, Any]]) -> tuple[bool, float, tuple[float, float]]:
+        spot = Point(option[0][0] * 1000, option[0][1] * 1000)
+        return _behind_leaf(spot, sweeps), spot.distance(door), option[0]
+
+    host: dict[str, Any] = {"host_wall_status": "needs_data"}
+    free = [row for row in options if all(
+        math.dist(row[0], other) >= gap for other, gap in occupied)]
+    if free:
+        point, host = min(free, key=rank)
+    else:
+        spots = _interior_candidates(polygon, count=1)
+        point = max(spots, key=lambda spot: (min((math.dist(spot, other) for other, _ in occupied), default=0.), spot))
+        issues.append(f"{key}:{room_id}:ENTRY_SWITCH_WALL_HOST_NEEDS_REVIEW")
+    number = 2 if room_id in indoor else 1
+    switch = ElectricalPlacementDraft(
+        id=_stable_id(design_run_id, circuit_key=key, room_id=room_id, device_type="switch", index=number),
+        circuit_key=key, room_id=room_id, device_type="switch", mounting="wall", x_m=point[0], y_m=point[1],
+        label=_display_code("SW", key, len(indoor) + 1), source_status="derived_preliminary",
+        properties={
+            **common, "device_index": number, "controlled_device_ids": [str(light.id)],
+            "controlled_device_keys": [_placement_semantic_key(light)], **host,
+            "placement_profile_id": "residential-room-wall-switch/1", "entry_light_switch": True,
+            "mounting_height_status": "frozen_run_default" if host.get("mounting_height_m") else "needs_data",
+            "preliminary_separation_m": _PRELIMINARY_SWITCH_SEPARATION_M,
+        },
+    )
+    return [light, switch]
+
+
+def _through_the_wall(boundary: list[tuple[float, float]], light: ElectricalPlacementDraft) -> list[tuple[float, float]]:
+    """Room outline in mm with a passage through the wall to a light on its outer face."""
+    from shapely.geometry import LineString, Polygon
+
+    nx, ny = light.properties["wall_inward_normal_xy"]
+    x, y = light.x_m * 1000, light.y_m * 1000
+    lane = LineString([(x + 160 * nx, y + 160 * ny), (x - 500 * nx, y - 500 * ny)]).buffer(160, cap_style="flat")
+    joined = Polygon(boundary).union(lane)
+    return [(a, b) for a, b, *_ in joined.exterior.coords[:-1]] if isinstance(joined, Polygon) else boundary
+
+
 def _stable_id(
     design_run_id: uuid.UUID,
     *,
@@ -1051,6 +1143,7 @@ def build_electrical_placement_model(
     showers_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
     pipe_zones_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
     stairs_by_floor: Mapping[str, Sequence[Sequence[tuple[float, float]]]] | None = None,
+    entrance: dict[str, Any] | None = None,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     showers = showers_by_room or {}
@@ -1130,7 +1223,7 @@ def build_electrical_placement_model(
                 or not str(circuit.get("circuit_id") or "").strip()):
             continue
         device_type = "light" if circuit_type == "lighting" else "receptacle"
-        for room_id, count in _room_counts(circuit).items():
+        for room_id, count in _indoor_counts(circuit).items():
             key = (room_id, device_type)
             totals[key] = totals.get(key, 0) + count
     point_pools = {
@@ -1225,7 +1318,9 @@ def build_electrical_placement_model(
         if circuit_index in stair_devices:
             placements.extend(stair_devices[circuit_index])
             continue
-        counts_by_room = _room_counts(circuit)
+        counts_by_room = _indoor_counts(circuit)
+        if not counts_by_room and circuit.get("entry_light"):
+            continue
         if not counts_by_room:
             issues.append(f"{circuit_key}:ROOM_DEVICE_INVENTORY_NEEDS_DATA")
             continue
@@ -1399,6 +1494,26 @@ def build_electrical_placement_model(
                         },
                     )
                 )
+
+    entry_circuits = [row for row in ordered_circuits if row.get("entry_light")]
+    if entry_circuits:
+        if len(entry_circuits) != 1 or entrance is None:
+            raise ValueError("ELECTRICAL_ENTRY_LIGHT_SOURCE_CONFLICT")
+        entry_room = entrance["room_id"]
+        if str(entry_circuits[0]["entry_light"]["room_id"]) != entry_room or entry_room not in room_by_id:
+            raise ValueError("ELECTRICAL_ENTRY_LIGHT_ROOM_CONFLICT")
+        placements.extend(_entry_pair(
+            design_run_id, entry_circuits[0], entrance, source_model_hash,
+            _wall_device_candidates(
+                entry_room, _room_polygon(room_by_id[entry_room]), walls_by_room.get(entry_room, []), walls_by_id,
+                openings, local_columns(entry_room), switch_mounting_height_m, sample_spacing_m=.12,
+                door_clearance_mm=125., latch=entry_latches.get(entry_room), reserved_host=service_panel_placement,
+                door_sweeps=sweeps_by_room.get(entry_room, ()),
+            ),
+            [((d.x_m, d.y_m), _GANGED_SWITCH_M if d.device_type == "switch" else _PRELIMINARY_SWITCH_SEPARATION_M)
+             for d in placements if d.room_id == entry_room],
+            _room_polygon(room_by_id[entry_room]), sweeps_by_room.get(entry_room, ()), issues,
+        ))
 
     if walls:
         _coordinate_room_controls(placements, room_by_id, sweeps_by_room, issues)

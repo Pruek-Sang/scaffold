@@ -652,6 +652,7 @@ def _calc_electrical(
                 "device_counts_by_room": dict(load.get("device_counts_by_room", {})),
                 **({"stair_lighting_group": deepcopy(load["stair_lighting_group"])}
                    if load.get("stair_lighting_group") else {}),
+                **({"entry_light": dict(load["entry_light"])} if load.get("entry_light") else {}),
                 **({"spatial_placements": spatial_placements} if spatial_placements else {}),
                 "lighting_assessment_status": (
                     "NEEDS_ENGINEER_INPUT"

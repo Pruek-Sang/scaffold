@@ -35,6 +35,34 @@ def _split_room_device_counts(
     return allocations
 
 
+def _add_entry_light(loads: list[dict[str, Any]], entry: dict[str, Any], rooms: list[dict[str, Any]], limit: int) -> None:
+    """Count the light outside the front door on a lighting circuit of its floor that still has room.
+
+    The circuit of the room behind the door comes first. A new circuit is only made when all are full.
+    """
+    room_id = str(entry["room_id"])
+    owner = next((room for room in rooms if str(room.get("id")) == room_id), None)
+    if owner is None:
+        raise ValueError("ELECTRICAL_ENTRY_LIGHT_ROOM_CONFLICT")
+    floor = _room_floor(owner)
+    group = [load for load in loads if load["type"] == "lighting" and load["floor_number"] == floor]
+    if not group:
+        return
+    free = [load for load in group if load["quantity"] < limit]
+    free.sort(key=lambda load: room_id not in load["device_counts_by_room"])
+    if free:
+        load = free[0]
+    else:
+        load = {**group[-1], "name": f"Lighting Floor {floor}-{len(group) + 1}", "quantity": 0, "room_ids": [],
+                "device_counts_by_room": {},
+                "source_ref": {**group[-1]["source_ref"], "count_basis_by_room": {}}}
+        loads.insert(loads.index(group[-1]) + 1, load)
+    counts = load["device_counts_by_room"]
+    counts[room_id] = counts.get(room_id, 0) + 1
+    load.update(quantity=load["quantity"] + 1, room_ids=list(counts), entry_light=dict(entry))
+    load["source_ref"]["entry_light"] = dict(entry)
+
+
 def _derived_residential_loads(
     spec: dict[str, Any], elec: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -192,6 +220,8 @@ def _derived_residential_loads(
                     },
                 }
             )
+    if spec.get("entry_light"):
+        _add_entry_light(loads, spec["entry_light"], rooms, max_lights)
     for floor, room_counts in sorted(floor_outlets.items()):
         allocations = _split_room_device_counts(
             room_counts,

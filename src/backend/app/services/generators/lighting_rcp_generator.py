@@ -974,7 +974,8 @@ class LightingRCPGenerator(BaseGenerator):
         if finishes and parameters and input_data.dxf_composition is not None:
             # The register stays the last page. Zone sheets stand between it and the lamp plans.
             zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
-                {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
+                {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm, "mounting": d.mounting}
+                for d in light_devices])
             try:
                 zone_pages, zone_orientation = _draw_zone_sheets(
                     c, page_size, sheet_size, audit_tag, zones,
@@ -987,7 +988,7 @@ class LightingRCPGenerator(BaseGenerator):
         lamp_pages: list[dict[str, Any]] = []
         if finishes and parameters and input_data.dxf_composition is not None:
             lamps = [{"id": str(d.id), "tag": f"L{index}", "label": d.label or "-", "room_id": d.room_id,
-                      "floor_number": view.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm}
+                      "floor_number": view.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm, "mounting": d.mounting}
                      for view in views for index, d in enumerate(_tagged_lights(view.devices), start=1)]
             try:
                 lamp_pages = draw_lamp_position_sheets(
@@ -2188,8 +2189,16 @@ class LightingRCPGenerator(BaseGenerator):
                 c.circle(fpx, fpy, 3.0 * mm, fill=1, stroke=1)
                 tag = light_tag_by_id[str(device.id)]
                 ckt_str = str(device.circuit_id or "CKT")
-                schedule_rows.append((tag, device.label or "UNNAMED SOURCE", f"{rm_name} / {ckt_str}"))
-                draw_tag(tag, (fpx, fpy), allowed=label_area, label_obstacles=door_ink, room=room_outline)
+                outside = device.mounting == "wall"
+                schedule_rows.append((tag, device.label or "UNNAMED SOURCE",
+                                      f"{'Entrance wall' if outside else rm_name} / {ckt_str}"))
+                if outside:
+                    reach = STAIR_TAG_REACH_MM * mm
+                    draw_tag(tag, (fpx, fpy), label_obstacles=[*door_ink, *room_wall_segments],
+                             allowed=(max(draw_left, fpx - reach), max(draw_bottom, fpy - reach),
+                                      min(draw_right, fpx + reach), min(draw_top, fpy + reach)))
+                else:
+                    draw_tag(tag, (fpx, fpy), allowed=label_area, label_obstacles=door_ink, room=room_outline)
 
             if not room_lights:
                 note_crossings(self._draw_plan_label(
@@ -2323,6 +2332,8 @@ class LightingRCPGenerator(BaseGenerator):
                     " (conduit: E-04)" if ((input_data.calc_results or {}).get("electrical") or {}).get(
                         "branch_run_levels") else ""),
                 *([f"NO SWITCH: {' '.join(unswitched)}"] if unswitched else []),
+                *(["Entrance wall light: outdoor type, IP rating by engineer"]
+                  if any(d.mounting == "wall" for d in light_devices) else []),
                 *(["R# = Room name key"] if room_keys else []),
             ],
             typo=typo,
