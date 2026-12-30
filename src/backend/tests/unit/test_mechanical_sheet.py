@@ -41,7 +41,7 @@ def _source(*, site: bool = True, mirror: bool = False) -> SimpleNamespace:
     return SimpleNamespace(
         project_name="Test", project_code="P", spec_json={"architecture_geometry": geometry},
         calc_results={"hvac": {"split_layout": layout, "ac_rooms": rooms, "exhaust_fans": fans},
-                      "electrical": {"coordination_devices": devices}})
+                      "electrical": {"coordination_devices": devices}}, dxf_composition=None)
 
 
 def _draw(source: SimpleNamespace, size: tuple[float, float]) -> list[str]:

@@ -891,9 +891,13 @@ describe("DocumentsPage", () => {
     );
     expect(post).not.toHaveBeenCalled();
     // Per-file Generate buttons stay enabled while following an automatic background batch.
-    const generateButtons = screen.getAllByRole("button", { name: /^Generate$/i });
+    const generateButtons = screen.getAllByRole("button", {
+      name: /^Generate$/i,
+    });
     expect(generateButtons.length).toBeGreaterThan(0);
-    expect(generateButtons.some((btn) => !btn.hasAttribute("disabled"))).toBe(true);
+    expect(generateButtons.some((btn) => !btn.hasAttribute("disabled"))).toBe(
+      true,
+    );
   });
 
   it("resumes an accepted batch after remount without a second POST", async () => {
