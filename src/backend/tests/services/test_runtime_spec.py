@@ -530,3 +530,34 @@ def test_explicit_roof_and_slope_beat_profile_for_geometry_and_runtime():
     defaults = compile_runtime_house_spec(_make_stub_spec({}), [])
     assert defaults.roof_type.value == "gable_roof"
     assert defaults.roof_type.provenance.is_assumption
+
+
+@pytest.mark.parametrize(("spec", "requested", "region", "source", "mode"), [
+    ({"site": {"province": "เชียงใหม่"}}, None, "north", "province", "isolated"),
+    ({"site": {"province": "เชียงใหม่"}}, "central_bkk", "north", "province", "isolated"),
+    ({"site": {"province": "กรุงเทพมหานคร"}}, "south", "central_bkk", "province", "pile_cap"),
+    ({"site": {}}, "south", "south", "requested_region", "isolated"),
+    ({"program": {"region_code": {"value": "east"}}}, None, "east", "requested_region", "isolated"),
+    ({}, None, "central_bkk", "reference_region", "pile_cap"),
+    (None, None, "central_bkk", "reference_region", "pile_cap"),
+])
+def test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report(spec, requested, region, source, mode):
+    from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+    from app.services.runtime_spec import apply_draft_soil, draft_soil_basis
+
+    basis = draft_soil_basis(spec, requested)
+    assert (basis["region_code"], basis["source"]) == (region, source)
+    house: dict = {}
+    note = apply_draft_soil(house, basis)
+    soil = resolve_civil_v2_profile(house)["soil"]
+    assert soil["allowable_bearing_kpa"] == 50 and soil["source_status"] == "profile_assumed" and soil["soil_test_required"]
+    assert house["civil"]["foundation_mode"] == mode
+    assert "50 kPa" in note and "ยังไม่มีผลเจาะสำรวจดิน" in note
+    assert ("จังหวัดเชียงใหม่" in note) is (basis["province"] == "เชียงใหม่")
+    # A value from the project stays, whether it is higher or lower than the draft value.
+    for given in (35, 140):
+        declared = {"civil": {"soil_bearing_kpa": given, "soil_report_verified": True}}
+        assert apply_draft_soil(declared, basis) is None
+        assert resolve_civil_v2_profile(declared)["soil"]["allowable_bearing_kpa"] == given
+    with pytest.raises(ValueError, match="draft soil rule"):
+        apply_draft_soil({}, {**basis, "rule": "other"})

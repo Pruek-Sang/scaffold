@@ -1525,7 +1525,14 @@
         "tests/unit/test_sanitary_suction.py::test_sw03_goes_around_a_kitchen_corner_and_keeps_both_connections",
         "tests/unit/test_sanitary_suction.py::test_suction_reaches_pump_at_level_from_tank_skin_and_is_measured[drawn]",
         "tests/unit/test_sanitary_suction.py::test_suction_reaches_pump_at_level_from_tank_skin_and_is_measured[mirrored]",
-        "tests/unit/test_sanitary_suction.py::test_suction_never_falls_back_to_a_diagonal_when_the_router_rejects_all_paths"
+        "tests/unit/test_sanitary_suction.py::test_suction_never_falls_back_to_a_diagonal_when_the_router_rejects_all_paths",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec0-None-north-province-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec1-central_bkk-north-province-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec2-south-central_bkk-province-pile_cap]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec3-south-south-requested_region-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec4-None-east-requested_region-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec5-None-central_bkk-reference_region-pile_cap]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[None-None-central_bkk-reference_region-pile_cap]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
