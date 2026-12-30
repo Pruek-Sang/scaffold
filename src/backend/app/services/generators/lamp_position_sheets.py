@@ -53,7 +53,8 @@ def lamp_positions(composition: object, lamps: list[Row]) -> list[Row]:
             for side, (dx, dy) in SIDES.items():
                 hit = LineString([(x, y), (x + dx * REACH_MM, y + dy * REACH_MM)]).intersection(walls)
                 faces[side] = None if hit.is_empty else round(spot.distance(hit), 1)
-            rows.append({**lamp, "room": names.get(str(lamp.get("room_id") or ""), "ช่องบันได"), "faces": faces,
+            home = "ทางเข้า" if lamp.get("mounting") == "wall" else names.get(str(lamp.get("room_id") or ""), "ช่องบันได")
+            rows.append({**lamp, "room": home, "faces": faces,
                          "in_door_swing": any(s.covers(spot) for s in sweeps)})
         result.append({"floor_number": number, "walls": walls, "sweeps": sweeps, "lamps": rows})
     return result
@@ -94,6 +95,8 @@ def draw_lamp_position_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], s
         swing = [p["tag"] for p in floor["lamps"] if p["in_door_swing"]]
         notes = ["วัดจากศูนย์กลางโคมตามแกนแปลนถึงผิวผนังแรก ผนังหักความหนาแล้ว ยังไม่รวมวัสดุตกแต่ง",
                  "คำว่า เปิด คือไม่มีผนังในทิศนั้น"]
+        if any(p.get("mounting") == "wall" for p in floor["lamps"]):
+            notes.append("โคมที่ทางเข้าเป็นโคมผนังภายนอก สูงประมาณ 2 ม. ระดับ รุ่น และค่า IP ให้วิศวกรยืนยัน")
         if drawn:
             notes.append("ตัวเลขที่ไม่มีที่ว่างในแปลนให้อ่านจากตาราง")
         if swing:

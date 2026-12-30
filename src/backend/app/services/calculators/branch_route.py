@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from decimal import ROUND_HALF_UP, Decimal
+from collections.abc import Mapping, Sequence
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.services.calculators.conduit_detour import (
+    KEEP_OFF,
+    SCHEMA,
     ceiling_rows,
     clear_path,
     house_area,
@@ -16,6 +19,7 @@ from app.services.calculators.conduit_detour import (
     read_rooms,
     structure_rows,
 )
+from app.services.electrical_choices import BELOW_POWER_M
 
 Point = tuple[int, int, int]
 SCALE = 10_000
@@ -39,8 +43,12 @@ def _height(value: Any) -> Decimal:
 
 def ceiling_run_levels(
     devices: list[dict[str, Any]], panel: dict[str, Any], floors: list[dict[str, Any]],
+    roof_beams: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, float]:
     """Height above each finished floor of its conduit run, over the lamps and under the slab overhead.
+
+    No slab hangs over the last storey. Its run passes above the beams under the roof, with room for the
+    communication conduits that lie BELOW_POWER_M lower, so no level piece has to cross such a beam.
 
     A preliminary level only. It keeps conduits off the doorways without claiming a coordinated ceiling
     void. A Run that has a wired storey without a lamp level keeps the earlier direct layout.
@@ -63,6 +71,10 @@ def ceiling_run_levels(
             soffit = (Decimal(str(above["level_z_m"])) - Decimal(str(floor["level_z_m"]))
                       - Decimal(str(above.get("slab_thickness_m") or 0)))
             run = min(run, soffit - BELOW_SLAB_M)
+        elif roof_beams:
+            top = max(Decimal(str(beam["top_z_m"])) for beam in roof_beams) - Decimal(str(floor["level_z_m"]))
+            run = max(run, (top + Decimal(KEEP_OFF) / SCALE + Decimal(str(BELOW_POWER_M))).quantize(
+                Decimal(".001"), rounding=ROUND_CEILING))
         if run <= 0:
             raise ValueError(f"No height for the conduit run of floor {floor['id']}")
         result[floor["id"]] = float(_height(run))
@@ -263,6 +275,8 @@ def verify_branch_routes(
 
     With the Run snapshot, the ceilings that the routes stay over must also be the ceilings of that Run.
     """
+    from app.services.calculators.roof_beam_boxes import roof_beam_bodies
+
     levels = {f["id"]: f["level_z_m"] for f in geometry["floors"]}
     panel = electrical["service_panel_placement"]
     inventory: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -275,11 +289,13 @@ def verify_branch_routes(
         seen.add(device["id"])
         inventory[device["circuit_id"]].append(device)
     runs = electrical.get("branch_run_levels")
-    if runs is not None and (not runs or runs != ceiling_run_levels(
-            electrical["coordination_devices"], panel, geometry["floors"])):
-        raise ValueError("Stale conduit run levels")
     obstacles = electrical.get("branch_obstacles")
-    if obstacles is not None and (obstacles["area"] != house_area(geometry) or structure_rows(geometry) != [
+    # Only the present record holds the beams under the roof. Earlier Runs keep the levels and routes they froze.
+    roof = obstacles is not None and obstacles["schema"] == SCHEMA
+    if runs is not None and (not runs or runs != ceiling_run_levels(
+            electrical["coordination_devices"], panel, geometry["floors"], roof_beam_bodies(geometry) if roof else ())):
+        raise ValueError("Stale conduit run levels")
+    if obstacles is not None and (obstacles["area"] != house_area(geometry) or structure_rows(geometry, roof) != [
             row for row in obstacles["rows"] if row["kind"] != "pipe"]):
         raise ValueError("Stale structure in the conduit obstacles")
     if obstacles is not None and "open_air" in obstacles and obstacles["open_air"] != open_air_rows(geometry):

@@ -11,6 +11,7 @@ import openpyxl
 import pytest
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfgen import canvas
+from shapely.geometry import LineString, box
 
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.site_works_sheet import (
@@ -21,7 +22,7 @@ from app.services.generators.site_works_sheet import (
 )
 from app.services.sanitary_route_design import design_routes
 from app.services.sanitary_site_works import (
-    design_site_works, drafted_site_works, feed_head, grease_coordination, site_quantities, treatment_coordination,
+    _Site, design_site_works, drafted_site_works, feed_head, grease_coordination, site_quantities, treatment_coordination,
 )
 from tests.unit.test_sanitary_route_design import _draft, _house
 
@@ -204,6 +205,23 @@ def test_site_pipes_stay_in_the_lot_and_out_of_the_frame(drafted):
         for x, y, z in _samples(pipe["points"]):
             assert min(xs) <= x <= max(xs) and min(ys) <= y <= max(ys), pipe["id"]
             assert not [b for b in boxes if abs(x - b[0]) < b[2] and abs(y - b[1]) < b[3] and b[4] < z < b[5]], pipe["id"]
+
+
+@pytest.mark.parametrize("side", [1, -1], ids=["tank-right", "tank-left"])
+def test_the_tank_joins_the_pump_outside_the_house_walls(side):
+    """The tank stands beside the kitchen and the pump behind it, so the straight pipe would pass the kitchen."""
+    house = box(-4.0, 0.0, 0.0, 6.0) if side > 0 else box(0.0, 0.0, 4.0, 6.0)
+    site = SimpleNamespace(
+        scene={"openings": []}, floor=0.5, storey={"id": "f"}, walls=house.exterior.buffer(0.075, cap_style="square"),
+        lot=SimpleNamespace(local=lambda x, y: (x, y), world=lambda points: list(points)),
+        router=SimpleNamespace(blocked_by=lambda *_: None))
+    tank, pump = (side * 0.95, 4.0), (-side * 0.55, 6.4)
+    points = _Site._suction(site, tank, pump, 0.99, 0.021)
+    assert points[-1][:2] == pump and {p[2] for p in points} == {0.65}
+    assert math.dist(points[0][:2], tank) == pytest.approx(0.495)
+    assert len(points) == 3 and LineString([p[:2] for p in points]).distance(site.walls) > 0.021
+    # A tank and a pump on the same side keep the short straight pipe.
+    assert len(_Site._suction(site, (-side * 0.55, 7.5), pump, 0.99, 0.021)) == 2
 
 
 def test_buried_water_keeps_its_height_over_every_drain(drafted):

@@ -337,5 +337,35 @@ def test_a_drawing_too_slow_for_the_gateway_stops_ci(cad, slow):
         issued["A6"] = {"exported_at": (start + timedelta(seconds=9 + cad)).isoformat()}
     seconds = web_limits.document_seconds(issued)
     assert seconds.get("FLR-PLAN-DXF") == cad and seconds["SLD"] == 4 and "BOQ-ARCH" not in seconds
-    found = web_limits.slow_findings(seconds)
+    found = web_limits.slow_findings(seconds, web_limits.REFERENCE_SECONDS)
     assert bool(found) == slow and all("FLR-PLAN-DXF" in line for line in found)
+
+
+@pytest.mark.parametrize("cad, slowdown, slow", [
+    # Pull request 280: one commit, two machines.
+    (186, 1.8, False), (125, 1.25, False),
+    # The code takes twice as long. A slow machine does not hide it, and a fast one shows it earlier.
+    (2 * 186, 1.8, True), (2 * 101, 1.0, True), (2 * 98, 0.97, True),
+    # Measured with a package drawn twice (run 52657957344), and a normal one on a slow machine.
+    (342, 1.62, True), (176, 1.64, False),
+    # No machine explains more than this.
+    (460, 9.0, True),
+], ids=["slow-machine", "other-machine", "slow-machine-slow-code", "reference-slow-code", "fast-machine-slow-code",
+        "measured-twice", "measured-once", "cap"])
+def test_a_slow_machine_is_not_slow_code(cad, slowdown, slow):
+    import web_limits
+
+    found = web_limits.slow_findings({"FLR-PLAN-DXF": cad}, slowdown * web_limits.REFERENCE_SECONDS)
+    assert bool(found) == slow, found
+    # Whatever the machine, the check never accepts what the gateway would cut.
+    assert web_limits.DOCUMENT_LIMIT * web_limits.MAX_SLOWDOWN < web_limits.GATEWAY_TIMEOUT
+
+
+def test_the_speed_of_the_machine_does_not_depend_on_the_product():
+    import ast
+
+    import web_limits
+
+    tree = ast.parse(web_limits.SPEED.read_text(encoding="utf8"))
+    names = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    assert names <= sys.stdlib_module_names and not any(isinstance(node, ast.ImportFrom) for node in ast.walk(tree))
