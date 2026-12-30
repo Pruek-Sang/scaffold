@@ -891,12 +891,15 @@ def _rcp_devices_for_floor(
         polygon = polygons[room_id]
         on_boundary = False
         # Wall-hosted points may lie on the room edge, within export tolerance.
+        # The entrance light hangs on the outer face of the front wall of the room that owns it.
+        reach = 400.0 if (device.mounting == "wall" and not _is_switch(device)
+                          and device.properties.get("placement_basis") == "scaffold.entry_light/1") else 1.0
         for start, end in zip(polygon, polygon[1:] + polygon[:1]):
             dx, dy = end[0] - start[0], end[1] - start[1]
             length_squared = dx * dx + dy * dy
             ratio = min(1.0, max(0.0, ((point[0] - start[0]) * dx
                                       + (point[1] - start[1]) * dy) / length_squared)) if length_squared else 0.0
-            if math.dist(point, (start[0] + ratio * dx, start[1] + ratio * dy)) <= 1.0:
+            if math.dist(point, (start[0] + ratio * dx, start[1] + ratio * dy)) <= reach:
                 on_boundary = True
                 break
         if (not all(math.isfinite(value) for value in point)

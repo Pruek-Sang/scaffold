@@ -144,7 +144,10 @@ def check_cad_systems(content: bytes, layers: dict[str, Any], run_id: str) -> st
         names = sorted(name for name in package.namelist() if SYSTEM_FILE.fullmatch(name))
         read = {name: read_drawing(name, package.read(name)) for name in names}
         manifest = json.loads(package.read("manifest.json"))
+        missing = json.loads(package.read("proofs/engineering_gaps.json"))["unsupported_capabilities"]
     assert manifest["design_run_id"] == run_id
+    # The package must not deny a system that it draws.
+    assert ("HVAC" in missing) is ("M-COOLING.dxf" not in names), missing
     assert sorted(row["file_name"] for row in manifest.get("system_drawings", [])) == names
     groups = (("P-SITE", "site_nodes", "site_routes"), ("E-NETWORK", "communication_points", "communication_routes"),
               ("M-COOLING", "cooling_units", "cooling_routes"))

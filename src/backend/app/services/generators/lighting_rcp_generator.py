@@ -974,7 +974,8 @@ class LightingRCPGenerator(BaseGenerator):
         if finishes and parameters and input_data.dxf_composition is not None:
             # The register stays the last page. Zone sheets stand between it and the lamp plans.
             zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
-                {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
+                {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm, "mounting": d.mounting}
+                for d in light_devices])
             try:
                 zone_pages, zone_orientation = _draw_zone_sheets(
                     c, page_size, sheet_size, audit_tag, zones,
@@ -987,7 +988,7 @@ class LightingRCPGenerator(BaseGenerator):
         lamp_pages: list[dict[str, Any]] = []
         if finishes and parameters and input_data.dxf_composition is not None:
             lamps = [{"id": str(d.id), "tag": f"L{index}", "label": d.label or "-", "room_id": d.room_id,
-                      "floor_number": view.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm}
+                      "floor_number": view.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm, "mounting": d.mounting}
                      for view in views for index, d in enumerate(_tagged_lights(view.devices), start=1)]
             try:
                 lamp_pages = draw_lamp_position_sheets(
@@ -1192,6 +1193,12 @@ class LightingRCPGenerator(BaseGenerator):
                            for radius in (8, 12, 18, 25, 35)
                            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1))]
             candidates.extend(grid(5 * mm))
+        # Every simple leader starts at the anchor. When the anchor stands in the clearance of another symbol,
+        # all of them are refused, so no place on the page needs a look.
+        if not inside_only and not detour and any(
+                area[0] - mm <= anchor[0] <= area[2] + mm and area[1] - mm <= anchor[1] <= area[3] + mm
+                and not (area[0] <= anchor[0] <= area[2] and area[1] <= anchor[1] <= area[3]) for area in occupied):
+            return None
         # Labels and leaders stay between the anchor and the allowed area. Ink further away cannot matter.
         reach = (min(allowed[0], anchor[0]) - 4 * mm, min(allowed[1], anchor[1]) - 4 * mm,
                  max(allowed[2], anchor[0]) + 4 * mm, max(allowed[3], anchor[1]) + 4 * mm)
@@ -1354,27 +1361,44 @@ class LightingRCPGenerator(BaseGenerator):
         # A stair symbol can stand in the box but outside the room. Its tag is not bound to the room.
         homes = {text: room if area is not None and area.covers(Point(point)) else None for text, point, _ in tags}
 
+        def tag_place(row: tuple[str, PaperPoint, bool], used: list[PaperBounds],
+                      lines: list[PaperSegment]) -> _PlacedLabel | None:
+            text, point, is_switch = row
+            for fine, detour in ((False, False), (True, False), (True, True)):
+                tag = self._find_plan_label(
+                    lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
+                    occupied=used, segments=lines, label_obstacles=door_lines, switch=is_switch,
+                    wall_segments=wall_lines if is_switch else None,
+                    leader_barriers=barriers, clear_only=True, fine=fine, detour=detour, room=homes[text],
+                )
+                if tag is not None:
+                    return tag
+            return None
+
+        # Some symbols leave no clear way out even in a room without a name or other tags.
+        # Another order or caption cannot help them, so they are searched once and then left out.
+        without_place: dict[str, bool] = {}
+
+        def never_fits(row: tuple[str, PaperPoint, bool]) -> bool:
+            if row[0] not in without_place:
+                without_place[row[0]] = tag_place(row, list(occupied), list(segments)) is None
+            return without_place[row[0]]
+
         def place_tags(label: _PlacedLabel) -> dict[str, _PlacedLabel]:
-            order = list(tags)
+            order = [row for row in tags if not without_place.get(row[0])]
             moved: set[str] = set()
             most: dict[str, _PlacedLabel] = {}
             while True:
                 used, lines = [*occupied, label.bounds], list(segments)
                 placed: dict[str, _PlacedLabel] = {}
-                for text, point, is_switch in order:
-                    for fine, detour in ((False, False), (True, False), (True, True)):
-                        tag = self._find_plan_label(
-                            lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
-                            occupied=used, segments=lines, label_obstacles=door_lines, switch=is_switch,
-                            wall_segments=wall_lines if is_switch else None,
-                            leader_barriers=barriers, clear_only=True, fine=fine, detour=detour, room=homes[text],
-                        )
-                        if tag is not None:
-                            self._reserve_label(tag, used, lines)
-                            placed[text] = tag
-                            break
+                for row in order:
+                    tag = tag_place(row, used, lines)
+                    if tag is not None:
+                        self._reserve_label(tag, used, lines)
+                        placed[row[0]] = tag
                 if len(placed) > len(most):
                     most = placed
+                order = [row for row in order if row[0] in placed or not never_fits(row)]
                 # The tag with the fewest places goes first. Each tag moves to the front once.
                 late = next((row for row in order if row[0] not in placed and row[0] not in moved), None)
                 if late is None:
@@ -1406,10 +1430,10 @@ class LightingRCPGenerator(BaseGenerator):
                 placed = place_tags(label)
                 if best is None or len(placed) > len(best[2]):
                     best = caption, label, placed
-                if len(placed) == len(tags):
+                if len(placed) == len(tags) - sum(without_place.values()):
                     # A small key can free a route for the last switch. Freeze those routes and
                     # try larger names in the remaining gaps before accepting the key.
-                    if caption.is_key and placed:
+                    if caption.is_key and len(placed) == len(tags) and placed:
                         used, lines = list(occupied), list(segments)
                         for tag in placed.values():
                             self._reserve_label(tag, used, lines)
@@ -2138,7 +2162,8 @@ class LightingRCPGenerator(BaseGenerator):
                 for names, group in ((light_tag_by_id, light_devices), (switch_tag_by_id, switch_devices))
                 for device in group
                 for point in [_to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)]
-                if names[str(device.id)] not in planned_tags
+                # A light outside the front door has no place in the room. Its tag is placed beside it later.
+                if names[str(device.id)] not in planned_tags and not (_is_light(device) and device.mounting == "wall")
                 and (room_left <= point[0] <= room_right and room_bottom <= point[1] <= room_top
                     if device.properties.get("stair_shaft_id") else str(device.room_id or "") == str(rid))
             ]
@@ -2188,8 +2213,16 @@ class LightingRCPGenerator(BaseGenerator):
                 c.circle(fpx, fpy, 3.0 * mm, fill=1, stroke=1)
                 tag = light_tag_by_id[str(device.id)]
                 ckt_str = str(device.circuit_id or "CKT")
-                schedule_rows.append((tag, device.label or "UNNAMED SOURCE", f"{rm_name} / {ckt_str}"))
-                draw_tag(tag, (fpx, fpy), allowed=label_area, label_obstacles=door_ink, room=room_outline)
+                outside = device.mounting == "wall"
+                schedule_rows.append((tag, device.label or "UNNAMED SOURCE",
+                                      f"{'Entrance wall' if outside else rm_name} / {ckt_str}"))
+                if outside:
+                    reach = STAIR_TAG_REACH_MM * mm
+                    draw_tag(tag, (fpx, fpy), label_obstacles=[*door_ink, *room_wall_segments],
+                             allowed=(max(draw_left, fpx - reach), max(draw_bottom, fpy - reach),
+                                      min(draw_right, fpx + reach), min(draw_top, fpy + reach)))
+                else:
+                    draw_tag(tag, (fpx, fpy), allowed=label_area, label_obstacles=door_ink, room=room_outline)
 
             if not room_lights:
                 note_crossings(self._draw_plan_label(
@@ -2323,6 +2356,8 @@ class LightingRCPGenerator(BaseGenerator):
                     " (conduit: E-04)" if ((input_data.calc_results or {}).get("electrical") or {}).get(
                         "branch_run_levels") else ""),
                 *([f"NO SWITCH: {' '.join(unswitched)}"] if unswitched else []),
+                *(["Entrance wall light: outdoor type, IP rating by engineer"]
+                  if any(d.mounting == "wall" for d in light_devices) else []),
                 *(["R# = Room name key"] if room_keys else []),
             ],
             typo=typo,

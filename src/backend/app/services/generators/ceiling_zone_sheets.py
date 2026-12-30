@@ -118,6 +118,8 @@ def ceiling_zones(composition: object, finishes: dict[str, CeilingFinish], tags:
                 row.update(kind={"EXPOSED SLAB": "slab", "OPEN TERRACE": "sky"}.get(label, "missing"), tag="-")
             zones.append(row)
         eaves = _eaves(_read(composition, "roof"), tags) if number == top else []
+        porch = [Point(lamp["x_mm"], lamp["y_mm"]) for lamp in lamps
+                 if lamp["floor_number"] == number and lamp.get("mounting") == "wall"]
         # Space that no room owns: the stair well inside the walls, or a recess under the main roof.
         filled = unary_union([*shapes, walls])
         whole = unary_union([Polygon(g.exterior) for g in getattr(filled, "geoms", [filled]) if g.geom_type == "Polygon"])
@@ -128,6 +130,11 @@ def ceiling_zones(composition: object, finishes: dict[str, CeilingFinish], tags:
                 zones.append({"id": f"void:{number}:{len(zones)}", "kind": "void", "tag": "-", "shape": gap, "drops": [],
                               "name": name, "lamps": [],
                               "height_mm": None, "level_mm": None, "bill_m2": None, "clear_m2": gap.area / 1e6})
+                roof = next((e for e in eaves if e["house"].covers(gap)), None)
+                if roof and any(gap.distance(spot) < 1 for spot in porch):
+                    # The eave board runs on to the front door. Its area is billed with that board.
+                    zones[-1].update(name="ทางเข้าใต้หลังคา", kind="eave", tag=roof["tag"], level_mm=roof["level_mm"],
+                                     bill_m2=gap.area / 1e6)
         for lamp in lamps:
             if lamp["floor_number"] != number:
                 continue
@@ -183,6 +190,9 @@ def zone_notes(floors: list[Row], floor: Row) -> list[str]:
     if wet & {z["tag"] for z in boards if z["kind"] == "dry"}:
         notes.append("แผ่นธรรมดากับแผ่นทนชื้นใช้รหัสราคาเดียวกัน ต้องแยกรหัสและราคาก่อนจัดซื้อ")
     eaves = [z["shape"] for z in floor["zones"] if z["kind"] == "eave"]
+    outside = sum(lamp.get("mounting") == "wall" for z in floor["zones"] for lamp in z["lamps"])
+    if outside:
+        notes.append(f"นับโคมผนังภายนอกที่ทางเข้า {outside} ดวงรวมไว้ในช่องที่ใกล้ที่สุด โคมนี้ยึดผนัง ไม่ได้ยึดฝ้า")
     for zone in floor["zones"]:
         if zone["kind"] == "void" and eaves:
             notes.append(f"{zone['name']} {zone['clear_m2']:.2f} ม² อยู่ใต้หลังคา แต่ยังไม่มีฝ้าในข้อมูลและ BOQ "

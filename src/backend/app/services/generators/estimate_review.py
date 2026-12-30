@@ -296,9 +296,13 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                         "REVIEW", design["steel_kg"], "kg")
                     rows[-1]["source_ids"] = [m["id"] for m in design["members"]]
                 if design and not soffit and "soffit" not in types and design["footprint"]["corners_mm"]:
+                    from app.services.calculators.entry_porch import recess_area_m2
+
+                    recess = recess_area_m2(data.spec_json, design["footprint"]["corners_mm"])
                     add(f"soffit.{identity}", f"ฝ้าชายคา {roof_name}",
-                        "พื้นที่ฉายพ้นขอบอาคาร รอตรวจแนวซ้อนและวัสดุติดตั้ง แยกจากฝ้าห้อง",
-                        "REVIEW", design["soffit"]["plan_area_m2"], "m2")
+                        "พื้นที่ฉายพ้นขอบอาคาร รอตรวจแนวซ้อนและวัสดุติดตั้ง แยกจากฝ้าห้อง"
+                        + (f" รวมทางเข้าใต้หลังคา {recess:.2f} ม²" if recess else ""),
+                        "REVIEW", round(design["soffit"]["plan_area_m2"] + recess, 6), "m2")
                 if "roof_drainage" not in types:
                     net = part["drainage_hydraulics"]["conveyance"]
                     for title, paths in (("รางน้ำ", part["drainage_layout"]["gutters"]),

@@ -48,7 +48,7 @@ SYSTEMS = {"supply_cold": "น้ำดี", "drainage": "น้ำทิ้ง"
 _PIPES = {"supply_cold": {"supply"}, "drainage": {"drain", "soil", "waste"}}
 Rect = tuple[float, float, float, float]
 # A new Run holds this record. The wall sheets of an earlier Run stay as they were issued.
-WALL_VIEWS = "devices-pipes/1"
+WALL_VIEWS = "devices-pipes/2"  # Version 2 also states how far each pipe stands from the wall.
 # Pipes that stand farther from the finished face are not part of the drawn wall.
 WALL_REACH_M = 0.35
 _PLATE = (PRELIMINARY_PLATE_MM["width_mm"] / MM_PER_M, PRELIMINARY_PLATE_MM["height_mm"] / MM_PER_M)
@@ -295,7 +295,7 @@ def _wall_pipes(
                 seen = True
                 rows.append({"mark": mark, "system": segment.system_class, "side": side, "line_m": part, "upright": upright,
                              "outside_m": (size.outside_mm if size else segment.diameter_mm) / MM_PER_M,
-                             "hidden": max(out0, out1) <= 0.0})
+                             "hidden": max(out0, out1) <= 0.0, "out_m": tuple(sorted((out0, out1)))})
             inside = clear[0] < a[0] < clear[2] and clear[1] < a[1] < clear[3]
             top = max((z for line in room["ceiling_m"].values() for _, _, z in line), default=0.0) if room["ceiling_m"] else room["top_m"]
             if upright and inside and not seen and min(max(a[2], b[2]), top) - max(min(a[2], b[2]), 0.0) > 0.02:
@@ -384,7 +384,8 @@ def wet_room_views(input_data: GeneratorInput, model: SanitaryRouteModel) -> lis
         }
         room["detail"] = detail_for(register, str(input_data.design_run_id), room_id, floor["floor_number"])
         room["ports"] = _ports(room, register, model)
-        if register.get("wall_views") == WALL_VIEWS:
+        if register.get("wall_views") in ("devices-pipes/1", WALL_VIEWS):
+            room["pipe_distances"] = register["wall_views"] == WALL_VIEWS
             room["top_m"] = max([*(o["top_m"] + 0.1 for o in room["openings"]), 2.0])
             room["devices"] = _wall_devices(
                 room, ((input_data.calc_results or {}).get("electrical") or {}).get("coordination_devices") or [])
@@ -756,6 +757,32 @@ def section_notes(room: dict[str, Any]) -> list[str]:
     return notes
 
 
+def pipe_distances(room: dict[str, Any]) -> dict[str, list[str]]:
+    """Distance from the finished wall face to the axis of each pipe drawn on a wall, and the device behind it."""
+    found: dict[str, list[str]] = {}
+    for side in SIDES:
+        rows = [p for p in room["pipes"] if p["side"] == side and not p["hidden"]]
+        for mark in dict.fromkeys(p["mark"] for p in rows):
+            outs = [out for p in rows if p["mark"] == mark for out in p["out_m"]]
+            low, high = (f"{value * MM_PER_M:.0f}" for value in (max(min(outs), 0.0), max(outs)))
+            behind = []
+            for device in room["devices"]:
+                if device["side"] != side or device["height_m"] is None:
+                    continue
+                wide, tall = device["size_m"] or (0.0, 0.0)
+                for p in rows:
+                    t0, z0, t1, z1 = p["line_m"]
+                    half = p["outside_m"] / 2
+                    if (p["mark"] == mark
+                            and min(t0, t1) - half < device["along_m"] + wide / 2 and device["along_m"] - wide / 2 < max(t0, t1) + half
+                            and min(z0, z1) - half < device["height_m"] + tall / 2 and device["height_m"] - tall / 2 < max(z0, z1) + half):
+                        behind.append(device["label"])
+                        break
+            found.setdefault(side, []).append(
+                f"{mark} {low if low == high else f'{low}-{high}'}" + (f" (อยู่หน้า {', '.join(behind)})" if behind else ""))
+    return found
+
+
 def _wall_notes(room: dict[str, Any]) -> list[str]:
     """Say how the devices and pipes of the walls are drawn."""
     if "devices" not in room:
@@ -765,6 +792,9 @@ def _wall_notes(room: dict[str, Any]) -> list[str]:
     notes = [f"สวิตช์และเต้ารับ {plate} มม. ขนาดร่าง · พัดลม {fan} มม. ตามรุ่น · "
              "วงกลมกากบาทคือเครื่องทำน้ำอุ่น ยังไม่มีขนาดรุ่น",
              f"ท่อเขียนตามขนาดนอก แสดงเฉพาะท่อห่างผิวผนังไม่เกิน {WALL_REACH_M * MM_PER_M:.0f} มม. เส้นประคือท่อที่แกนอยู่ในผนังหรือที่ผิวผนัง"]
+    if room["pipe_distances"] and (distances := pipe_distances(room)):
+        notes.append("ระยะแกนท่อจากผิวผนังสำเร็จ (มม.) · " + " · ".join(
+            f"ผนัง {side}: {', '.join(rows)}" for side, rows in distances.items()))
     if room["free_pipes"]:
         notes.append(f"ท่อตั้งที่ไม่ชิดผนัง ไม่อยู่ในรูป: {', '.join(room['free_pipes'])}")
     return notes

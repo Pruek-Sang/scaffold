@@ -2685,7 +2685,11 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
                for row in lines.values())
     assert {"roof_waste", "pipe_support", "pipe_fitting", "tank.1"} <= lines.keys()
-    assert len([r for r in lines.values() if r["group"] == "device"]) == (116 if case.startswith("hip") else 61)
+    # The entrance light and its own switch are one lamp and one switch row in every house.
+    points = [r["code"] for r in lines.values() if r["group"] == "device"]
+    assert len(points) == (118 if case.startswith("hip") else 63)
+    assert points.count("ELEC-LED-12W") == (38 if case.startswith("hip") else 16)
+    assert points.count("D2001") == (23 if case.startswith("hip") else 11)
     assert budget["project_subtotal_thb"] == result["grand_total_thb"]
     assert sum(Decimal(str(r["total_price_thb"])) for r in lines.values()) == Decimal(str(budget["subtotal_thb"]))
     assert billed

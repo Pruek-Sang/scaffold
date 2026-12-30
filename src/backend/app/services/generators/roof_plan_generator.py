@@ -385,6 +385,11 @@ class RoofPlanGenerator(BaseGenerator):
             supports = draw_roof_support_sheets(c, page_size, audit_tag, input_data)
             if supports is not None:
                 source_data_contract["roof_supports"] = supports
+        from app.services.generators.solar_reserve_sheet import draw_solar_reserve
+
+        reserve = draw_solar_reserve(c, page_size, audit_tag, input_data)
+        if reserve is not None:
+            source_data_contract["solar_reserve"] = reserve
         page_count = c.getPageNumber()
         c.save()
         buf.seek(0)
