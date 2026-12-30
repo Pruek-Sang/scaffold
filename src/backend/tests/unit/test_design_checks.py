@@ -118,6 +118,25 @@ def test_doors_are_counted_where_the_sofa_has_no_place() -> None:
     assert _rows(_house(), "DOORS_AND_FURNITURE", furniture=[sofa]) == []
 
 
+@pytest.mark.parametrize(("ground", "stepped", "expected"), [(-150.0, set(), 150.0), (-150.0, {"back"}, None), (0.0, set(), None)],
+                         ids=["no-steps", "steps", "level"])
+def test_a_service_door_above_the_ground_needs_steps(ground: float, stepped: set[str], expected: float | None) -> None:
+    house = _house()
+    house["walls"][2]["is_exterior"] = True
+    house["openings"].append({**house["openings"][0], "id": "back", "wall_segment_id": "north", "connects_to_room_id": None})
+    rows = _rows(house, "OUTSIDE_DOOR_LEVEL", outside={"ground_mm": ground, "stepped": stepped})
+    assert [(r["element_ids"], r["value"]) for r in rows] == ([] if expected is None else [(["back"], expected)])
+
+
+@pytest.mark.parametrize(("kind", "sill", "count"), [("parking", 0.0, 1), ("terrace", 0.0, 1), ("terrace", 0.05, 0), ("hallway", 0.0, 0)],
+                         ids=["parking", "terrace", "sill", "indoors"])
+def test_a_flush_door_to_an_open_room_is_named(kind: str, sill: float, count: int) -> None:
+    house = _house(kind=kind)
+    house["openings"][0]["sill_height_m"] = sill
+    rows = _rows(house, "OUTSIDE_DOOR_LEVEL")
+    assert len(rows) == count and all("Sitting" in r["place"] and r["status"] == "NEEDS_LIMIT" for r in rows)
+
+
 def test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass() -> None:
     drive = {"opening_id": "car", "x_mm": [0, 3000], "y_mm": [0, 4000], "rise_mm": 400.0, "length_mm": 4000.0, "slope_percent": 10.0}
     row, = _rows(_house(), "DRIVE_SLOPE", drives=[drive])

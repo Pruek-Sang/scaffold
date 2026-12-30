@@ -811,6 +811,8 @@ def test_tall_vehicle_height_is_an_independent_required_input() -> None:
     ("มีชั้นลอย", "supported_house_level", "ใช้พื้นระดับเดียวในแต่ละชั้น"),
     ("ยกพื้นสูง 60 ซม.", "supported_ground_level", "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"),
     ("มีทางลาดเข้าบ้าน", "supported_ground_level", "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"),
+    ("ทำธรณีประตูครัว", "supported_ground_level", "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"),
+    ("ประตูหลังบ้านสูงกว่าดิน 30 ซม.", "supported_ground_level", "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"),
 ])
 def test_a_request_that_cannot_be_drawn_waits_for_a_supported_choice(request_text: str, field: str, choice: str) -> None:
     from src.ai.nlp.conversation_state import advance_turn
@@ -829,7 +831,7 @@ def test_a_request_that_cannot_be_drawn_waits_for_a_supported_choice(request_tex
 
 @pytest.mark.parametrize("text", [
     "บ้าน 2 ชั้น บันไดฝั่งซ้าย", "บ้าน 2 ชั้น บันไดตรงกลางบ้าน", "บ้าน 2 ชั้น ไม่เอาบันไดวน", "บ้าน 2 ชั้น ไม่มีชั้นลอย",
-    "บ้านชั้นเดียว บันไดตรง", "บ้าน 2 ชั้น พื้นห้องน้ำต่างระดับ 5 ซม.",
+    "บ้านชั้นเดียว บันไดตรง", "บ้าน 2 ชั้น พื้นห้องน้ำต่างระดับ 5 ซม.", "บ้าน 2 ชั้น ไม่มีธรณีประตู", "บ้าน 2 ชั้น ประตูครัวสูงกว่า 2 เมตร",
 ])
 def test_an_ordinary_stair_brief_is_not_held(text: str) -> None:
     from src.ai.rag.brief_contract import map_brief_text

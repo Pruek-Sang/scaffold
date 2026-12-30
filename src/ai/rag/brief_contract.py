@@ -238,7 +238,9 @@ _OTHER_STAIR = re.compile(
 _LEVEL_WORD = r"(?:ชั้นลอย|เล่นระดับ|บ้านต่างระดับ|\bmezzanine\b|\bsplit[- ]level\b)"
 _OTHER_LEVEL = re.compile(_REFUSED + _LEVEL_WORD, re.I)
 _GROUND_WORD = (r"(?:ยก(?:พื้น|บ้าน|ระดับ)(?:บ้าน|ชั้นล่าง)?[^\S\r\n]*(?:สูง|ขึ้น)?[^\S\r\n]*(?:จากดิน)?[^\S\r\n]*"
-                r"\d+(?:\.\d+)?[^\S\r\n]*(?:ซม|เซน|ม\.|เมตร|cm\b|m\b)|ใต้ถุน|ทางลาด|\b(?:wheelchair|access)[ \t]+ramp\b)")
+                r"\d+(?:\.\d+)?[^\S\r\n]*(?:ซม|เซน|ม\.|เมตร|cm\b|m\b)|ใต้ถุน|ทางลาด|"
+                r"ธรณี(?:ประตู)?|ประตู[^\n,.;]{0,20}?(?:ต่างระดับ|(?:ต่ำ|สูง)กว่า(?:พื้น|ดิน|ใน|นอก))|"
+                r"\b(?:wheelchair|access)[ \t]+ramp\b)")
 _OTHER_GROUND = re.compile(_REFUSED + _GROUND_WORD, re.I)
 STAIR_SHAPE_CHOICE = "ใช้บันไดสองช่วงมีชานพัก"
 HOUSE_LEVEL_CHOICE = "ใช้พื้นระดับเดียวในแต่ละชั้น"
@@ -249,7 +251,7 @@ _UNSUPPORTED_REQUESTS = {
     "supported_house_level": (_OTHER_LEVEL, HOUSE_LEVEL_CHOICE,
                               "ระบบยังวางชั้นลอยหรือพื้นเล่นระดับไม่ได้ค่ะ ใช้พื้นระดับเดียวในแต่ละชั้นได้ไหมคะ?"),
     "supported_ground_level": (_OTHER_GROUND, GROUND_LEVEL_CHOICE,
-                               "ระบบยังออกแบบใต้ถุน ทางลาด หรือยกพื้นตามความสูงที่ระบุไม่ได้ค่ะ "
+                               "ระบบยังออกแบบใต้ถุน ทางลาด ธรณีประตู ประตูต่างระดับ หรือยกพื้นตามความสูงที่ระบุไม่ได้ค่ะ "
                                "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐานของระบบก่อนได้ไหมคะ?"),
 }
 

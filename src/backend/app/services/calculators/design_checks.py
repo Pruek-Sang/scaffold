@@ -14,6 +14,7 @@ from shapely import get_coordinates
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from app.services.calculators.entry_stair import FLUSH_M
 from app.services.calculators.roof_beam_boxes import beams_through_ceilings
 from app.services.calculators.terrace_deck import opening_line, room_rings, terrace_decks, wall_line
 from app.services.wall_spans import openings_by_host, solid_wall_spans
@@ -22,6 +23,7 @@ Row = dict[str, Any]
 SCHEMA = "scaffold.design_checks/1"
 TOUCH_MM = 0.5
 REACH_MM = 50_000.0
+OPEN_ROOMS = {"parking", "garage", "carport", "terrace", "balcony"}
 CIRCULATION = {"hallway", "corridor", "landing", "foyer"}
 CHECKS = {
     "DOOR_LEAF_PASSAGE": ("ทางเดินที่เหลือข้างบานประตูที่เปิดอยู่", "กลับด้านเปิด ใช้บานเลื่อน หรือขยายทางเดิน"),
@@ -33,6 +35,8 @@ CHECKS = {
     "GABLE_WALL_TYPE": ("พื้นที่ผนังปิดจั่วที่ยังไม่ได้ยืนยันชนิดวัสดุ",
                         "เลือกผนังก่อฉาบ ผนังเบา หรือแผ่นปิด แล้วตรวจปริมาณและราคาใน BOQ"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
+    "OUTSIDE_DOOR_LEVEL": ("ประตูออกนอกบ้าน ที่จอดรถ หรือเฉลียง ที่ยังไม่มีขั้นหรือธรณี",
+                           "ทำขั้น ทางลาด หรือธรณีกันน้ำ แล้วระบุระดับผิวทั้งสองฝั่ง"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
     "WET_ROOM_OUTLET": ("เต้ารับในห้องน้ำ ความสูงและระยะจากฝักบัว",
                         "ย้ายหรือยกเต้ารับ และกำหนดระดับกันน้ำโดยวิศวกรไฟฟ้า"),
@@ -334,6 +338,33 @@ def _wet_outlets(floor: Row, rooms: list[Row], devices: Sequence[Row], fixtures:
     return count, rows
 
 
+def _outside_door_levels(floor: Row, rooms: list[Row], openings: Sequence[Row], walls: Mapping[str, Row],
+                         outside: Row | None) -> tuple[int, list[Row]]:
+    """Doors to the ground without steps, and doors to an open room whose sill stops no water."""
+    named = {str(r["id"]): r for r in rooms}
+    count, rows = 0, []
+    for opening in openings:
+        if opening["opening_type"] != "door":
+            continue
+        wall = walls[str(opening["wall_segment_id"])]
+        sides = [named[k] for k in (str(opening.get("room_id")), str(opening.get("connects_to_room_id"))) if k in named]
+        inside = [r for r in sides if r["room_type"] not in OPEN_ROOMS]
+        at, sill = opening_line(wall, opening).interpolate(0.5, normalized=True), 1000 * float(opening.get("sill_height_m") or 0)
+        place = " · ".join(str(r["name"]) for r in sides)
+        if len(sides) == 2 and len(inside) == 1:
+            count += 1
+            if sill <= TOUCH_MM:
+                rows.append(_row("OUTSIDE_DOOR_LEVEL", floor, place, at, sill, "มม.", ids=[opening["id"]],
+                                 note="พื้นสองฝั่งอยู่ระดับเดียวกันในแบบ และยังไม่มีธรณี"))
+        elif wall.get("is_exterior") and inside and outside is not None:
+            count += 1
+            rise = 1000 * float(floor["level_z_m"]) + sill - outside["ground_mm"]
+            if str(opening["id"]) not in outside["stepped"] and rise > 1000 * FLUSH_M:
+                rows.append(_row("OUTSIDE_DOOR_LEVEL", floor, place, at, rise, "มม.", ids=[opening["id"]],
+                                 note="พื้นในสูงกว่าดินร่างนอกบ้าน และแบบยังไม่มีขั้นหรือทางลาดที่ประตูนี้"))
+    return count, rows
+
+
 def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], furniture: Sequence[Row],
                          rings: dict[str, Polygon]) -> tuple[int, list[Row]]:
     from app.services.generators.floor_plan_references import furniture_problems
@@ -352,7 +383,7 @@ def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], 
 
 def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
                   targets: Iterable[Row] = (), drives: Sequence[Row] | None = None, footings: Sequence[Row] | None = None,
-                  plot: Any = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = (),
+                  plot: Any = None, outside: Row | None = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = (),
                   body_openings: Sequence[Row] = (),
                   devices: Sequence[Row] | None = None, fixtures: Sequence[Row] = (), gables: Sequence[Row] = ()) -> Row:
     """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
@@ -386,6 +417,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
                 floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof, by_host))
             add("GABLE_WALL_TYPE", _gable_walls(
                 floor, [w for w in gables if int(w["floor_number"]) == int(floor["floor_number"])]))
+        add("OUTSIDE_DOOR_LEVEL", _outside_door_levels(floor, rooms, openings, here, outside if floor is floors[0] else None))
         if devices:
             add("WET_ROOM_OUTLET", _wet_outlets(floor, rooms, devices, fixtures))
         if furniture is not None:
@@ -415,6 +447,25 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
          "rows": [row for row in rows if row["code"] == code]} for code, (title, options) in CHECKS.items()]}
 
 
+def _outside(scene: Row) -> Row:
+    from app.services.calculators.stair_components import entry_stairs
+    from app.services.generators.elevation_material_sheets import ground_level
+
+    return {"ground_mm": ground_level(scene), "stepped": {row["opening_id"] for row in entry_stairs(scene)}}
+
+
+def outside_door_levels(geometry: Row, scene: Row) -> list[Row]:
+    """The door rows alone, for a document that does not need the other checks."""
+    rows: list[Row] = []
+    for index, floor in enumerate(sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))):
+        key = str(floor["id"])
+        walls = {str(w["id"]): w for w in geometry["walls"] if str(w["floor_id"]) == key}
+        rows += _outside_door_levels(floor, [r for r in geometry["rooms"] if str(r["floor_id"]) == key],
+                                     [o for o in geometry["openings"] if str(o["wall_segment_id"]) in walls], walls,
+                                     _outside(scene) if index == 0 else None)[1]
+    return rows
+
+
 def run_design_checks(source: Any) -> Row | None:
     """Read one frozen Run through the same model that draws its sheets. None without frozen geometry."""
     from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
@@ -434,6 +485,7 @@ def run_design_checks(source: Any) -> Row | None:
         roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), body_openings=scene.get("openings") or (),
         gables=scene.get("gable_walls") or (),
         footings=scene.get("foundations"),
+        outside=_outside(scene),
         devices=((source.calc_results or {}).get("electrical") or {}).get("coordination_devices"),
         fixtures=(spec.get("sanitary_layout") or {}).get("fixtures") or (),
         plot=plot if plot is not None and plot.is_valid else None)

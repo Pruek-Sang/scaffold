@@ -185,7 +185,17 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
         from app.services.calculators.stair_components import entry_stairs
         from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
 
-        for row in entry_stairs(compile_plan_scene(input_data)):
+        scene = compile_plan_scene(input_data)
+        if scene is not None:
+            from app.services.calculators.design_checks import outside_door_levels
+
+            for number, found in enumerate(outside_door_levels(geometry, scene), start=1):
+                add(f"DOOR-LEVEL-{number}", "site", f"ระดับประตู {found['place']} ชั้น {found['floor_number']}",
+                    f"{found['value']:g}", found["unit"], found["note"],
+                    f"spec_json.architecture_geometry.openings[id={found['element_ids'][0]}]",
+                    "ขั้น ทางลาด หรือธรณีกันน้ำ พร้อมระดับผิวทั้งสองฝั่ง", ["A2", "A6", "A-11", "FLR-PLAN-PDF"],
+                    tier="ASSUMED_HOLD")
+        for row in entry_stairs(scene):
             if row["steps"]:
                 add(f"STAIR-{row['code']}-STRUCTURE", "stair", f"{row['code']} เหล็กเสริมและดินรองรับบันไดทางเข้า",
                     "ยังไม่ได้คำนวณ", "-", "แบบจำลองมีขนาดและปริมาตรคอนกรีตเท่านั้น",
