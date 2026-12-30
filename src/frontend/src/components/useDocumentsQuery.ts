@@ -42,7 +42,7 @@ const GENERATE_BATCH_POLL_ATTEMPTS =
       BATCH_SLOW_INTERVAL_MS,
   );
 
-type TrackedBatch = { id: string; count: number };
+type TrackedBatch = { id: string; count: number; background?: boolean };
 class TerminalBatchError extends Error {}
 
 /** The batch ended, and the server named no single document as the cause. */
@@ -520,7 +520,11 @@ export function useDocumentsQuery(
           batch?.status === "processing" &&
           batch.document_count >= GENERATE_ALL_CODES.length
         )
-          accepted = { id: batch.batch_id, count: batch.document_count };
+          accepted = {
+            id: batch.batch_id,
+            count: batch.document_count,
+            background: true,
+          };
       }
       if (!scope.controller.signal.aborted && !scope.busy && accepted) {
         resumeBatch(accepted);
@@ -663,6 +667,10 @@ export function useDocumentsQuery(
     return matchesFilter && matchesSearch;
   });
 
+  const isBackgroundBatch =
+    generateAllMutation.isPending &&
+    Boolean(generateAllMutation.variables?.background);
+
   return {
     activeCategoryCodes,
     activeFilter,
@@ -676,6 +684,7 @@ export function useDocumentsQuery(
     generateAllProgress,
     generateCategoryMutation,
     generateOneMutation,
+    isBackgroundBatch,
     lapin3dMutation,
     packageMutation,
     scheduleQuery,

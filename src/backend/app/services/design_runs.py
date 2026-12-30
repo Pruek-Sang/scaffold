@@ -1127,7 +1127,7 @@ async def execute_design_run(
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
         runtime_snapshot["wall_identity_rule"] = "source_only/1"
-        from app.services.muji_preliminary import frozen_defaults
+        from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         ground_floor = min(architecture_snapshot["floors"], key=lambda floor: int(floor["floor_number"]))
         runtime_snapshot[ENTRY_STAIR] = entry_basis(ground_floor["level_z_m"], frozen_defaults(spec.spec_json))
@@ -1139,7 +1139,6 @@ async def execute_design_run(
             if pilot_config["pilot_layout"]["archetype_id"] == "SC-1F-MUJI":
                 # Only newly captured designs opt into the reflected service anchor.
                 runtime_snapshot["electrical_site_anchor_rule"] = "muji_template_axis/1"
-        from app.services.muji_preliminary import with_draft_gutters
 
         draft = frozen_defaults(spec.spec_json)
         hip_fixed = ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
@@ -2211,8 +2210,8 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
-                masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
+                breaker_price_snapshot, ceiling_price_snapshot, equipment_price_snapshot, fan_price_snapshot,
+                floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
                 septic_price_snapshot, site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
             )
 
@@ -2222,9 +2221,11 @@ async def execute_design_run(
             runtime_snapshot["panel_price_reference"] = panel_price_snapshot()
             runtime_snapshot["breaker_price_reference"] = breaker_price_snapshot()
             runtime_snapshot["floor_price_reference"] = floor_price_snapshot()
+            runtime_snapshot["ceiling_price_reference"] = ceiling_price_snapshot()
             runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()
             runtime_snapshot["unbilled_price_reference"] = unbilled_price_snapshot()
+            runtime_snapshot["comparable_pricing_version"] = 1
             if runtime_snapshot.get("site_parts"):
                 runtime_snapshot["site_parts_price_reference"] = site_parts_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1

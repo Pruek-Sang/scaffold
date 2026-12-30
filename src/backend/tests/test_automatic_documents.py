@@ -80,7 +80,7 @@ async def test_a_server_that_stops_after_the_commit_loses_no_document(rendered, 
     async with asyncio.timeout(60):
         while document_jobs._tasks:
             await asyncio.sleep(0.05)
-    assert Counter(rendered) == Counter(DOCUMENT_GENERATORS)
+    assert Counter(rendered) == Counter(DOCUMENT_GENERATORS.keys())
     assert (await SERVICE.current_batch(test_session, run_id))["status"] == "completed"
 
 
@@ -112,7 +112,7 @@ async def test_one_hip_confirmation_without_stair_input_issues_the_stair_sheets(
         async_client, auth_headers_fixture, project["id"], answer.json()["spec_id"])
     assert run["input_snapshot"]["entry_stair"]["ground_source"] == "assumed_ground"
     # No request named a document. Each one was made once.
-    assert Counter(rendered) == Counter(DOCUMENT_GENERATORS)
+    assert Counter(rendered) == Counter(DOCUMENT_GENERATORS.keys())
     listed = await async_client.get(f"/api/v1/design-runs/{run['id']}/exports/batches", headers=auth_headers_fixture)
     assert listed.status_code == 200, listed.text
     (batch,) = listed.json()

@@ -1,0 +1,242 @@
+"""Unit tests verifying TO-ANTIGRAVITY review fixes A1-A5 and RD-xx / RC-xx storm drainage BOQ pricing."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+import io
+from uuid import uuid4
+
+from openpyxl import load_workbook
+import pytest
+from reportlab.pdfgen import canvas as pdf_canvas
+
+from app.services.calculators.boq_budget import build_budget
+from app.services.calculators.engineering_adjudication_register import (
+    build_cross_file_reconciliation,
+    build_engineer_adjudication_packets,
+)
+from app.services.calculators.estimate_reference import preliminary_price_data
+from app.services.calculators.public_price_reference import bundled_snapshot, unbilled_price_snapshot
+from app.services.generators.base import GeneratorInput
+from app.services.generators.schedule_generator import ScheduleGenerator
+from app.services.generators.unbilled_work import unbilled_work
+from app.services.price_review import verify_budget
+from tests.unit.test_phase28i_estimate_review import sample
+
+
+def _make_pdf_with_text(text: str) -> bytes:
+    buf = io.BytesIO()
+    c = pdf_canvas.Canvas(buf)
+    c.drawString(40, 750, text)
+    c.save()
+    return buf.getvalue()
+
+
+def _base_input() -> GeneratorInput:
+    return GeneratorInput(
+        project_id=uuid4(),
+        project_name="โครงการทดสอบทวนผล A1-A5",
+        project_code="AGY-REV",
+        design_run_id=uuid4(),
+        spec_version=1,
+        spec_id=uuid4(),
+        export_id=uuid4(),
+        rooms=[
+            {"id": "rm-park", "name": "Carport", "room_type": "parking"},
+            {"id": "rm-liv", "name": "Living", "room_type": "living"},
+        ],
+        calc_results={
+            "civil": {
+                "civil_v2": {
+                    "profile": {
+                        "materials": {"main_rebar_grade": "SD40", "tie_rebar_grade": "SR24", "fc_mpa": 23.54, "fy_main_mpa": 390, "fy_tie_mpa": 235},
+                        "soil": {"bearing_capacity_kpa": 35.0, "source_status": "profile_assumed"},
+                        "seismic": {"province": "กรุงเทพมหานคร", "status": "EXEMPT_LOW_RISE_HOUSE"},
+                    },
+                    "foundations": [
+                        {"footing_code": "PC1", "foundation_type": "pile_cap", "pile_count": 4, "pile_diameter_mm": 220.0},
+                    ],
+                    "rebar_takeoff": {
+                        "rebar_rows": [
+                            {"no": 1, "member_id": "C-A1-F1", "category": "column", "element": "C-A1-F1 Column Main (DB16)", "size_mm": 16, "length_m": 3.80, "qty": 4, "weight_kg": 24.02, "grade": "SD40", "remark": "vertical"},
+                        ],
+                        "summary": {"total_rebar_kg": 24.02},
+                    },
+                }
+            },
+            "electrical": {
+                "main_breaker_a": 50,
+                "total_demand_w": 8400,
+                "circuits": [{"circuit_id": "C-03", "load_type": "receptacle", "connected_load_va": 1800}],
+                "coordination_devices": [
+                    {"id": "rcpt-ext-1", "label": "R-CP1", "device_type": "receptacle", "room_id": "rm-park", "x_m": 1.2, "y_m": 1.5},
+                    {"id": "rcpt-int-1", "label": "R-LV1", "device_type": "receptacle", "room_id": "rm-liv", "x_m": 4.0, "y_m": 3.0},
+                ],
+            },
+        },
+        boq_items=[],
+        spec_json={
+            "architecture_geometry": {
+                "floors": [{"id": "f1", "floor_number": 1, "level_z_m": 0.50}],
+                "rooms": [
+                    {"id": "rm-park", "name": "Carport", "room_type": "parking"},
+                    {"id": "rm-liv", "name": "Living", "room_type": "living"},
+                ],
+                "walls": [{"id": "w1", "floor_id": "f1", "thickness_m": 0.15}],
+                "openings": [],
+                "ancillary_geometry": {
+                    "foundations_v2": [
+                        {"footing_code": "PC1", "foundation_type": "pile_cap", "pile_count": 4, "pile_diameter_mm": 220.0},
+                    ],
+                    "roof_structure_v2": {
+                        "ring_beams": [
+                            {
+                                "code": "RB-01",
+                                "beam_id": "rb-01",
+                                "columns": ["C-A1", "C-B1"],
+                                "clear_mm": 3800.0,
+                                "half_mm": 100.0,
+                                "top_mm": 3400.0,
+                                "bottom_mm": 3050.0,
+                                "start_mm": [0.0, 0.0],
+                                "end_mm": [4000.0, 0.0],
+                                "design": {
+                                    "width_mm": 200, "depth_mm": 350, "bar_mm": 12,
+                                    "bars_each_face": 2, "link_mm": 6, "link_pitch_mm": 150,
+                                    "cover_mm": 25, "callout": "บน 2-DB12 ล่าง 2-DB12 RB6@150",
+                                    "passed": True, "ratio": 0.62,
+                                },
+                            }
+                        ],
+                        "gables": [],
+                        "seats": [],
+                    },
+                },
+            }
+        },
+    )
+
+
+def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
+    inp = _base_input()
+    # 1. Without rendered artifacts: REF02 and REF20 MUST be NOT_CHECKED (never PASS!).
+    checks = {c["ref"]: c for c in build_cross_file_reconciliation(inp)}
+    assert checks["REF02"]["outcome"] == "NOT_CHECKED"
+    assert checks["REF20"]["outcome"] == "NOT_CHECKED"
+
+    # 2. A1 (REF31): Counts real exterior/carport receptacles (1 in Carport, not 0!) and never claims IP55 is already specified.
+    packets = {p["id"]: p for p in build_engineer_adjudication_packets(inp)}
+    assert "1 จุด" in packets["REF31"]["reference"]
+    assert "R-CP1" in packets["REF31"]["reference"]
+    assert "รอวิศวกรระบุชนิดกันน้ำ" in packets["REF31"]["reference"]
+    assert "IP55" not in packets["REF31"]["reference"]
+    # All 13 REF30 rows exist individually
+    assert sum(1 for k in packets if k.startswith("REF30-")) == 13
+
+    # 3. With real BIM-MODEL IFC text and matching/mismatching A6 & X3 PDFs:
+    ifc_driven_4 = "\n".join([
+        "#50=IFCRECTANGLEPROFILEDEF(.AREA.,$,#12,0.22,0.22);",
+        *(f"#{100+i}=IFCPILE('guid{i}',#1,'P{i}',$,$,#20,#51,$,.DRIVEN.,$);" for i in range(4)),
+    ])
+    a6_ok = _make_pdf_with_text("SECTION A-A  GROUND LEVEL +0.000")
+    x3_ok = _make_pdf_with_text("SITE PLAN  GROUND LEVEL +0.000")
+    checks_ok = {
+        c["ref"]: c
+        for c in build_cross_file_reconciliation(
+            inp, rendered_artifacts={"BIM-MODEL": ifc_driven_4, "A6": a6_ok, "X3": x3_ok}
+        )
+    }
+    assert checks_ok["REF20"]["outcome"] == "PASS"
+    assert checks_ok["REF02"]["outcome"] == "PASS"
+
+    # Mismatched A6 (-0.150) vs X3 (+0.000) and BORED round IFC pile -> FAIL!
+    a6_bad = _make_pdf_with_text("SECTION A-A  GROUND LEVEL -0.150")
+    ifc_bored = "#50=IFCCIRCLEPROFILEDEF(.AREA.,$,#12,0.11);\n#100=IFCPILE('g1',#1,'P1',$,$,#20,#51,$,.BORED.,$);"
+    checks_bad = {
+        c["ref"]: c
+        for c in build_cross_file_reconciliation(
+            inp, rendered_artifacts={"BIM-MODEL": ifc_bored, "A6": a6_bad, "X3": x3_ok}
+        )
+    }
+    assert checks_bad["REF02"]["outcome"] == "FAIL"
+    assert checks_bad["REF20"]["outcome"] == "FAIL"
+
+
+@pytest.mark.asyncio
+async def test_a5_rebar_schedule_keeps_main_sheet_parity_and_separates_rb_tab():
+    inp = _base_input()
+    res = await ScheduleGenerator("REBAR-SCHEDULE").generate(inp)
+    wb = load_workbook(io.BytesIO(res.content))
+    main_ws = wb["REBAR-SCHEDULE"]
+    int_rows = [r for r in main_ws.iter_rows(values_only=True) if isinstance(r[0], int)]
+    # Main worksheet keeps strict 1-to-1 parity with rebar_takeoff['rebar_rows'] (1 row)!
+    assert len(int_rows) == 1 and int_rows[0][0] == 1
+    # RB-* concrete ring beams live on their dedicated worksheet with anti-double-billing note.
+    assert "คานรัดหัวเสา RB" in wb.sheetnames
+    rb_ws = wb["คานรัดหัวเสา RB"]
+    rb_text = "\n".join(str(c) for row in rb_ws.iter_rows(values_only=True) for c in row if c is not None)
+    assert "RB-01 Roof Ring Beam Main" in rb_text
+    assert "RB-01 Roof Ring Beam Stirrup" in rb_text
+    assert "unbilled.ring_bars" in rb_text
+
+
+def test_storm_drain_rd_and_chamber_rc_boq_pricing_and_no_double_count():
+    data = sample()
+    data.dxf_composition = None
+    data.spec_json.update(
+        architecture_geometry={"floors": [], "walls": [], "openings": [], "ancillary_geometry": {}},
+        public_price_reference=bundled_snapshot(),
+        preliminary_price_book=preliminary_price_data(),
+        preliminary_price_origin="bundled",
+        unbilled_price_reference=unbilled_price_snapshot(4),
+        comparable_pricing_version=1,
+    )
+    data.calc_results["boq"]["items"] = data.calc_results["boq"]["items"][:1]
+    data.calc_results["sanitary"] = {
+        "route_measurements": {
+            "model_hash": "storm-hash-01",
+            "site_works": {
+                "schema": "scaffold.sanitary_site_works/1",
+                "model_hash": "storm-hash-01",
+                "status": "DRAFTED",
+                "pipes": [
+                    {"id": "RD-01", "system": "storm", "from": "RI-01", "to": "RC-01", "material": "PVC", "diameter_mm": 100, "length_m": 8.5, "points": [[0.0, 0.0, -0.35], [8.5, 0.0, -0.35]]},
+                    {"id": "RD-02", "system": "storm", "from": "RC-01", "to": "RO-01", "material": "PVC", "diameter_mm": 100, "length_m": 3.5, "points": [[8.5, 0.0, -0.35], [12.0, 0.0, -0.35]]},
+                ],
+                "nodes": [
+                    {"id": "RI-01", "kind": "rain_inlet", "system": "storm"},
+                    {"id": "RC-01", "kind": "storm_chamber", "system": "storm"},
+                    {"id": "RO-01", "kind": "storm_outfall", "system": "storm"},
+                ],
+            }
+        }
+    }
+    scope = unbilled_work(data)
+    review = dict(
+        conflicts=[], unmatched_ids=[],
+        priced_total_thb=sum(float(r.get("total_price_thb") or 0) for r in data.boq_items),
+        prices=[{"ref": r["quantity_evidence_id"], "unit": r["unit"], "quantity": r["quantity"], "amount": r.get("total_price_thb")} for r in data.boq_items],
+        pending=[], scope=scope,
+    )
+    budget = build_budget(data, review)
+    verify_budget(data, review, budget)
+    by_ref = {r["ref"]: r for r in budget["items"]}
+    assert by_ref["unbilled.site_storm"]["quantity"] == 12.0
+    assert by_ref["unbilled.site_storm"]["total_price_thb"] > 0
+    assert by_ref["unbilled.site_storm_chamber"]["quantity"] == 1
+    assert by_ref["unbilled.site_storm_chamber"]["total_price_thb"] == Decimal("1573")
+
+    # Project-priced storm row deducts paid quantity so RD-xx is never double-counted!
+    data.boq_items.append({
+        **data.boq_items[0],
+        "quantity_evidence_id": "san.storm.1",
+        "discipline": "sanitary",
+        "kind": "site_storm",
+        "unit": "m",
+        "quantity": 12.0,
+        "unit_price_thb": 320.0,
+        "total_price_thb": 3840.0,
+    })
+    scope_paid = unbilled_work(data)
+    storm_row = next(r for r in scope_paid if r["ref"] == "unbilled.site_storm")
+    assert storm_row["status"] == "INCLUDED"

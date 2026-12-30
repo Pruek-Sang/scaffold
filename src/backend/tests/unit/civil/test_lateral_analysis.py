@@ -14,6 +14,7 @@ from app.services.calculators.civil_v2.lateral_analysis import _Frame, design_ca
 from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
 from app.services.calculators.province_basis import BASIN_ZONES, site_seismic
 from app.services.calculators.roof_site_wind import PROVINCE_GROUP
+from app.services.calculators.sway_review import WIND_DRIFT_REVIEW
 from app.services.generators.structural_basis_register import lateral_rows, pending_rows
 from tests.helpers.run_consistency import check_bearing_from_reactions
 from tests.unit.civil.test_civil_v2_benchmarks import _l_shaped_hip_two_storey_house, _synthetic_two_storey_house
@@ -96,7 +97,12 @@ def test_the_house_stands_with_its_lateral_load(houses: dict[str | None, dict[st
     record = houses[province]["lateral_analysis"]
     assert record["wind"]["base_shear_x_kn"] > 0 and record["wind"]["base_shear_y_kn"] > 0
     assert record["balance_error_kn"] < 1e-3
-    assert record["failed"] == [] and record["passed"] is True, record["failed"]
+    assert record["failed"] == [], record["failed"]
+    # Every storey over the wind criterion is named, and a house without a province has no seismic result to pass.
+    over = [row for row in record["storeys"] if row["wind_drift_ratio"] < WIND_DRIFT_REVIEW]
+    assert len(record["review"]) == len(over)
+    assert any("แผ่นดินไหว" in item for item in record["unchecked"]) is (province is None)
+    assert record["passed"] is (False if over else None if province is None else True)
     assert record["seismic"]["applied"] is (province == "เชียงใหม่")
     assert all(row["lateral"]["passed"] for row in houses[province]["column_designs"] if "lateral" in row)
     assert all(row["lateral"]["utilization"] <= 1.0 for row in houses[province]["beam_designs"] if "lateral" in row)
@@ -186,7 +192,9 @@ def test_the_same_hip_house_carries_the_wind_of_bangkok() -> None:
     civil = run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)["civil_v2"]
     record = civil["lateral_analysis"]
     assert record["wind"]["applied"] and not record["seismic"]["applied"]
-    assert record["failed"] == [] and record["passed"] is True, record["failed"]
+    assert record["failed"] == [] == record["unchecked"], record["failed"]
+    over = [row for row in record["storeys"] if row["wind_drift_ratio"] < WIND_DRIFT_REVIEW]
+    assert len(record["review"]) == len(over) and record["passed"] is not bool(over)
 
 
 def test_a_beam_grows_only_down_to_the_opening_under_it() -> None:

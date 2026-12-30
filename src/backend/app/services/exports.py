@@ -81,6 +81,7 @@ from app.services.generators import (
 )
 from app.services.generators.drawing_conventions import safe_float
 from app.services.generators.bim_model_generator import BIMModelGenerator
+from app.services.generators.assumption_register_generator import AssumptionRegisterGenerator
 from app.services.generators.base import source_feature_flag
 from app.services.generators.cover_sheet_content import issued_sheets
 from app.services.generators.artifact_render import artifact_render_scope, design_run_source_time
@@ -346,6 +347,11 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "A-11": lambda: OpeningDetailSheetGenerator(),
     "A-12": lambda: Arch3DSheetsGenerator(),
     "A-24": lambda: StandardLintelDetailGenerator(),
+}
+
+# Companion human + AI registers callable via generate_one without changing the 31-code batch contract.
+COMPANION_DOCUMENT_GENERATORS: dict[str, Any] = {
+    "ASSUMPTION-REGISTER": lambda: AssumptionRegisterGenerator(),
 }
 
 
@@ -2063,7 +2069,10 @@ def _render_export(
 def _render_document(
     source: GeneratorInput, doc_code: str, export_id: uuid.UUID,
 ) -> tuple[Any, bytes, dict[str, Any]]:
-    generator = DOCUMENT_GENERATORS[doc_code]()
+    generator_factory = DOCUMENT_GENERATORS.get(doc_code) or COMPANION_DOCUMENT_GENERATORS.get(doc_code)
+    if generator_factory is None:
+        raise ValueError(f"Unknown document code: {doc_code}")
+    generator = generator_factory()
     document = replace(
         source,
         export_id=export_id,
@@ -2172,6 +2181,12 @@ class ExportService:
         if added:
             row.pending_codes = [*row.pending_codes, *added]
             row.failed_codes = [code for code in row.failed_codes if code not in added]
+        if codes is not None:
+            urgent = [code for code in wanted if code != "A-00" and code in row.pending_codes]
+            if urgent:
+                rest = [code for code in row.pending_codes if code not in urgent and code != "A-00"]
+                tail = ["A-00"] if "A-00" in row.pending_codes else []
+                row.pending_codes = [*urgent, *rest, *tail]
         if not live:
             row.attempts, row.worker_id, row.expires_at = 0, None, func.now() + _EXPORT_LEASE
         await db.commit()
@@ -2270,10 +2285,10 @@ class ExportService:
         if row is None:
             await db.rollback()
             raise BatchSupersededError("Export batch was superseded during rendering")
-        for code in _document_order():
-            if code in row.pending_codes:
+        for code in row.pending_codes:
+            if code in DOCUMENT_GENERATORS and (code != "A-00" or len(row.pending_codes) == 1):
                 await db.rollback()
-                return code
+                return str(code)
         row.status, row.pending_codes, row.worker_id = "failed" if row.failed_codes else "completed", [], None
         row.attempts = 0
         await db.commit()
@@ -2847,10 +2862,10 @@ class ExportService:
         Returns:
             Export metadata dict with id, document_code, file_format, etc.
         """
-        if doc_code not in DOCUMENT_GENERATORS:
+        if doc_code not in DOCUMENT_GENERATORS and doc_code not in COMPANION_DOCUMENT_GENERATORS:
             raise ValueError(
                 f"Unknown document code: {doc_code}. "
-                f"Available: {list(DOCUMENT_GENERATORS.keys())}"
+                f"Available: {list(DOCUMENT_GENERATORS.keys()) + list(COMPANION_DOCUMENT_GENERATORS.keys())}"
             )
 
         # Load all data using shared helper
