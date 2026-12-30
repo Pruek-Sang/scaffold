@@ -9,6 +9,7 @@ from typing import Any
 
 from shapely.geometry import Polygon
 
+from app.services.calculators.pipe_dimensions import SIZES
 from app.services.generators.base import GeneratorInput
 
 VERSION = 1
@@ -75,7 +76,7 @@ def _paid_quantities(data: GeneratorInput, kind: str) -> dict[str, int]:
                 continue
         elif kind == "site_storm_chamber":
             match = unit == "each" and (
-                "storm_chamber" in types or "site_storm_chamber" in types or code.startswith(("STORM-CHAMBER", "RC-")))
+                "storm_chamber" in types or "site_storm_chamber" in types or code.startswith("RC-"))
         else:
             match = unit == "each" and ("junction_box" in types or code == "JBOX-4X4")
         if not match:
@@ -284,6 +285,14 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
             [p["material"], p["diameter_mm"]] != book["site_pipes"][f"unbilled.{key}"][:2] for p in found)}
         if not _assumed_piles(data, book["pile"]["safe_load_kn"]):
             unmatched.add("unbilled.pile")
+    if auto_comparable:
+        # A comparable rate still needs the same material, and the same plan size for a chamber.
+        known = {material for material, _dn in SIZES}
+        unmatched = {f"unbilled.{key}" for key in ("site_drain", "site_storm", "site_supply")
+                     if any(p["material"] not in known for p in site[key])}
+        side = book["rates"]["unbilled.site_storm_chamber"]["side_m"]
+        if any(n.get("side_m") != side for n in site["site_storm_chamber"]):
+            unmatched.add("unbilled.site_storm_chamber")
     absent = _absent_when_issued(data)
     for ref, name, unit, parts, missing in (
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
