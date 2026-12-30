@@ -40,7 +40,7 @@ def canopy_uplift_rows(ancillary: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows = []
     for role, (pull, plane_label) in sorted(found.items()):
         seat = seats.get(SEATS[role]) or {}
-        value = seat.get("pull_kn")
+        value: Any = seat.get("pull_kn")
         known = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         rows.append({"role": role, "plane_label": plane_label, "case": CASE, "beam_pull_kn": round(pull, 3),
                      "seat_code": SEATS[role], "seat_pull_kn": round(float(value), 3) if known else None,

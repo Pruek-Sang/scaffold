@@ -6,6 +6,7 @@ list and the drawings. The engineer confirms seismic detailing, splice positions
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 BASIS = "ACI 318-19 25.3, 25.4, 25.5 (metric)"
@@ -47,6 +48,18 @@ def hook_development_mm(diameter_mm: float, material: dict[str, Any]) -> int:
 def hook_extension_m(diameter_mm: float) -> float:
     """Extra cut length of one standard 90 degree hook beyond its straight embedment."""
     return round(HOOK_90_FACTOR * diameter_mm / 1000, 3)
+
+
+def short_hooks(bundle: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Beam hooks that sit shorter in their support than 25.4.3.1 asks, one row per beam. Older Runs record no ends."""
+    material, rows = bundle["profile"]["materials"], []
+    for bar in (bundle.get("rebar_takeoff") or {}).get("rebar_rows") or ():
+        placed = [1000 * float(end["embedment_m"]) for end in bar.get("ends") or () if end["kind"] == "hook"]
+        need = hook_development_mm(int(bar["size_mm"]), material) if placed else 0
+        if placed and min(placed) < need:
+            rows.append({"code": str(bar["member_id"]), "size_mm": int(bar["size_mm"]),
+                         "embedment_mm": round(min(placed)), "required_mm": need})
+    return rows
 
 
 def detailing_schedule(material: dict[str, Any], diameters: set[int]) -> list[dict[str, Any]]:

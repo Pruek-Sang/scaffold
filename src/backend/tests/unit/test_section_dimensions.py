@@ -115,13 +115,14 @@ def parking_bay() -> tuple[list[DXFFloorInput], list[dict[str, Any]], list[DXFSe
 
 
 def drawing(floors: list[DXFFloorInput], grids: list[dict[str, Any]] | None, lines: list[DXFSectionLineInput],
-            beams: list[dict[str, Any]] | None = None) -> Any:
+            beams: list[dict[str, Any]] | None = None, outside_ground_mm: float | None = None) -> Any:
     document = ezdxf.new()
     document.appids.new(APPID_SCAFFOLD)
     for layer in ("A-ELEV", "A-ANNO", "A-WALL", "A-WIND", "A-CEIL", "A-GRID", "C-FOOT"):
         document.layers.new(layer)
     draw_section_views(document.modelspace(), floors, None, None, lines, offset_x=2000, offset_y=1000,
-                       audit_tag="unit-dimensions", grid_sources=grids, dimension_grids=grids, beam_sources=beams)
+                       audit_tag="unit-dimensions", grid_sources=grids, dimension_grids=grids, beam_sources=beams,
+                       outside_ground_mm=outside_ground_mm)
     return document
 
 
@@ -386,3 +387,36 @@ def test_plan_axes_carry_the_names_and_positions_of_the_column_lines(offset: tup
     assert names == {round(1000 * value): label for label, value in across.items()}
     circles = [part for head in heads for part in head.virtual_entities() if part.dxftype() == "CIRCLE"]
     assert len(model.query("LINE")) == len(heads) == len(circles) == 7
+
+
+@pytest.mark.parametrize("name", sorted(HOUSES))
+@pytest.mark.parametrize(("ground", "text"), [(-150.0, "-0.15"), (-175.0, "-0.175"), (-600.0, "-0.60")])
+def test_draft_ground_is_drawn_apart_from_the_datum(name: str, ground: float, text: str) -> None:
+    """REF02: datum, finished floor and draft ground are three levels. No structure level moves."""
+    floors, grids, lines = house(name)
+    plain, split = drawing(floors, grids, lines), drawing(floors, grids, lines, outside_ground_mm=ground)
+    checks, errors = verify(split, floors, grids, lines)
+    assert errors == [] and len(checks) == 2
+    for line in lines:
+        owned = f"section_id={line.section_id}"
+        datum, = marked(split, "SECTION_GROUND", owned)
+        before, = marked(plain, "SECTION_GROUND", owned)
+        assert (datum.dxf.start, datum.dxf.end) == (before.dxf.start, before.dxf.end)
+        earth, = marked(split, "SECTION_OUTSIDE_GROUND", owned)
+        assert earth.dxf.start.y - datum.dxf.start.y == pytest.approx(ground)
+        label, = marked(split, "SECTION_OUTSIDE_GROUND_LEVEL", owned)
+        assert label.dxf.text == f"OUTSIDE GROUND {text}m (DRAFT)"
+        words = [e.dxf.text for e in marked(split, "SECTION_LEVEL", owned) + marked(split, "SECTION_GROUND_LEVEL", owned)
+                 if e.dxftype() == "TEXT"]
+        assert any("DATUM" in w for w in words) and not any("GL" in w for w in words)
+        others = [e for e in marked(split, "SECTION_LEVEL", owned) + marked(split, "SECTION_GROUND_LEVEL", owned)
+                  if e.dxftype() == "TEXT"]
+        assert all(abs(e.dxf.align_point.y - label.dxf.align_point.y) >= 200 for e in others)
+
+
+def test_ground_at_the_datum_keeps_the_earlier_drawing() -> None:
+    floors, grids, lines = house("HIP")
+    for ground in (None, 0.0):
+        document = drawing(floors, grids, lines, outside_ground_mm=ground)
+        assert marked(document, "SECTION_OUTSIDE_GROUND") == []
+        assert any(e.dxf.text.endswith("/ GL") for e in marked(document, "SECTION_LEVEL") if e.dxftype() == "TEXT")
