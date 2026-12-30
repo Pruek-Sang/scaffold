@@ -1915,7 +1915,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert placed
         for device in placed:
             spot = Point(float(device["x_m"]), float(device["y_m"]))
-            assert outlines[str(device["room_id"])].buffer(0.1).covers(spot), (
+            room = outlines[str(device["room_id"])]
+            # The entrance light hangs on the outer face of its room's wall, never inside the room.
+            entrance = device["type"] == "light" and device["mounting"] == "wall"
+            assert room.buffer(0.4 if entrance else 0.1).covers(spot) and not (entrance and room.covers(spot)), (
                 device.get("label"), codes.get(str(device["room_id"])))
         return f"{len(placed)} devices inside their own rooms"
 
