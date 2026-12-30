@@ -46,7 +46,7 @@ def capacity_lpm() -> float:
     from app.services.calculators.roof_draft_design import BASIS
 
     d = DN / 1000
-    flow = math.pi * d * d / 4 * (d / 4) ** (2 / 3) * math.sqrt(_slope(SLOPE)) / BASIS["pvc_manning_n"]
+    flow: float = math.pi * d * d / 4 * (d / 4) ** (2 / 3) * math.sqrt(_slope(SLOPE)) / BASIS["pvc_manning_n"]
     return round(flow * 60_000, 1)
 
 
@@ -76,7 +76,8 @@ def design_storm(site: _Site, works: dict[str, Any], flows: Mapping[str, float])
                 or (abs(p[0] - middle) <= 1e-6 and side == site.wide)}
         if mine:
             lines.append(_Line(site, works, mine, side).drafted(flows))
-    nodes, pipes = [], []
+    nodes: list[dict[str, Any]] = []
+    pipes: list[dict[str, Any]] = []
     summary = []
     for number, line in enumerate(lines, 1):
         names = {}
