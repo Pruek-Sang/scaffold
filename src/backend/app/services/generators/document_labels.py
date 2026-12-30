@@ -23,7 +23,6 @@ def material_label(text: str) -> str:
             .replace("CEIL-GYP9-STD", "ฝ้ายิปซัมธรรมดา 9 มม. (CF1 · B2011)")
             .replace("CEIL-FC4-VENTED", "ฝ้าไฟเบอร์ซีเมนต์ 4 มม. ระบายอากาศ (B2019)")
             .replace("PILE-I22-21", "เสาเข็ม I-22 ยาว 21 ม. (เทียบสมมติฐาน)")
-            .replace("STORM-CHAMBER-600", "บ่อพักท่อระบายน้ำฝน ค.ส.ล. 60×60 ซม. (เทียบสมมติฐาน)")
             .replace("JBOX-4X4", "บ็อกซ์พักสาย 4×4 นิ้ว")
             .replace("wall_brick_150_nonbearing", "ผนังอิฐ 150 มม. ไม่รับน้ำหนัก")
             .replace("finish.roof.", "ผิวหลังคา "))

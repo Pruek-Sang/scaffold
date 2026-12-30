@@ -186,7 +186,7 @@ def unbilled_price_snapshot(edition: int = 3) -> dict[str, Any]:
     The upper end of a quoted range is used, because the site has not been surveyed. Editions 1 and 2 stay readable
     for Runs that froze them. Edition 2 adds the terrace waterproofing, the entry porch and the timber look cladding.
     Edition 3 enables automatic comparable pricing for piles (any design safe load) and site pipes, and adds dated
-    comparable rates for roof ridge/hip flashing, valley gutters and electrical junction boxes.
+    comparable rates for roof ridge/hip flashing, valley gutters, electrical junction boxes and rain drains.
     """
     book: dict[str, Any] = {
         "version": f"th-unbilled-20261227-v{edition}" if edition <= 2 else f"th-unbilled-20261230-v{edition}",
@@ -266,18 +266,16 @@ def unbilled_price_snapshot(edition: int = 3) -> dict[str, Any]:
             "source": "สพฐ. 2570 หน้า 25 B1111 · รางสเตนเลส 5 นิ้ว หนา 1 มม. รวมขอรัดราง",
             "note": "ASSUMED รางตะเข้ตามแนวรางหลังคาจริง เทียบรางสเตนเลส 5 นิ้ว รอยืนยันรายละเอียดและใบเสนอราคา"},
         "unbilled.junction_box": {
-            "code": "JBOX-4X4", "material": 55, "labor": 25, "url": "https://www.homepro.co.th/p/1006378",
-            "source": "HomePro · บ็อกซ์เหล็กสี่เหลี่ยม 4x4 นิ้วพร้อมฝาปิดและข้อต่อท่อ (ประมาณการ)",
-            "note": "ASSUMED บ็อกซ์พักสายและต่อแยกสายตามจุดโคมและวงจรหลัก เปลี่ยนราคาได้เมื่อยืนยันแบบติดตั้งจริง"},
+            "code": "JBOX-4X4", "material": 39, "labor": 12, "url": "https://www.homepro.co.th/p/1108812",
+            "source": "HomePro · กล่องพักสายเหลี่ยม PVC 4x4 นิ้ว ตราช้าง NPI พร้อมฝา ราคาปลีก 39 บาท 30 ธ.ค. 2569",
+            "note": "ASSUMED แบบไม่ระบุวัสดุกล่อง ใช้ PVC ตามท่อร้อยสาย PVC แรงประมาณ 30% ของวัสดุ เปลี่ยนราคาได้เมื่อยืนยันแบบติดตั้งจริง"},
     }
-    if edition == 3:
-        return book
-    # Edition 4 adds exterior storm drainage PVC DN100 pipes (RD-xx) and storm catch basins/chambers (RC-xx).
+    # Rain drains outside the house. The chamber takes the plan size of the drafted rain pit.
     book["site_pipes"]["unbilled.site_storm"] = ["PVC", 100, "SAN-PVC-4"]
     book["rates"]["unbilled.site_storm_chamber"] = {
-        "code": "STORM-CHAMBER-600", "material": 1210, "labor": 363, "url": "https://www.homepro.co.th/p/1294203",
-        "source": "HomePro · บ่อพักคอนกรีต IQC 60 x 60 x 65 ซม. 1,210 บาท (เทียบบ่อพักน้ำฝน RC-xx)",
-        "note": "ASSUMED บ่อพักท่อน้ำฝนนอกบ้าน แรงประมาณ 30% ของวัสดุ ไม่รวมฝาตะแกรง งานขุด และค่าขนส่ง",
+        "code": "C1095", "material": 132, "labor": 40, "side_m": 0.3, "url": f"{obec}57",
+        "source": "สพฐ. 2570 หน้า 57 C1095 · บ่อพักคอนกรีตสำเร็จรูปพร้อมฝา 30x40 ซม.",
+        "note": "ASSUMED เทียบบ่อพักน้ำฝน 30x30 ซม. ต้นทางไม่ระบุค่าแรง ใช้ประมาณ 30% ของวัสดุ ไม่รวมตะแกรงและงานขุด",
     }
     return book
 
