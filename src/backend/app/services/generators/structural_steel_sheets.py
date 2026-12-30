@@ -17,7 +17,9 @@ from shapely.geometry import box
 
 from app.services.calculators.civil_v2.framing_register import column_lines
 from app.services.calculators.civil_v2.pile_type import pile_outline, pile_type
-from app.services.calculators.civil_v2.rc_detailing import detailing_schedule, hook_extension_m, tension_lap_mm
+from app.services.calculators.civil_v2.rc_detailing import (
+    detailing_schedule, hook_development_mm, hook_extension_m, short_hooks, tension_lap_mm,
+)
 from app.services.calculators.civil_v2.rebar_takeoff import bar_kg_per_m
 from app.services.calculators.roof_structure import KEY as ROOF_KEY, ring_bars
 from app.services.generators.base import GeneratorInput
@@ -208,9 +210,16 @@ def slab_bars(floor: Row, bundle: Row) -> list[Row]:
     result = []
     for number, panel in enumerate(floor["panels"], start=1):
         bars = stock[panel["code"]]
+        # The takeoff calls the short span X. The plan needs the direction in which each set lies.
+        first = next(r for r in bars if "Slab Main X" in r["element"])
+        second = next(r for r in bars if "Slab Dist Y" in r["element"])
+        if panel["shape"] is not None:
+            a, b, d, e = panel["shape"].bounds
+            short, long = float(panel["design"]["lx_m"]), float(panel["design"]["ly_m"])
+            if abs(d - a - long) + abs(e - b - short) < abs(d - a - short) + abs(e - b - long):
+                first, second = second, first
         result.append({**panel, "number": number, "ground": panel["action"] == "slab_on_ground",
-                       "x": next(r for r in bars if "Slab Main X" in r["element"]),
-                       "y": next(r for r in bars if "Slab Dist Y" in r["element"])})
+                       "x": first, "y": second})
     return result
 
 
@@ -258,7 +267,7 @@ def steel_sheets(geometry: Row, bundle: Row, floors: list[Row], lines: list[Row]
         sheets.append({"id": f"S-09-{n:02d}", "kind": "beam_lines", "lines": group})
     every = [(line, span) for line in spans for span in line["spans"]]
     for n, chunk in enumerate(_chunks(every, TABLE_ROWS), start=1):
-        sheets.append({"id": f"S-09-T{n}", "kind": "beam_table", "rows": chunk})
+        sheets.append({"id": f"S-09-T{n}", "kind": "beam_table", "rows": chunk, "short": short_hooks(bundle)})
     for floor in floors:
         if floor["panels"]:
             sheets.append({"id": f"S-10-F{floor['number']}", "kind": "slab_bars", "floor": floor,
@@ -283,7 +292,7 @@ def steel_sheets(geometry: Row, bundle: Row, floors: list[Row], lines: list[Row]
                            "cover": float(rings[0]["design"]["cover_mm"])})
         for n, chunk in enumerate(_chunks(rings, TABLE_ROWS), start=1):
             sheets.append({"id": f"S-18-T{n}", "kind": "ring_table", "rows": chunk, "every": rings,
-                           "gable_kg": gable_steel_kg(geometry)})
+                           "gable_kg": gable_steel_kg(geometry), "material": material})
     return sheets
 
 
@@ -406,7 +415,7 @@ class _Plan:
             stroke(spot - 0.9 * mm, low - 0.9 * mm, spot + 0.9 * mm, low + 0.9 * mm)
         for a, b, p, q in zip(values, values[1:], spots, spots[1:]):
             middle, turn = (p + q) / 2, 0 if axis == "X" else 90
-            tries = [(middle, low + d) for d in (2.4 * mm, -2.4 * mm)] + [(middle, low - 5.6 * mm)]
+            tries: list[Point] = [(middle, low + d) for d in (2.4 * mm, -2.4 * mm)] + [(middle, low - 5.6 * mm)]
             self.place(f"{b - a:.3f}", [(*(t if axis == "X" else (t[1], t[0])), turn) for t in tries])
 
     def rect(self, x: float, y: float, w: float, h: float, *, fill: Color | None = None, stroke: bool = True) -> None:
@@ -825,13 +834,13 @@ def _beam_span(c: pdf_canvas.Canvas, span: Row, start: float, wide: float, low: 
                 at = a + part * (k + 0.5) / count
                 if start + 2.6 * mm < at < start + wide - 2.6 * mm:
                     _bar(c, [(at, low + 1.2 * mm), (at, high - 1.2 * mm)], LINK, 0.35)
-    pitch = f"@{zones[0]}" if len(set(zones)) == 1 else "@" + "/".join(str(z) for z in zones)
+    spacing = f"@{zones[0]}" if len(set(zones)) == 1 else "@" + "/".join(str(z) for z in zones)
     link, main = span["link"], span["main"]
     texts = [f"{span['code']} {span['width_mm']:g}×{span['depth_mm']:g}", f"สุทธิ {span['clear_m']:.2f} ม."]
     if span["top"] is None or span["bottom"] is None:
         texts.append("เหล็กรอวิศวกร")
     else:
-        texts += [f"บน {span['top']} ล่าง {span['bottom']}-DB{main['size_mm']}", f"RB{link['size_mm']}{pitch}"]
+        texts += [f"บน {span['top']} ล่าง {span['bottom']}-DB{main['size_mm']}", f"RB{link['size_mm']}{spacing}"]
     if span["extra"]:
         texts.append(f"เสริมบน {span['detail']['top_extra_per_end']} ทุกปลาย {span['detail']['cutoff']}")
     texts.append(f"ตัด {main['length_m']:.3f} ม.")
@@ -860,8 +869,12 @@ def _beam_table(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
     after = _table(c, zone, typo, "เหล็กคานตามช่วง (BEAM BARS)",
                    ["คาน", "แนว", "จุดรับ", "สุทธิ (ม.)", "เหล็กยาว", "ปลายต้น (ม.)", "ปลายท้าย (ม.)", "ตัด (ม.)", "เสริมบน (ม.)", "ปลอก (ม.)", "BBS"],
                    rows, [.07, .06, .16, .065, .075, .13, .13, .065, .10, .10, .075])
+    short = {row["code"]: row for row in sheet["short"]}
+    here = {row["size_mm"]: row["required_mm"] for _, span in sheet["rows"] if (row := short.get(span["code"]))}
+    warning = ["ปลายงอฉากที่ฝังสั้นกว่า " + " ".join(f"DB{dia} {need} มม." for dia, need in sorted(here.items()))
+               + " ยังไม่พอตาม ACI 318-19 หมวด 25 วิศวกรต้องแก้จุดรับหรือเหล็กก่อนใช้"] if here else []
     _notes(c, zone, after, typo, [
-        "เหล็กบนและล่างใช้ความยาวตัดเดียวกันตามรายการเหล็ก ปลายงอฉากรวมขามาตรฐานตามแผ่น S-17-01",
+        *warning, "เหล็กบนและล่างใช้ความยาวตัดเดียวกันตามรายการเหล็ก ปลายงอฉากรวมขามาตรฐานตามแผ่น S-17-01",
         "ปลายเลยศูนย์จุดรับคือครึ่งหนึ่งของระยะทาบ ให้ทาบกับเหล็กช่วงถัดไป วิศวกรต้องยืนยันตำแหน่งทาบ " + REVIEW])
 
 
@@ -916,8 +929,8 @@ def _slab_bars(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
     rows = [[f"#{p['number']}", p["code"], "1" if p["ground"] else "2", f"{p['x']['qty']} / {p['x']['length_m']:.3f}",
              f"{p['y']['qty']} / {p['y']['length_m']:.3f}"] for p in panels]
     after = _table(c, zone, plan.typo, f"เหล็กพื้นชั้น {floor['number']} (SLAB BARS)",
-                   ["#", "แผง", "ชั้นเหล็ก", "X เส้น / ตัด (ม.)", "Y เส้น / ตัด (ม.)"], rows, [.09, .27, .14, .25, .25])
-    notes = ["เส้นแดงแทนเหล็กหนึ่งเส้นของแต่ละทิศ ระยะเรียงเขียนข้างเส้น แผงเล็กดูค่าในแผ่น S-07 และตารางนี้",
+                   ["#", "แผง", "ชั้นเหล็ก", "นอน เส้น/ตัด (ม.)", "ตั้ง เส้น/ตัด (ม.)"], rows, [.09, .27, .14, .25, .25])
+    notes = ["นอนและตั้งคือทิศที่เหล็กวางในผังนี้ เส้นแดงแทนเหล็กหนึ่งเส้นของแต่ละทิศ ระยะเรียงเขียนข้างเส้น แผงเล็กดูค่าในแผ่น S-07 และตารางนี้",
              "ชั้นเหล็ก 2 คือวางบนและล่างเท่ากัน 1 คือตะแกรงกลางความหนาของพื้นวางบนดิน",
              "ปลายเหล็กที่คานริมและคานในดูแผ่น S-17-02 เหล็กเสริมมุมช่องเปิดยังไม่มีในแบบ รอวิศวกร", REVIEW]
     _notes(c, zone, after, plan.typo, notes)
@@ -942,8 +955,9 @@ def _bends(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
         low = _lines(c, cx + 3 * mm, cy + ch - size - 4, cw - 6 * mm, [
             "งอฉาก 90° เหล็กหลัก", f"ตัวอย่าง DB{big['diameter_mm']} วงงอด้านใน {big['bend_inside_mm']} มม.",
             f"ขาหลังงอ 12 เท่า = {big['hook_leg_mm']} มม.", f"ความยาวเผื่อหนึ่งปลาย {1000 * hook_extension_m(big['diameter_mm']):.0f} มม."], size)
-        a, b = (cx + 12 * mm, cy + 14 * mm), (cx + cw - 18 * mm, cy + 14 * mm)
         r, up = 6 * mm, min(34 * mm, low - cy - 20 * mm)
+        foot = cy + max(14 * mm, (low - cy - up) / 2)
+        a, b = (cx + 12 * mm, foot), (cx + cw - 18 * mm, foot)
         c.setStrokeColor(STEEL)
         c.setLineWidth(2.2)
         c.line(a[0], a[1], b[0] - r, b[1])
@@ -956,7 +970,7 @@ def _bends(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
         "เหล็กปลอกปิด", "ความยาวตัด = เส้นรอบแกนใน + 150 มม. สำหรับขอทั้งสองปลาย ตามรายการเหล็ก",
         "มุมงอของขอปลายให้วิศวกรกำหนด เขตแผ่นดินไหวต้องงอเข้าแกน 135°"], size)
     side = min(cw * 0.38, low - cy - 14 * mm)
-    left, base = cx + (cw - side * 0.7) / 2, cy + 8 * mm
+    left, base = cx + (cw - side * 0.7) / 2, cy + max(8 * mm, (low - cy - side) / 2)
     c.setStrokeColor(LINK)
     c.setLineWidth(2.0)
     c.roundRect(left, base, side * 0.7, side, 2.5 * mm, fill=0, stroke=1)
@@ -995,7 +1009,8 @@ def _joints(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
             continue
         span, end = found
         rule = (f"เลยศูนย์เสา {end['embedment_m']:.3f} ม. จากแต่ละด้าน" if inner
-                else f"ฝังจากหน้าเสา {end['embedment_m']:.3f} ม. แล้วงอฉาก 12 เท่าของเหล็ก")
+                else f"ฝังจากหน้าเสา {end['embedment_m']:.3f} ม. แล้วงอฉาก 12 เท่าของเหล็ก ระยะที่คำนวณ "
+                f"{hook_development_mm(span['main']['size_mm'], sheet['material']) / 1000:.3f} ม.")
         low = _lines(c, cx + 3 * mm, cy + ch - size - 4, cw - 6 * mm, [
             title, f"ตัวอย่าง {span['code']} บน {span['top']} ล่าง {span['bottom']}-DB{span['main']['size_mm']}", rule,
             "ปลอกเสาในรอยต่อคงระยะเดิมตลอดความลึกคาน วิศวกรต้องตรวจแรงเฉือนในรอยต่อ"], size)
@@ -1127,9 +1142,14 @@ def _ring_table(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
                    ["คาน", "เสาหัวท้าย", "สุทธิ (ม.)", "เหล็กบน+ล่าง", "ฝัง (มม.)", "ตัด (ม.)", "ปลอก", "ปลอกยาว (ม.)", "กก."],
                    rows, [.07, .23, .09, .11, .08, .09, .15, .10, .08])
     total, gable = math.fsum(r["kg"] for r in sheet["every"]), sheet["gable_kg"]
+    needs = {int(r["design"]["bar_mm"]): hook_development_mm(r["design"]["bar_mm"], sheet["material"]) for r in sheet["every"]}
+    tight = [r for r in sheet["every"] if r["embed_mm"] < needs[int(r["design"]["bar_mm"])]]
+    need = {int(r["design"]["bar_mm"]): needs[int(r["design"]["bar_mm"])] for r in tight}
     _notes(c, zone, after, typo, [
         f"เหล็กคาน RB รวม {total:.2f} กก." + (f" โครงผนังจั่ว {gable:.2f} กก." if gable else "")
         + " อยู่ในแถว unbilled.ring_bars ของงบประมาณแล้ว ห้ามบวกซ้ำกับยอด REBAR-SCHEDULE",
+        *([f"ปลายงอฉาก {len(tight)} คานฝังสั้นกว่าระยะที่คำนวณ " + " ".join(f"DB{d} {n} มม." for d, n in sorted(need.items()))
+           + " วิศวกรต้องแก้จุดรับหรือเหล็กก่อนใช้"] if tight else []),
         "ความยาวตัดรวมระยะฝังในหัวเสาและงอฉากทั้งสองปลายแล้ว " + REVIEW])
 
 

@@ -55,6 +55,7 @@ extra=(
   tests/unit/test_section_foundations.py
   tests/unit/civil/test_framing_register.py
   tests/unit/test_roof_support_register.py
+  tests/unit/test_engineering_adjudication_and_storm_boq.py
   tests/unit/test_roof_joints_and_ceiling_zones.py
   tests/unit/test_open_area_details.py
   tests/unit/test_stair_details.py

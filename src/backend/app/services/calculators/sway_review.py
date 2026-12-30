@@ -19,7 +19,7 @@ def _number(value: Any) -> bool:
 
 def wind_sway(storey: Mapping[str, Any]) -> bool | None:
     """Whether the wind sway stays within the review criterion, or None without a result."""
-    ratio = storey.get("wind_drift_ratio")
+    ratio: Any = storey.get("wind_drift_ratio")
     if _number(ratio) and ratio >= 0:
         return bool(ratio >= WIND_DRIFT_REVIEW)
     # A frame that does not move has no ratio.
@@ -29,7 +29,7 @@ def wind_sway(storey: Mapping[str, Any]) -> bool | None:
 def seismic_sway(storey: Mapping[str, Any]) -> bool | None:
     """The frozen seismic result, or None without one. A pass that its own numbers contradict is a failure."""
     passed = storey.get("passed")
-    pairs = [(storey.get("seismic_drift_mm"), storey.get("seismic_drift_limit_mm")),
+    pairs: list[tuple[Any, Any]] = [(storey.get("seismic_drift_mm"), storey.get("seismic_drift_limit_mm")),
              (storey.get("stability"), storey.get("stability_limit"))]
     if not isinstance(passed, bool) or not all(_number(value) for pair in pairs for value in pair):
         return None

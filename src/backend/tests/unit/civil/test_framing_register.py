@@ -367,3 +367,74 @@ def test_older_runs_without_levels_keep_their_sheets() -> None:
     for beam in geometry["ancillary_geometry"]["beams_v2"]:
         beam.pop("top_z_m")
     assert not has_framing(geometry, bundle)
+
+
+def test_slab_plan_gives_each_bar_set_the_length_of_its_own_direction() -> None:
+    """The takeoff counts short and long bars. The plan prints them by the direction in which they lie."""
+    from app.services.generators.structural_steel_sheets import slab_bars
+
+    _, geometry, bundle = _house()
+    floors = floor_framing(geometry, bundle)
+    turned = 0
+    for floor in floors:
+        for panel in slab_bars(floor, bundle):
+            if panel["shape"] is None:
+                continue
+            a, b, d, e = panel["shape"].bounds
+            added = panel["x"].get("extension_m", 0.0)
+            assert panel["x"]["length_m"] == pytest.approx(d - a + added, abs=0.03), panel["code"]
+            assert panel["y"]["length_m"] == pytest.approx(e - b + added, abs=0.03), panel["code"]
+            assert {panel["x"]["no"], panel["y"]["no"]} == {
+                r["no"] for r in bundle["rebar_takeoff"]["rebar_rows"] if r["member_id"] == panel["code"] and r["category"] == "slab"}
+            turned += "Slab Dist Y" in panel["x"]["element"]
+    assert turned  # At least one panel is longer from left to right, so the case is not empty.
+
+
+def test_a_beam_hook_shorter_than_the_code_length_is_an_open_item() -> None:
+    from app.services.calculators.civil_v2.rc_detailing import hook_development_mm, short_hooks
+    from app.services.generators.structural_basis_register import pending_rows
+
+    _, _, bundle = _house()
+    material = bundle["profile"]["materials"]
+    rows = short_hooks(bundle)
+    hooked = {str(r["member_id"]): min(1000 * e["embedment_m"] for e in r["ends"] if e["kind"] == "hook")
+              for r in bundle["rebar_takeoff"]["rebar_rows"] if any(e["kind"] == "hook" for e in r.get("ends") or ())}
+    sizes = {str(r["member_id"]): r["size_mm"] for r in bundle["rebar_takeoff"]["rebar_rows"] if r.get("ends")}
+    assert {r["code"] for r in rows} == {c for c, mm in hooked.items() if mm < hook_development_mm(sizes[c], material)}
+    assert rows and all(r["embedment_mm"] < r["required_mm"] for r in rows)
+    item, = [r for r in pending_rows(bundle) if r[0] == "ปลายงอเหล็กคานในจุดรับ"]
+    assert item[1].startswith(f"{len(rows)} คาน")
+    for row in bundle["rebar_takeoff"]["rebar_rows"]:
+        for end in row.get("ends") or ():
+            end["embedment_m"] = 2.0
+    assert short_hooks(bundle) == [] and not [r for r in pending_rows(bundle) if r[0] == item[0]]
+    for row in bundle["rebar_takeoff"]["rebar_rows"]:
+        row.pop("ends", None)
+    assert short_hooks(bundle) == []  # An older Run says nothing about its ends.
+
+
+async def test_validation_report_lists_comparisons_and_engineer_decisions() -> None:
+    from app.services.calculators.engineering_adjudication_register import (
+        build_cross_file_reconciliation, build_engineer_adjudication_packets, cross_file_table_rows,
+    )
+    from app.services.generators.validation_report_generator import ValidationReportGenerator
+    from tests.helpers.text_overlap import covered_words
+
+    source, _, bundle = _house()
+    checks = {c["ref"]: c for c in build_cross_file_reconciliation(source)}
+    assert set(checks) == {"REF01", "REF02", "REF17/33", "REF20", "REF22", "REF28", "REF34"}
+    assert checks["REF02"]["outcome"] == "NOT_CHECKED"
+    assert all(row[5].startswith("ตรวจไม่ได้") for row in cross_file_table_rows([checks["REF02"]]))
+    packets = {p["id"]: p for p in build_engineer_adjudication_packets(source)}
+    assert len([k for k in packets if k.startswith("REF30-")]) == 13 and all("HOLD" in p["sheets_status"] for p in packets.values())
+    assert f"{float(bundle['profile']['soil']['allowable_bearing_kpa'])} kPa" in packets["REF30-11"]["reference"]
+    used = max(c["utilization"] for c in bundle["column_designs"] if c["column_label"].split("-F")[0] == "C-A1")
+    assert f"ใช้ {100 * used:.1f}%" in packets["REF30-05"]["reference"]
+    near = {b["beam_code"] for b in bundle["beam_designs"]
+            if max(b["flexure_utilization"], b["shear_utilization"], b["deflection_mm"] / b["deflection_limit_mm"]) >= 0.95}
+    assert not near or f"{100 * 0.95:.0f}%" in packets["STR-NEAR"]["reference"]
+    raw = (await ValidationReportGenerator().generate(source)).content
+    with pymupdf.open(stream=raw, filetype="pdf") as document:
+        text = " ".join("".join(page.get_text() for page in document).split())
+        assert covered_words(document) == []
+    assert "3.2" in text and "3.3" in text and all(ref in text for ref in (*checks, "REF27", "REF44"))
