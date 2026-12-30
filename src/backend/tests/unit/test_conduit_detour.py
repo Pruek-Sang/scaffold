@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from copy import deepcopy
 from itertools import pairwise
 from typing import Any
@@ -55,7 +56,7 @@ def _flip(path: Any) -> list[tuple[int, ...]]:
     return [(WIDTH - x, y, z) for x, y, z in path]
 
 
-def _gap(path: Any, box: tuple[int, ...]) -> int:
+def _gap(path: Iterable[tuple[int, ...]], box: tuple[int, ...]) -> int:
     """The largest axis distance between each leg and the box, at its smallest leg."""
     return min(max(max(box[i] - max(p[i], q[i]), min(p[i], q[i]) - box[i + 3]) for i in range(3))
                for p, q in pairwise(path))
@@ -210,7 +211,7 @@ def test_the_frozen_ceilings_cover_the_room_once_at_the_final_levels(mirrored: b
     assert unknown["ceilings"] == [] and unknown["rooms_without_ceiling_rows"] == [finishes[0]["room_id"]]
 
 
-FLOORS = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
+FLOORS: list[dict[str, Any]] = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
           {"id": "b", "floor_number": 2, "level_z_m": 3.2, "slab_thickness_m": 0.15}]
 
 

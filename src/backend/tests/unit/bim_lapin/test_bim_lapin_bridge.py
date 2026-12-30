@@ -43,7 +43,9 @@ from tests.unit.bim_lapin.ifc4_geometry_auditor import (
 
 def _load_committed_fixture() -> dict[str, Any]:
     fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
-    return json.loads(fixture.read_text(encoding="utf-8"))
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
 
 
 def test_same_label_roof_planes_have_distinct_assemblies_on_their_source_storeys() -> None:
@@ -335,7 +337,9 @@ def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
         if entities[element][0] != "IFCPILE":
             continue
         assert "SCAFFOLD_PileEnvelope" in entities[pset][1]
-        name = re.search(r"'(pile-[^']+)'", entities[element][1])[1]
+        match = re.search(r"'(pile-[^']+)'", entities[element][1])
+        assert match is not None, entities[element]
+        name = match[1]
         assert name not in attached
         attached[name] = {
             entities[int(ref)][1] for ref in re.findall(r"#(\d+)", entities[pset][1])[1:]

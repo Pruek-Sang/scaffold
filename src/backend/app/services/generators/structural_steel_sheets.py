@@ -869,7 +869,7 @@ def _beam_span(c: pdf_canvas.Canvas, span: Row, start: float, wide: float, low: 
         for n, pitch in enumerate(zones):
             a = start + wide * (0, 0.25, 0.75)[n]
             part = wide * (0.25, 0.5, 0.25)[n]
-            bar_span = span.get("recorded_clear_m", span["clear_m"])
+            bar_span = span["recorded_clear_m"] if "recorded_clear_m" in span else span["clear_m"]
             count = max(2, round(1000 * bar_span * (0.25, 0.5, 0.25)[n] / pitch))
             for k in range(count):
                 at = a + part * (k + 0.5) / count
