@@ -30,6 +30,11 @@ from app.services.generators.pdf_design_system import (
     humanize_status_label,
     short_audit_ref,
 )
+from app.services.generators.house_locator import (
+    LocatorTarget,
+    build_house_locator_context,
+    draw_chrome_house_locator,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.sanitary_route_model import SanitaryRouteModel, SanitarySegment
 from app.services.generators.site_works_sheet import _Labels
@@ -459,13 +464,21 @@ def _levels(c: pdf_canvas.Canvas, x: float, base: float, unit: float, heights: s
 def _begin(
     c: pdf_canvas.Canvas, w: float, h: float, input_data: GeneratorInput, header: dict[str, str], is_prelim: bool,
     *, title_th: str, title_en: str, scale: str, sheet_number: int,
+    locator_floor: int | None = None, locator_targets: list[LocatorTarget] | None = None,
 ) -> tuple[Rect, Any]:
     status, _, _ = humanize_status_label("preliminary" if is_prelim else "engineer_verified")
+    sheet_no = f"SN-{sheet_number:02d}"
     area, _, typo = draw_go_eng_hybrid_sheet_chrome(
         c, w, h, project_name=input_data.project_name, project_code=input_data.project_code,
-        drawing_title_th=title_th, drawing_title_en=title_en, scale_text=scale, sheet_no=f"SN-{sheet_number:02d}",
+        drawing_title_th=title_th, drawing_title_en=title_en, scale_text=scale, sheet_no=sheet_no,
         sheet_tag="A3P" if h > w else "A3L", status_text=status, short_ref=short_audit_ref(header["audit_tag"]),
         show_side_panel=False)
+    loc_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, input_data.dxf_composition)
+    draw_chrome_house_locator(
+        c, (w, h), loc_ctx, sheet_no=sheet_no,
+        floor_number=locator_floor or 1,
+        explicit_targets=locator_targets or (),
+    )
     return area, typo
 
 
@@ -508,9 +521,12 @@ def draw_wet_room_plan(
     wide, deep = x1 - x0 + 2 * (rim + side), y1 - y0 + 2 * (rim + ahead)
     scale = next((s for s in SCALES if wide * MM_PER_M * mm / s + 130 <= space[0]
                   and deep * MM_PER_M * mm / s + 156 <= space[1]), SCALES[-1])
+    rm_poly = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
     (x, y, width, height), typo = _begin(
         c, w, h, input_data, header, is_prelim, title_th="ผังขยายห้องน้ำและจุดต่อท่อ",
-        title_en="BATHROOM PLAN AND CONNECTIONS", scale=f"1:{scale}", sheet_number=sheet_number)
+        title_en="BATHROOM PLAN AND CONNECTIONS", scale=f"1:{scale}", sheet_number=sheet_number,
+        locator_floor=int(room["floor_number"]),
+        locator_targets=[LocatorTarget(code=str(room["name"]), kind="polygon", floor_number=int(room["floor_number"]), points_m=rm_poly)])
     box = (x, y + height * 0.48, width, height * 0.52) if portrait else (x, y, width * 0.47, height)
     title = f"{room['name']} · L{room['floor_number']:02d} · ระดับชั้น {room['level_m']:+.3f}"
     sheet._draw_panel_frame(c, *box, title, scale)
@@ -798,9 +814,13 @@ def draw_wet_room_elevations(
         raise ValueError(f"Bathroom walls of {room['name']} do not fit with their level notes")
     scale, rows = fitted
     unit = MM_PER_M * mm / scale
+    rx0, ry0, rx1, ry1 = room["clear_m"]
+    rm_poly = ((rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1))
     (x, y, width, height), _ = _begin(
         c, w, h, input_data, header, is_prelim, title_th="รูปผนังภายในห้องน้ำ",
-        title_en="BATHROOM WALL ELEVATIONS", scale=f"1:{scale}", sheet_number=sheet_number)
+        title_en="BATHROOM WALL ELEVATIONS", scale=f"1:{scale}", sheet_number=sheet_number,
+        locator_floor=int(room["floor_number"]),
+        locator_targets=[LocatorTarget(code=f"{room['name']} (A-D)", kind="polygon", floor_number=int(room["floor_number"]), points_m=rm_poly)])
     sheet._draw_panel_frame(
         c, x, y, width, height,
         f"{room['name']} · L{room['floor_number']:02d} · มองจากในห้อง · ความสูงเป็น มม. จากระดับชั้น {room['level_m']:+.3f}", scale)

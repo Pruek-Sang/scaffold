@@ -40,11 +40,109 @@ def _piles(data: GeneratorInput) -> list[tuple[str, float]]:
     return [(str(row["footing_code"]), float(row["pile_count"])) for row in rows if row.get("pile_count")]
 
 
+def _pile_safe_loads(data: GeneratorInput) -> list[float]:
+    rows = ((data.calc_results.get("civil") or {}).get("civil_v2") or {}).get("foundations") or []
+    loads = {round(float(row["pile_safe_load_kn"]), 1) for row in rows
+             if row.get("pile_count") and row.get("pile_safe_load_kn") is not None}
+    return sorted(loads)
+
+
+def _paid_quantities(data: GeneratorInput, kind: str) -> dict[str, int]:
+    """Only positive project prices cover measured work. Never count the source register twice."""
+    source = {r.get("quantity_evidence_id"): r for r in (data.calc_results.get("boq") or {}).get("items") or []
+              if isinstance(r, dict) and r.get("quantity_evidence_id")}
+    paid: dict[str, int] = {}
+    for row in getattr(data, "boq_items", None) or []:
+        ref = row.get("quantity_evidence_id")
+        if not ref:
+            continue
+        fields = source.get(ref, {})
+        unit = str(row.get("unit") or "").strip().lower()
+        types = {str(row.get(key) or fields.get(key) or "").lower() for key in ("kind", "section")}
+        code = str(row.get("catalog_code") or fields.get("catalog_code") or "").upper()
+        if kind == "pile":
+            match = unit == "pile" or (unit == "each" and (
+                "pile" in types or code.startswith(("CIV-PILE", "STR-PILE", "PILE-"))))
+        elif kind == "site_storm":
+            match = unit == "m" and (
+                "site_storm" in types or "storm_drain" in types or code.startswith(("SAN-STORM", "STORM-PVC", "RD-")))
+            if match:
+                qty, rate, amount = (float(row.get(key) or 0) for key in ("quantity", "unit_price_thb", "total_price_thb"))
+                if all(math.isfinite(v) and v > 0 for v in (qty, rate, amount)):
+                    if ref in paid:
+                        raise ValueError(f"Duplicate paid {kind} identity {ref}")
+                    paid[ref] = qty  # type: ignore[assignment]
+                continue
+        elif kind == "site_storm_chamber":
+            match = unit == "each" and (
+                "storm_chamber" in types or "site_storm_chamber" in types or code.startswith(("STORM-CHAMBER", "RC-")))
+        else:
+            match = unit == "each" and ("junction_box" in types or code == "JBOX-4X4")
+        if not match:
+            continue
+        qty, rate, amount = (float(row.get(key) or 0) for key in ("quantity", "unit_price_thb", "total_price_thb"))
+        if not qty.is_integer() or not all(math.isfinite(v) and v > 0 for v in (qty, rate, amount)):
+            continue
+        if ref in paid:
+            raise ValueError(f"Duplicate paid {kind} identity {ref}")
+        paid[ref] = int(qty)
+    return paid
+
+
 def _assumed_piles(data: GeneratorInput, safe_load_kn: float) -> bool:
     """The rate is for the pile that the draft assumes. A pile named in the brief has no rate here."""
     rows = ((data.calc_results.get("civil") or {}).get("civil_v2") or {}).get("foundations") or []
     return all(math.isclose(float(row.get("pile_safe_load_kn") or 0), safe_load_kn, abs_tol=.05)
                for row in rows if row.get("pile_count"))
+
+
+def _roof_flashing(data: GeneratorInput, geometry: dict[str, Any]) -> dict[str, list[tuple[str, float]]]:
+    """Ridge/hip caps and valley gutters measured from frozen roof geometry (REF30 #13)."""
+    result: dict[str, list[tuple[str, float]]] = {"ridge_cap": [], "valley_gutter": []}
+    billed_kinds = {
+        str(r.get("kind") or "").strip().lower()
+        for r in (*(getattr(data, "boq_items", None) or []), *((data.calc_results.get("boq") or {}).get("items") or []))
+        if isinstance(r, dict)
+    }
+    hip_frame = data.spec_json.get("hip_roof_framing")
+    if isinstance(hip_frame, dict) and hip_frame.get("members"):
+        for member in hip_frame["members"]:
+            role = member.get("role")
+            length_m = float(member.get("length_mm") or 0) / 1000.0
+            if length_m <= 0:
+                continue
+            if role in ("ridge", "hip") and "ridge_cap" not in billed_kinds:
+                result["ridge_cap"].append((str(member["id"]), length_m))
+            elif role == "valley" and "valley_gutter" not in billed_kinds:
+                result["valley_gutter"].append((str(member["id"]), length_m))
+        return result
+    planes = (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []
+    for plane in planes:
+        solved = (plane.get("properties") or {}).get("solved_geometry") or {}
+        plane_id = str(plane.get("id") or plane.get("plane_label") or "roof")
+        if "ridge_cap" not in billed_kinds:
+            for key in ("ridges", "hips"):
+                for idx, seg in enumerate(solved.get(key) or [], 1):
+                    if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                        length_m = math.dist(seg[0], seg[1]) / 1000.0
+                        if length_m > 0:
+                            result["ridge_cap"].append((f"{plane_id}:{key}:{idx}", length_m))
+        if "valley_gutter" not in billed_kinds:
+            for idx, seg in enumerate(solved.get("valleys") or [], 1):
+                if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                    length_m = math.dist(seg[0], seg[1]) / 1000.0
+                    if length_m > 0:
+                        result["valley_gutter"].append((f"{plane_id}:valleys:{idx}", length_m))
+    return result
+
+
+def _junction_boxes(data: GeneratorInput) -> list[tuple[str, float]]:
+    """Use the exact box marks drawn on E4, independently of luminaire count."""
+    from app.services.electrical_route_review import box_ids, routed_circuits
+
+    ids = {mark for circuit in routed_circuits(data.calc_results.get("electrical"))
+           for mark in box_ids(circuit).values()}
+    return [(mark, 1.0) for mark in sorted(ids)]
 
 
 def _site_pipes(data: GeneratorInput) -> dict[str, list[dict[str, Any]]]:
@@ -55,10 +153,12 @@ def _site_pipes(data: GeneratorInput) -> dict[str, list[dict[str, Any]]]:
     works = drafted_site_works(register) or {"pipes": [], "nodes": []}
     return {
         "site_drain": [p for p in works["pipes"] if p["system"] == "drain"],
+        "site_storm": [p for p in works["pipes"] if p.get("system") == "storm"],
         "site_supply": [p for p in works["pipes"] if p["system"] == "supply" and p["material"]],
         # The class of the pipe before the tank is still open.
         "site_incoming": [p for p in works["pipes"] if p["system"] == "supply" and not p["material"]],
         "site_chamber": [n for n in works["nodes"] if n["kind"] == "inspection_chamber"],
+        "site_storm_chamber": [n for n in works["nodes"] if n.get("kind") == "storm_chamber"],
     }
 
 
@@ -167,13 +267,23 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     site = _site_pipes(data) if book else {}
     # A Run that froze the first rate book keeps the list it was issued with.
     current = "unbilled.porch" in book.get("regional", {})
+    auto_comparable = bool(book.get("auto_comparable"))
     entry = _entry_parts(data, geometry) if current else {"porch": [], "cladding": []}
+    flashing = _roof_flashing(data, geometry) if auto_comparable else {"ridge_cap": [], "valley_gutter": []}
+    jboxes = _junction_boxes(data) if auto_comparable else []
+    billed = {
+        kind: _paid_quantities(data, kind)
+        for kind in ("pile", "junction_box", "site_storm", "site_storm_chamber")
+    } if auto_comparable else {}
+    pile_loads = _pile_safe_loads(data) if auto_comparable else []
     lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
-    # A rate covers one size and material. Another one stays outside the budget.
-    unmatched = {f"unbilled.{key}" for key, found in site.items() if key != "site_chamber" and any(
-        [p["material"], p["diameter_mm"]] != book["site_pipes"][f"unbilled.{key}"][:2] for p in found)}
-    if book and not _assumed_piles(data, book["pile"]["safe_load_kn"]):
-        unmatched.add("unbilled.pile")
+    # Editions 1-2 exclude non-default sizes/loads; edition 3 (auto_comparable) prices every payable item automatically.
+    unmatched: set[str] = set()
+    if book and not auto_comparable:
+        unmatched = {f"unbilled.{key}" for key, found in site.items() if key != "site_chamber" and any(
+            [p["material"], p["diameter_mm"]] != book["site_pipes"][f"unbilled.{key}"][:2] for p in found)}
+        if not _assumed_piles(data, book["pile"]["safe_load_kn"]):
+            unmatched.add("unbilled.pile")
     absent = _absent_when_issued(data)
     for ref, name, unit, parts, missing in (
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
@@ -192,16 +302,26 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
          "วิศวกรยืนยันเหล็กเสริมใน A7"),
         ("unbilled.roof_steel", "คานขื่อ เสาตั้ง แผ่นเหล็ก และค้ำยันรับหลังคา", "kg", roof["steel"],
          "วิศวกรยืนยันหน้าตัดและจุดต่อใน A7"),
+        ("unbilled.roof_ridge_cap", "ครอบสันและครอบตะเข้สันหลังคา", "m", flashing["ridge_cap"],
+         "รุ่นครอบหลังคาและรายละเอียดติดตั้ง"),
+        ("unbilled.roof_valley_gutter", "รางตะเข้หลังคา", "m", flashing["valley_gutter"],
+         "รุ่นรางตะเข้และรายละเอียดติดตั้ง"),
+        ("unbilled.junction_box", "บ็อกซ์พักสายและต่อแยกสายไฟฟ้า", "each", jboxes,
+         "ชนิดบ็อกซ์และตำแหน่งติดตั้งจริง"),
         ("unbilled.guard_bars", "ราวกันตกและราวบันไดสเตนเลสแบบซี่ตั้ง", "m", _guards(geometry, "bars"),
          "ราคาชุดราวพร้อมเสา แผ่นฐาน และสมอ ราคากลางที่มีเป็นราวเดี่ยว"),
         ("unbilled.guard_glass", "ราวกันตกกระจกลามิเนตพร้อมเสาสเตนเลส", "m", _guards(geometry, "glass"),
          "ราคาชุดราวพร้อมกระจก แผ่นฐาน และสมอ"),
         ("unbilled.drive", "ทางรถจากแนวเขตถึงหน้าโรงรถ", "m2", _drives(data, geometry), "ชนิดผิว ความหนา และระดับดินจริง"),
         ("unbilled.site_drain", "ท่อระบายน้ำทิ้งนอกบ้าน", "m", lengths.get("site_drain", []), "จุดรับน้ำสาธารณะและระดับดินจริง"),
+        ("unbilled.site_storm", "ท่อระบายน้ำฝนนอกบ้าน PVC DN100", "m",
+         lengths.get("site_storm", []) if auto_comparable else [], "จุดรับน้ำฝนสาธารณะและระดับดินจริง"),
         ("unbilled.site_supply", "ท่อน้ำดีจากถังและปั๊มถึงบ้าน", "m", lengths.get("site_supply", []), "รุ่นถังและปั๊ม"),
         ("unbilled.site_incoming", "ท่อประปาจากจุดต่อถึงถังน้ำ", "m", lengths.get("site_incoming", []),
          "วัสดุและชั้นท่อ"),
         ("unbilled.site_chamber", "บ่อตรวจท่อระบายน้ำ", "each", lengths.get("site_chamber", []), "ระดับฝาบ่อจากการสำรวจ"),
+        ("unbilled.site_storm_chamber", "บ่อพักท่อระบายน้ำฝนนอกบ้าน", "each",
+         lengths.get("site_storm_chamber", []) if auto_comparable else [], "ระดับฝาบ่อและจุดปล่อยน้ำฝน"),
         ("unbilled.porch", "คอนกรีตฐาน ขั้น เสา และหลังคาทางเข้า", "m3", entry["porch"], "วิศวกรออกแบบหน้าตัดและเหล็ก"),
         ("unbilled.cladding", "ไม้เทียมตกแต่งผนังทางเข้า", "m2", entry["cladding"], "เลือกวัสดุและโครงคร่าว"),
         ("unbilled.terrace_seal", "กันซึมพื้นระเบียงเปิดโล่งพร้อมพับขอบ", "m2", _terrace_seal(geometry) if current else [],
@@ -209,10 +329,28 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)
         if quantity > 0 and ref not in absent:
+            payments = billed.get(ref.removeprefix("unbilled."), {})
+            paid = sum(payments.values())
+            if paid >= quantity:
+                rows.append(dict(
+                    ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
+                    status="INCLUDED",
+                    reason=f"รวมในรายการโครงการแล้ว ({', '.join(sorted(payments))}) ไม่นับซ้ำ",
+                    source_ids=sorted(identity for identity, _value in parts)))
+                continue
+            if paid:
+                quantity -= paid
             priced = bool(book) and ref not in unmatched
+            extra_note = ""
+            if ref == "unbilled.pile" and auto_comparable and pile_loads and not _assumed_piles(data, book["pile"]["safe_load_kn"]):
+                loads_text = ", ".join(f"{val:g}" for val in pile_loads)
+                extra_note = f" (กำลังแบบ {loads_text} kN/ต้น เทียบราคาสมมติ {book['pile']['safe_load_kn']:g} kN/ต้น)"
             rows.append(dict(
                 ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
                 status="UNPRICED" if priced else "EXCLUDED",
-                reason=f"วัดจากแบบ {len(parts)} จุด " + ("ตั้งราคากลางในงบแล้ว" if priced else "ยังไม่รวมในงบ") + f" รอ{missing}",
+                reason=(f"วัดจากแบบ {len(parts)} จุด " + ("ตั้งราคากลางในงบแล้ว" if priced else "ยังไม่รวมในงบ")
+                        + extra_note + (f" หักที่มีราคาแล้ว {paid} ตามทะเบียนโครงการ" if paid else "")
+                        + ("" if auto_comparable and priced else f" รอ{missing}")),
+                **({"project_billed_count": paid} if paid else {}),
                 source_ids=sorted(identity for identity, _value in parts)))
     return rows

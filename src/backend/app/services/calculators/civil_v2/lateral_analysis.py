@@ -16,6 +16,7 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from app.services.calculators.foundation_source import PEDESTAL_MIN_SIZE_M
+from app.services.calculators.sway_review import WIND_DRIFT_REVIEW
 
 from .column_design import segment_actions
 
@@ -32,7 +33,6 @@ MIN_CS = 0.01
 CRACKED_BEAM, CRACKED_COLUMN = 0.35, 0.70  # Clause 2.8.3.
 SLIDING_FRICTION, PASSIVE_KP, SOIL_KN_M3 = 0.30, 3.0, 18.0  # Table 2.12-1, silty clay. Kp and weight are assumed.
 WIND_SLIDING_SAFETY = 1.5
-WIND_DRIFT_REVIEW = 400
 PILE_TENSION_SHARE = 0.30  # ASSUMED share of the safe pile load in tension until a pile test.
 ASSUMED_ROOF_RISE_M = 1.5
 DEMAND_STEP = 0.5  # kN or kNm. Beam demands are rounded up, so the design settles.
@@ -425,7 +425,8 @@ def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: 
                 move = max(frame.drift(moves[f"W{name}"], level, axis, corners))
                 theta = gravity * move / (push * height)
                 row.update(wind_shear_kn=round(push, 3), wind_drift_mm=round(1000 * move, 2),
-                           wind_drift_ratio=round(height / move) if move > 0 else None)
+                           # Rounded down, so h/399.6 is not stored as h/400.
+                           wind_drift_ratio=math.floor(height / move + 1e-9) if move > 0 else None)
                 amplify[f"W{name}"] = max(amplify[f"W{name}"], 1 / (1 - theta) if theta < 0.9 else 10.0)
             if applied:
                 push = math.fsum(load[1 + axis] for load in cases[f"E{name}"] if load[0] >= level)
@@ -537,11 +538,13 @@ def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: 
         "applied": wind_kpa > 0, "pressure_kpa": wind_kpa, "basis": "แรงดันอ้างอิงผนังและโครงหลัก คูณพื้นที่ผนังและหลังคาที่มองเห็น",
         "base_shear_x_kn": round(math.fsum(r["fx_kn"] for r in wind_rows), 3), "base_shear_y_kn": round(math.fsum(r["fy_kn"] for r in wind_rows), 3),
         "levels": [{"level": r["level"], "fx_kn": round(r["fx_kn"], 3), "fy_kn": round(r["fy_kn"], 3)} for r in wind_rows]}
-    slack = [r["wind_drift_ratio"] for r in storeys if r.get("wind_drift_ratio")]
+    if not wind_kpa > 0:
+        result["gaps"].append("ไม่มีแรงดันลมในรอบนี้ ยังไม่ได้ตรวจการเซจากลม")
+    slack = [r["wind_drift_ratio"] for r in storeys if r.get("wind_drift_ratio") is not None]
     if slack and min(slack) < WIND_DRIFT_REVIEW:
         result["gaps"].append(f"โครงเปล่าเซจากลม h/{min(slack)} มากกว่า h/{WIND_DRIFT_REVIEW} วิศวกรต้องตรวจผนังและช่องเปิด")
     result["balance_error_kn"] = round(max(errors), 6)
-    result["passed"] = all(row.get("passed", True) for row in storeys)
+    # The pipeline sets the verdict once the members, joints and footings are checked too. Until then it stays False.
     return {"record": result, "column_cases": column_cases, "foot_cases": foot_cases, "beam_demand": demand, "grow": grow}
 
 

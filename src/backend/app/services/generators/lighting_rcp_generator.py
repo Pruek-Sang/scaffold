@@ -136,9 +136,27 @@ class _SheetCanvas(pdf_canvas.Canvas):
             self.next_page_size = None
 
 
+def _room_ceiling_tag(
+    room_id: str,
+    material_ref: str,
+    finish_tags: dict[str, str],
+    spec: dict[str, Any] | None,
+) -> str:
+    """Return CF1-M for humid rooms when ceiling split pricing is active (REF29), else base tag."""
+    base_tag = finish_tags[material_ref]
+    if not spec or not (spec.get("comparable_pricing_version") or spec.get("ceiling_price_reference")):
+        return base_tag
+    for row in spec.get("preliminary_ceiling_parameter_register") or ():
+        if isinstance(row, dict) and str(row.get("room_id")) == str(room_id):
+            src = row.get("catalog_source") if isinstance(row.get("catalog_source"), dict) else {}
+            if src.get("environment") == "interior_humid" or src.get("board") == "MoistBloc":
+                return base_tag if base_tag.endswith("-M") else f"{base_tag}-M"
+    return base_tag
+
+
 def _draw_zone_sheets(
     c: _SheetCanvas, page_size: tuple[float, float], sheet_size: str, audit_tag: str, zones: list[dict[str, Any]],
-    *, project_name: str | None, project_code: str | None,
+    *, project_name: str | None, project_code: str | None, split_priced: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     """Draw the ceiling zones and return their page records and paper orientation.
 
@@ -147,7 +165,8 @@ def _draw_zone_sheets(
     """
     def draw(target: pdf_canvas.Canvas, size: tuple[float, float]) -> list[dict[str, Any]]:
         return draw_ceiling_zone_sheets(target, size, sheet_size, audit_tag, zones,
-                                        project_name=project_name, project_code=project_code)
+                                        project_name=project_name, project_code=project_code,
+                                        split_priced=split_priced)
 
     def unnamed(size: tuple[float, float]) -> int:
         trial = draw(pdf_canvas.Canvas(io.BytesIO(), pagesize=size), size)
@@ -976,9 +995,14 @@ class LightingRCPGenerator(BaseGenerator):
             zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
                 {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
             try:
+                split_priced = bool(
+                    input_data.spec_json.get("comparable_pricing_version")
+                    or input_data.spec_json.get("ceiling_price_reference")
+                )
                 zone_pages, zone_orientation = _draw_zone_sheets(
                     c, page_size, sheet_size, audit_tag, zones,
-                    project_name=input_data.project_name, project_code=input_data.project_code)
+                    project_name=input_data.project_name, project_code=input_data.project_code,
+                    split_priced=split_priced)
             except ValueError as error:
                 raise RCPLayoutCapacityError(str(error)) from error
             zone_report = {"pages": zone_pages, "sheet_orientation": zone_orientation, "totals": [
@@ -1468,10 +1492,27 @@ class LightingRCPGenerator(BaseGenerator):
             open_page("E3 · CEILING MATERIAL REGISTER (CONTINUED)")
 
         from app.services.generators.thai_boq_forms import CATALOG_TH
+        split_active = bool(spec and (spec.get("comparable_pricing_version") or spec.get("ceiling_price_reference")))
+        humid_materials: set[str] = set()
+        if split_active and finishes and spec:
+            for rid, fin in finishes.items():
+                if _room_ceiling_tag(str(rid), fin.material_ref, finish_tags, spec).endswith("-M"):
+                    humid_materials.add(fin.material_ref)
+        register_entries: list[tuple[str, str]] = []
         for material, tag in finish_tags.items():
-            # Keep the source key visible for a lossless E3-to-BOQ join.
             description = CATALOG_TH.get(material)
-            label = f"{material} · {description}" if description and description != material else material
+            if split_active and material in humid_materials:
+                dry_desc = description or "ฝ้ายิปซัมบอร์ดธรรมดา 9 มม. โครงคร่าว C-Line (ส่วนแห้ง)"
+                register_entries.append((tag, f"{material} (CEIL-GYP9-STD) · {dry_desc}"))
+                register_entries.append((
+                    f"{tag}-M",
+                    f"{material} (CEIL-GYP9-MOIST) · ฝ้ายิปซัมบอร์ดทนชื้น 9 มม. MoistBloc โครงคร่าว C-Line (ห้องชื้น)",
+                ))
+            else:
+                label = f"{material} · {description}" if description and description != material else material
+                register_entries.append((tag, label))
+        for tag, label in register_entries:
+            # Keep the source key visible for a lossless E3-to-BOQ join.
             lines = simpleSplit(label, font, size, max(width - left - code_col, 40.0))
             if y - len(lines) * row_pitch < left + 10.0 * mm:
                 open_page()
@@ -1582,7 +1623,8 @@ class LightingRCPGenerator(BaseGenerator):
                 if finish:
                     data = params[rid]["catalog_source"]
                     kind = "humid" if data["environment"] == "interior_humid" else "dry"
-                    label = f"{finish_tags[finish.material_ref]} / {kind}"
+                    room_tag = _room_ceiling_tag(rid, finish.material_ref, finish_tags, spec)
+                    label = f"{room_tag} / {kind}"
                     value = f"{finish.height_mm:.0f}"
                     if finish.drops:
                         value += f"/{min(drop.height_mm for drop in finish.drops):.0f}"
@@ -2128,7 +2170,8 @@ class LightingRCPGenerator(BaseGenerator):
             finish = finishes.get(str(rid))
             if finish:
                 digits = 2 if math.isclose(finish.height_mm % 10, 0., abs_tol=.0001) else 3
-                finish_label = f"CLG {finish.height_mm / 1000:.{digits}f}m · {finish_tags[finish.material_ref]}"
+                room_tag = _room_ceiling_tag(str(rid), finish.material_ref, finish_tags, input_data.spec_json)
+                finish_label = f"CLG {finish.height_mm / 1000:.{digits}f}m · {room_tag}"
             else:
                 finish_label = exposure_label(rm_match or {})
             room_key = f"R{len(room_keys) + 1}"

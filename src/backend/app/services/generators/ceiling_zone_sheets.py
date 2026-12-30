@@ -172,7 +172,7 @@ def _room_rows(floor: Row) -> list[tuple[str, ...]]:
     return rows
 
 
-def zone_notes(floors: list[Row], floor: Row) -> list[str]:
+def zone_notes(floors: list[Row], floor: Row, *, split_priced: bool = False) -> list[str]:
     boards = [z for f in floors for z in f["zones"] if z["height_mm"] is not None]
     bill, clear = sum(z["bill_m2"] for z in boards), sum(z["clear_m2"] for z in boards)
     notes = ["CF คือรหัสวัสดุในทะเบียน E3 และ BOQ ตัวท้าย -M คือห้องที่ระบุแผ่นทนชื้น"]
@@ -181,7 +181,10 @@ def zone_notes(floors: list[Row], floor: Row) -> list[str]:
                      f"ต่างกัน {bill - clear:.2f} ม² ต้องเลือกวิธีวัดก่อนสั่งของ")
     wet = {z["tag"].removesuffix("-M") for z in boards if z["kind"] == "humid"}
     if wet & {z["tag"] for z in boards if z["kind"] == "dry"}:
-        notes.append("แผ่นธรรมดากับแผ่นทนชื้นใช้รหัสราคาเดียวกัน ต้องแยกรหัสและราคาก่อนจัดซื้อ")
+        if split_priced:
+            notes.append("แยกรหัสและอัตราฝ้าส่วนแห้ง (CF1) กับฝ้าทนชื้น (CF1-M) ตรงกันระหว่างผัง ทะเบียน E3 และงบประมาณแล้ว")
+        else:
+            notes.append("แผ่นธรรมดากับแผ่นทนชื้นใช้รหัสราคาเดียวกัน ต้องแยกรหัสและราคาก่อนจัดซื้อ")
     eaves = [z["shape"] for z in floor["zones"] if z["kind"] == "eave"]
     for zone in floor["zones"]:
         if zone["kind"] == "void" and eaves:
@@ -198,7 +201,8 @@ def zone_notes(floors: list[Row], floor: Row) -> list[str]:
 
 
 def draw_ceiling_zone_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], sheet_size: str, audit_tag: str,
-                             floors: list[Row], *, project_name: str | None, project_code: str | None) -> list[Row]:
+                             floors: list[Row], *, project_name: str | None, project_code: str | None,
+                             split_priced: bool = False) -> list[Row]:
     """One sheet per floor. Raises ValueError when the schedules need a larger sheet."""
     orientation = "portrait" if size[1] > size[0] else "landscape"
     totals = zone_totals(floors)
@@ -225,7 +229,7 @@ def draw_ceiling_zone_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], sh
             c, x, top, width, section_title="รวมทั้งบ้าน", headers=SUM_HEADERS, typo=typo, col_ratios=SUM_RATIOS,
             rows=[(t["tag"], KINDS[t["kind"]][0], str(t["zones"]), _area(t["bill_m2"]), _area(t["clear_m2"]), str(t["lamps"]))
                   for t in totals], font_size=typo.min_label, require_complete=True, min_y=y)
-        notes = zone_notes(floors, floor)
+        notes = zone_notes(floors, floor, split_priced=split_priced)
         lines = sum(math.ceil(stringWidth(n, get_pdf_font_name(), typo.min_label) / (0.88 * width)) for n in notes)
         if top - typo.section_heading * 1.4 - (lines + 1) * typo.min_label * 1.5 - 4 * len(notes) < y:
             raise ValueError("Ceiling zone notes do not fit their sheet")

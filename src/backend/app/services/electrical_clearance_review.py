@@ -1,4 +1,4 @@
-"""Compare the surface of every branch conduit with concrete beams and water pipes, leg by leg.
+"""Compare the surface of every branch conduit with floor beams, roof beams and water pipes, leg by leg.
 
 The review only reads frozen axes. It reports a meeting and never moves a route or permits a hole in a
 beam. Conduit sizes are nominal because no conduit product is selected. A pipe without a dimension
@@ -70,10 +70,13 @@ def _apart(a: XYZ, b: XYZ, low: Iterable[float], high: Iterable[float], need: fl
 
 
 def _beams(geometry: dict[str, Any]) -> list[tuple[dict[str, Any], Any, XYZ, XYZ]]:
+    """The floor beams, and the ring beams and steel tie beams under the roof. `roof` tells them apart."""
     from app.services.bim_lapin.pipe_axis_review import _Prism
+    from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 
     rows = []
-    for beam in (geometry.get("ancillary_geometry") or {}).get("beams_v2") or []:
+    floor = (geometry.get("ancillary_geometry") or {}).get("beams_v2") or []
+    for beam in (*floor, *({**b, "roof": True} for b in roof_beam_bodies(geometry))):
         axis = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])])
         top = float(beam["top_z_m"])
         body = _Prism("beams", str(beam["id"]), axis.buffer(beam["width_m"] / 2, cap_style="flat"),
@@ -121,7 +124,7 @@ def conduit_meets(electrical: dict[str, Any], geometry: dict[str, Any], water: d
                     gap, p, q = prism_distance(a, b, body, _intersection(a, b, body))
                     keep(leg, "beam", str(beam["id"]), a, b, gap - radius, p, q,
                          name=str(beam.get("beam_code") or beam["id"]), floor_number=int(beam["floor_number"]),
-                         bottom_m=body.bottom, top_m=body.top, axis_inside=False)
+                         roof=bool(beam.get("roof")), bottom_m=body.bottom, top_m=body.top, axis_inside=False)
                     if gap <= TOUCH_M:
                         found[leg["id"], "beam", str(beam["id"])]["axis_inside"] = True
                 for pipe, c, d, low, high in pipe_legs:
@@ -143,6 +146,14 @@ def meet_summary(meets: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "circuits": sorted({r["circuit_id"] for r in rows}), "legs": sorted({r["leg_id"] for r in rows}),
              "upright": any(r["upright"] for r in rows), "level": any(r["level"] for r in rows)}
             for rows in groups.values()]
+
+
+def meet_counts(meets: list[dict[str, Any]]) -> dict[str, int]:
+    """How many beams and pipes the conduits of a Run touch, for the file details of E4 and any other document."""
+    met = {(row["kind"], bool(row.get("roof")), row["other_id"]) for row in meets}
+    return {"conduit_floor_beam_meets": sum(kind == "beam" and not roof for kind, roof, _ in met),
+            "conduit_roof_beam_meets": sum(kind == "beam" and roof for kind, roof, _ in met),
+            "conduit_pipe_meets": sum(kind == "pipe" for kind, _, _ in met)}
 
 
 def wall_beside(at: tuple[float, float], room_id: str, geometry: dict[str, Any]) -> dict[str, Any] | None:

@@ -26,6 +26,7 @@ from app.services.generators.pdf_design_system import (
     humanize_status_label,
     short_audit_ref,
 )
+from app.services.generators.house_locator import build_house_locator_context, draw_chrome_house_locator
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.site_works_sheet import TEXT, _Labels
 
@@ -109,6 +110,12 @@ def draw_mechanical_page(
         project_code=input_data.project_code or "-", drawing_title_th=page["thai"], drawing_title_en=page["english"],
         scale_text=f"1:{scale}", sheet_no=sheet_no, sheet_tag="A3P" if portrait else "A3L",
         status_text=status, short_ref=short_audit_ref(audit_tag), plan_width_ratio=0.56, show_side_panel=True)
+    loc_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, input_data.dxf_composition)
+    ac_codes = [str(u["mark"]) for u in [*page["units"], *page["outside"]] if u.get("mark")]
+    draw_chrome_house_locator(
+        c, page_size, loc_ctx, sheet_no=sheet_no,
+        floor_number=int(page["floor"]["floor_number"]), target_codes=ac_codes,
+    )
     x, y, width, height = plan
     top = draw_go_eng_view_title(c, x, y + height, page["thai"], page["english"], f"1:{scale}", typo,
                                  max_width=width - 2 * mm)
@@ -275,6 +282,8 @@ def _draw_panel(
         models = " ".join(sorted({sized[str(fan["room_id"])]["fan"] for fan in page["fans"]}))
         notes.append(f"พัดลมติดผนังนอกรุ่นอ้างอิง {models} ทางลมเข้าและทับหลังเหนือช่องเจาะรอวิศวกร")
     notes += [f"{names[str(u['room_id'])]} ยังวางคอยล์ร้อนไม่ได้ {u['reason']}" for u in page["units"] if u.get("reason")]
+    notes += [f"ท่อของ {u['mark']} ยังพบ {', '.join(u['structure_meets'])} ต้องเลื่อนแนว ห้ามเจาะคานหรือเสา"
+              for u in page["units"] if u.get("structure_meets")]
     if layout.get("missing"):
         notes.append(f"ยังไม่วางคอยล์ร้อน {layout['missing']}")
     if unnamed:

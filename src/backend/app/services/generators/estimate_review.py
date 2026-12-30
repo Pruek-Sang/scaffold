@@ -721,7 +721,74 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     # share this clarification only after replay of the saved price decisions.
     for detail in provisional_pumps:
         detail["reason"] = "มีรุ่นเบื้องต้น รอยืนยันราคาโครงการ สเปก กราฟ Q-H และโหลดวงจร"
+    if budget and budget.get("pricing_summary") and replay_budget:
+        result["assumption_document"] = _assumption_document(result)
     return result
+
+
+def _assumption_document(review: dict[str, Any]) -> dict[str, Any]:
+    """Give the companion writer untouched, ungrouped text and price evidence per reference."""
+    from copy import deepcopy
+
+    budget = review["boq_budget"]
+    return {
+        "schema": "boq-assumptions/1", "run": budget["run"], "status": budget["status"],
+        "notice": "PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD",
+        "budget": deepcopy(budget),
+        "project_prices": deepcopy(review["prices"]),
+        "pending": deepcopy(review["pending"]),
+        "scope": deepcopy(review["scope"]),
+        "print_changes": [],
+    }
+
+
+def _print_estimate_terms(book: Any, review: dict[str, Any]) -> None:
+    """Clarify known estimate phrases in printed text. Leave formulas, metadata and cautions intact."""
+    payload = review.get("assumption_document")
+    budget = review.get("boq_budget") or {}
+    if (not payload or not budget.get("pricing_summary") or payload["run"] != budget["run"]
+            or budget.get("unmatched") or budget.get("equipment_gaps")):
+        return
+    columns = {
+        "BOQ-ARCH": (10,), "รหัสพื้นรายห้อง": (1,), "เทียบแถว 2570": (1,),
+        "ราคากลาง 6 ภาค": (1, 13), "ตรวจขอบเขตงบ": (2, 7), "งบประมาณทั้งหลัง": (1, 10),
+        "งบเพิ่มงานโครงสร้าง": (1, 10), "ราคาเปรียบเทียบ": (1,), "ขอบเขตงาน": (3, 6),
+    }
+    substitutions = (
+        ("รอยืนยันราคาโครงการ", "ใช้ราคาอ้างอิงสำหรับประมาณการ"),
+        ("รอยืนยันค่าช่องเจาะผนังและทับหลังกับช่าง", "ตรวจค่าช่องเจาะผนังและทับหลังกับช่างก่อนสั่งงาน"),
+        ("รอยืนยันเสา แผ่นฐาน และสมอตามแบบ", "ตรวจเสา แผ่นฐาน และสมอตามแบบก่อนติดตั้ง"),
+        ("รอยืนยันรายละเอียดและใบเสนอราคา", "รายละเอียดและราคาตามสมมติฐาน"),
+        ("รอยืนยันรุ่นให้เข้ากับตู้", "ตรวจรุ่นให้เข้ากับตู้ก่อนติดตั้ง"),
+        ("รอยืนยันชนิดบาน", "อ้างอิงชนิดบานตามสมมติฐาน"),
+        ("รอยืนยันชนิด ", "สมมติชนิด "),
+        ("รอทวนรุ่นตู้และอุปกรณ์", "ตรวจรุ่นตู้และอุปกรณ์ก่อนติดตั้ง"),
+        ("รอใบเสนอราคาตามรุ่นจริง", "ใช้ราคาเทียบตามรุ่นอ้างอิง"),
+        ("รอชนิดผิวและระดับดินจริง", "ขึ้นกับชนิดผิวและระดับดินจริง"),
+        ("รอผลเจาะดิน", "ต้องอ้างอิงผลเจาะดิน"),
+        ("รอเลือกวัสดุ", "ใช้วัสดุอ้างอิง"),
+        ("รอเลือกระบบ", "ใช้ระบบอ้างอิง"),
+        ("ยังรอราคาจริง ไม่รวมในยอด", "ราคาเทียบสำหรับตรวจสอบ ไม่รวมในยอด"),
+        ("ปริมาณรวมส่วนที่รอราคา", "ปริมาณรวมส่วนที่ใช้ราคาอ้างอิง"),
+        ("รายการรอราคา", "รายการเทียบราคา"),
+        ("รอราคาโครงการ", "ราคาอ้างอิง"),
+    )
+    for sheet in book.worksheets:
+        if sheet.title not in columns or sheet.sheet_state != "visible":
+            continue
+        for cells in sheet.iter_rows():
+            for cell in cells:
+                if cell.column not in columns[sheet.title] or cell.data_type != "s" or not cell.value:
+                    continue
+                text = cell.value
+                for phrase, revised in substitutions:
+                    text = text.replace(phrase, revised)
+                if text != cell.value:
+                    payload["print_changes"].append({
+                        "sheet": sheet.title, "cell": cell.coordinate, "original": cell.value, "printed": text,
+                    })
+                    cell.value = text
+                    cell.data_type = "s"
 
 
 def regional_comparison_rows(review: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1149,6 +1216,7 @@ def attach_estimate_review(
     if not whole_house:
         if "civil" in disciplines and review.get("boq_budget"):
             _budget_rows(book, review, structure=True)
+        _print_estimate_terms(book, review)
         return
     if review.get("boq_budget"):
         _attach_budget(book, review)
@@ -1266,3 +1334,4 @@ def attach_estimate_review(
         sheet.page_setup.fitToWidth = 1
         sheet.page_setup.fitToHeight = 0
         sheet.print_area = f"A1:{end}{sheet.max_row}"
+    _print_estimate_terms(book, review)

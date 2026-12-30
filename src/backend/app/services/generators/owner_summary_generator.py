@@ -272,12 +272,36 @@ class OwnerSummaryGenerator(BaseGenerator):
         pending_count = (len(unpriced_v2) + len(owner_pending_finishes(input_data, architecture))
                          + len(architecture) + len(pending_doors)
                          + len(pending_items(input_data.spec_json, "electrical")))
-        # The BOQ rows hold priced work. Quantities still waiting for a rate are in the pending registers.
+        review = None
+        complete_budget: dict[str, Any] | None = None
+        if (
+            input_data.spec_json.get("comparable_pricing_version")
+            and (input_data.calc_results.get("boq") or {}).get("items")
+            and input_data.spec_json.get("architecture_geometry")
+        ):
+            from app.services.generators.assumption_register_generator import resolve_complete_review
+
+            review = resolve_complete_review(input_data)
+            if review["conflicts"] or review["unmatched_ids"]:
+                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
+            cand = review.get("boq_budget")
+            if cand and cand.get("pricing_summary") and not cand.get("unmatched") and not cand.get("equipment_gaps"):
+                complete_budget = cand
+
+        # The BOQ rows hold priced work. Under comparable_pricing_version=1 with zero gaps,
+        # every payable item already has an active amount in complete_budget from the first Run.
         priced_boq_count = sum(_row_is_priced(it) for it in boq_items)
-        unpriced_boq_count = pending_count + len(boq_items) - priced_boq_count
-        priced_cost_label = ("ยอดเฉพาะรายการมีราคา · Priced BOQ Subtotal" if unpriced_boq_count
-                             else "ประมาณการจาก BOQ · BOQ Estimate")
-        priced_cost_text = f"{total_cost:,.2f} บาท (THB)" if total_cost else "รอราคาอ้างอิง (Pending)"
+        unpriced_boq_count = 0 if complete_budget else (
+            pending_count + len(boq_items) - priced_boq_count
+        )
+        effective_total_cost = float(complete_budget["budget_total_thb"]) if complete_budget else total_cost
+        if complete_budget:
+            priced_cost_label = "งบประมาณทั้งหลังรวมภาษี · Whole-House Estimate"
+            priced_cost_text = f"{effective_total_cost:,.2f} บาท (THB)"
+        else:
+            priced_cost_label = ("ยอดเฉพาะรายการมีราคา · Priced BOQ Subtotal" if unpriced_boq_count
+                                 else "ประมาณการจาก BOQ · BOQ Estimate")
+            priced_cost_text = f"{total_cost:,.2f} บาท (THB)" if total_cost else "รอราคาอ้างอิง (Pending)"
 
         header = self.get_common_header(
             input_data.project_name,
@@ -297,7 +321,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             room_count=len(rooms_list),
             floor_count=floor_count,
             budget=budget,
-            total_cost=total_cost,
+            total_cost=effective_total_cost,
             orientation=orientation,
             unpriced_item_count=unpriced_boq_count,
         )
@@ -349,7 +373,10 @@ class OwnerSummaryGenerator(BaseGenerator):
             ["ขนาดที่ดิน · Lot Area", lot_text],
             [priced_cost_label, priced_cost_text],
             ["งบประมาณตั้งไว้ · Budget", f"{budget:,.2f} บาท (THB)" if budget else "ยังไม่ระบุ (—)"],
-            ["รายการ BOQ ที่มีราคา · Priced BOQ Items", f"{priced_boq_count} รายการ"],
+            [
+                "รายการในงบประมาณทั้งหลัง · Budgeted Items" if complete_budget else "รายการ BOQ ที่มีราคา · Priced BOQ Items",
+                f"{review['priced_count'] + len(complete_budget['items'])} รายการ" if (complete_budget and review) else f"{priced_boq_count} รายการ",
+            ],
         ]
         if unpriced_boq_count:
             metrics_rows.append(["รายการรอราคา · Unpriced Items", f"{unpriced_boq_count} รายการ"])
@@ -402,25 +429,44 @@ class OwnerSummaryGenerator(BaseGenerator):
             "sanitary": "งานระบบสุขาภิบาล (Sanitary)",
             "door_window": "งานประตู-หน้าต่าง (Door / Window)",
         }
-        if discipline_totals:
+        if discipline_totals or complete_budget:
             cost_rows: list[list[str]] = []
             grand_val = sum_thb(discipline_totals.values())
-            for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
-                label = _disc_cost_labels.get(disc, disc.replace("_", " ").capitalize())
-                share = (total / grand_val * 100.0) if grand_val > 0 else 0.0
-                cost_rows.append([f"{label} ({share:.1f}%)", f"{total:,.2f}"])
-            cost_rows.append([
-                priced_cost_label if unpriced_boq_count else "รวมค่างานต้นทุน · Grand Total",
-                f"{grand_val:,.2f}",
-            ])
-            if v2_takeoff is not None:
-                quote_vat = additional_vat(total_cost, included_amount(boq_items))
-                vat_total_label = ("ยอดรายการมีราคารวม VAT · Priced Subtotal Incl. VAT" if unpriced_boq_count
-                                   else "รวมภาษีมูลค่าเพิ่ม · Total Including VAT")
+            if complete_budget:
+                full_total = float(complete_budget["budget_total_thb"])
+                for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
+                    label = _disc_cost_labels.get(disc, disc.replace("_", " ").capitalize())
+                    share = (total / full_total * 100.0) if full_total > 0 else 0.0
+                    cost_rows.append([f"{label} ({share:.1f}%)", f"{total:,.2f}"])
+                sup_sub = float(complete_budget["subtotal_thb"])
+                if sup_sub > 0:
+                    sup_share = (sup_sub / full_total * 100.0) if full_total > 0 else 0.0
+                    cost_rows.append([f"งานตามขอบเขตแบบเพิ่มเติม ({sup_share:.1f}%)", f"{sup_sub:,.2f}"])
+                total_vat = sum_thb((
+                    additional_vat(total_cost, included_amount(boq_items)) if v2_takeoff is not None else 0.0,
+                    float(complete_budget["vat_thb"]),
+                ))
                 cost_rows.extend([
-                    [f"ภาษีที่คิดเพิ่มเฉพาะยอดยังไม่รวมภาษี · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{quote_vat:,.2f}"],
-                    [vat_total_label, f"{sum_thb((total_cost, quote_vat)):,.2f}"],
+                    [f"ภาษีมูลค่าเพิ่ม · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{total_vat:,.2f}"],
+                    ["งบประมาณทั้งหลังรวมภาษี · Total Whole-House Estimate", f"{full_total:,.2f}"],
                 ])
+            else:
+                for disc, total in sorted(discipline_totals.items(), key=lambda x: -x[1]):
+                    label = _disc_cost_labels.get(disc, disc.replace("_", " ").capitalize())
+                    share = (total / grand_val * 100.0) if grand_val > 0 else 0.0
+                    cost_rows.append([f"{label} ({share:.1f}%)", f"{total:,.2f}"])
+                cost_rows.append([
+                    priced_cost_label if unpriced_boq_count else "รวมค่างานต้นทุน · Grand Total",
+                    f"{grand_val:,.2f}",
+                ])
+                if v2_takeoff is not None:
+                    quote_vat = additional_vat(total_cost, included_amount(boq_items))
+                    vat_total_label = ("ยอดรายการมีราคารวม VAT · Priced Subtotal Incl. VAT" if unpriced_boq_count
+                                       else "รวมภาษีมูลค่าเพิ่ม · Total Including VAT")
+                    cost_rows.extend([
+                        [f"ภาษีที่คิดเพิ่มเฉพาะยอดยังไม่รวมภาษี · VAT ({THAI_BOQ_DEFAULT_VAT_RATE:.0%})", f"{quote_vat:,.2f}"],
+                        [vat_total_label, f"{sum_thb((total_cost, quote_vat)):,.2f}"],
+                    ])
 
             story.append(
                 build_fullwidth_table(
@@ -446,51 +492,68 @@ class OwnerSummaryGenerator(BaseGenerator):
                         styles["muted"],
                     ))
 
-        review = None
-        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
+        if review is None and (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
             from app.services.generators.estimate_review import estimate_review
 
             review = estimate_review(input_data)
             if review["conflicts"] or review["unmatched_ids"]:
                 raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
-            budget = review.get("boq_budget")
-            if budget:
-                budget_label = "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี" if budget["unmatched"] else "งบเบื้องต้นรวมภาษี"
+        if review is not None:
+            budget_doc = review.get("boq_budget")
+            if complete_budget and budget_doc:
+                included_scope = [r for r in review.get("scope", ()) if r.get("status") == "INCLUDED"]
+                inc_note = (
+                    f" รายการที่คิดรวมเป็นชุด ({len(included_scope)} รายการ) แสดงรหัสอ้างอิงและไม่บวกซ้ำ"
+                    if included_scope else ""
+                )
                 story.append(Paragraph(
-                    f"{budget_label} {budget['budget_total_thb']:,.2f} บาท · {budget['status']}",
+                    f"งบประมาณรวมเต็มขอบเขต {budget_doc['budget_total_thb']:,.2f} บาท · {budget_doc['status']}",
                     styles["section_label"],
                 ))
                 story.append(Paragraph(
-                    f"ยอดโครงการรวมภาษี {budget['project_total_thb']:,.2f} บาท บวกงานประมาณเพิ่ม "
-                    f"{budget['subtotal_thb']:,.2f} บาท และ VAT เพิ่ม {budget['vat_thb']:,.2f} บาท "
-                    f"ยังไม่มีอัตรา {len(budget['unmatched'])} แถว ดูวิธีคิดในแผ่นงบประมาณทั้งหลัง "
-                    "ใช้วางงบเท่านั้น ไม่ใช่ราคาสั่งซื้อ",
+                    f"รวมรายการตามแบบครบทุกหมวด ({review['priced_count'] + len(budget_doc['items'])} รายการ){inc_note} "
+                    "ดูรายละเอียดที่มา หน่วย วันที่ สมมติฐาน และรหัสแทนค่าเฉพาะโครงการในเอกสารประกอบ ASSUMPTION-REGISTER",
                     styles["body"],
                 ))
-            if budget:
-                note = (f"สมุดราคาโครงการมี {review['priced_count']} รายการ "
-                        f"อีก {review['pending_count']} รายการตรวจในงบประมาณทั้งหลัง "
-                        "รายการที่รวมในราคาเหมาคิดครั้งเดียว")
             else:
-                note = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ "
-                        f"· ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด")
-            story.append(Paragraph(
-                f"รุ่น {review['edition'][:8].upper()} · {note} "
-                "ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
-                styles["muted"],
-            ))
+                if budget_doc:
+                    budget_label = "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี" if budget_doc["unmatched"] else "งบเบื้องต้นรวมภาษี"
+                    story.append(Paragraph(
+                        f"{budget_label} {budget_doc['budget_total_thb']:,.2f} บาท · {budget_doc['status']}",
+                        styles["section_label"],
+                    ))
+                    story.append(Paragraph(
+                        f"ยอดโครงการรวมภาษี {budget_doc['project_total_thb']:,.2f} บาท บวกงานประมาณเพิ่ม "
+                        f"{budget_doc['subtotal_thb']:,.2f} บาท และ VAT เพิ่ม {budget_doc['vat_thb']:,.2f} บาท "
+                        f"ยังไม่มีอัตรา {len(budget_doc['unmatched'])} แถว ดูวิธีคิดในแผ่นงบประมาณทั้งหลัง "
+                        "ใช้วางงบเท่านั้น ไม่ใช่ราคาสั่งซื้อ",
+                        styles["body"],
+                    ))
+                if budget_doc:
+                    note = (f"สมุดราคาโครงการมี {review['priced_count']} รายการ "
+                            f"อีก {review['pending_count']} รายการตรวจในงบประมาณทั้งหลัง "
+                            "รายการที่รวมในราคาเหมาคิดครั้งเดียว")
+                else:
+                    note = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ "
+                            f"· ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด")
+                story.append(Paragraph(
+                    f"รุ่น {review['edition'][:8].upper()} · {note} "
+                    "ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
+                    styles["muted"],
+                ))
 
-        for entry in pending_doors:
-            from app.services.generators.thai_boq_forms import _detail_name
+        if not complete_budget:
+            for entry in pending_doors:
+                from app.services.generators.thai_boq_forms import _detail_name
 
-            name, _ = _detail_name(entry, {})
-            story.append(Paragraph(
-                f"{escape(name)} จำนวน {entry['quantity']:g} บาน รอราคา ยังไม่รวมในยอดซื้อ",
-                styles["muted"],
-            ))
+                name, _ = _detail_name(entry, {})
+                story.append(Paragraph(
+                    f"{escape(name)} จำนวน {entry['quantity']:g} บาน รอราคา ยังไม่รวมในยอดซื้อ",
+                    styles["muted"],
+                ))
 
         economy = input_data.spec_json.get("brief_economical_estimate")
-        if isinstance(economy, dict):
+        if isinstance(economy, dict) and not complete_budget:
             book = economy["price_book"]
             price_version = escape(str(book["version"]))
             price_date = escape(str(book["effective_from"]))
@@ -659,13 +722,18 @@ class OwnerSummaryGenerator(BaseGenerator):
                         )
                     else:
                         solar_rows.append(
-                            ["งบประมาณงานโซลาร์ (Solar BOQ-ELEC Total)", "รอราคาอ้างอิงจากผู้จำหน่าย"]
+                            [
+                                "งบประมาณงานโซลาร์ (Solar BOQ-ELEC Total)",
+                                "รวมตามขอบเขตในงบประมาณทั้งหลัง" if complete_budget else "รอราคาอ้างอิงจากผู้จำหน่าย",
+                            ]
                         )
                 solar_rows.append(
                     [
                         "การประหยัดค่าไฟและจุดคุ้มทุน (Savings / Payback)",
                         Paragraph(
-                            "รอยืนยันอัตราค่าไฟก่อนคำนวณ<br/>Not calculated without an approved tariff profile",
+                            "คำนวณเมื่อกำหนดอัตราค่าไฟฟ้าของโครงการใน ASSUMPTION-REGISTER<br/>Tariff profile managed in ASSUMPTION-REGISTER"
+                            if complete_budget
+                            else "รอยืนยันอัตราค่าไฟก่อนคำนวณ<br/>Not calculated without an approved tariff profile",
                             styles["td_right"],
                         ),
                     ]
@@ -703,7 +771,7 @@ class OwnerSummaryGenerator(BaseGenerator):
                     )
                 )
 
-        if review is not None:
+        if review is not None and not complete_budget:
             duty = ((input_data.calc_results.get("sanitary") or {}).get("pump_basis") or {}).get("duty")
             if duty:
                 story.append(Paragraph(
@@ -737,7 +805,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             "gfa_m2": gfa,
             "room_count": len(rooms_list),
             "floor_count": floor_count,
-            "estimated_cost_thb": total_cost,
+            "estimated_cost_thb": effective_total_cost,
             "has_solar": input_data.has_solar,
             "solar_intent": solar_intent,
             "solar_system_type": solar_system_type,
@@ -892,7 +960,11 @@ class OwnerSummaryGenerator(BaseGenerator):
         variance_text = (
             f"{(budget - total_cost):,.2f} THB"
             if budget is not None and total_cost and unpriced_item_count == 0
-            else "รอราคาครบทุกหมวด (Pending)"
+            else (
+                "ไม่ได้ตั้งเพดานงบเทียบ (No target cap)"
+                if budget is None and total_cost and unpriced_item_count == 0
+                else "รอราคาครบทุกหมวด (Pending)"
+            )
         )
         cost_m = f"{total_cost / 1_000_000:.2f} ลบ." if total_cost >= 100_000 else f"{total_cost:,.0f} บ."
         cost_card_title = "ยอดเฉพาะรายการมีราคา" if unpriced_item_count > 0 else "ประมาณการก่อสร้าง"

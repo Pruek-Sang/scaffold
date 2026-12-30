@@ -106,6 +106,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     generateAllProgress,
     generateCategoryMutation,
     generateOneMutation,
+    isBackgroundBatch,
     lapin3dMutation,
     packageMutation,
     scheduleQuery,
@@ -421,7 +422,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                       className="rail-filter"
                       data-testid={`generate-category-${category}`}
                       disabled={
-                        generateAllMutation.isPending ||
+                        (generateAllMutation.isPending && !isBackgroundBatch) ||
                         generateCategoryMutation.isPending ||
                         generateOneMutation.isPending
                       }
@@ -451,6 +452,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                       document={document}
                       isGenerating={
                         (generateAllMutation.isPending &&
+                          !isBackgroundBatch &&
                           document.status !== "live" &&
                           document.generateAll !== false) ||
                         (generateCategoryMutation.isPending &&

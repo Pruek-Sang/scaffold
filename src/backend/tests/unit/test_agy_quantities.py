@@ -1,0 +1,180 @@
+"""BIM124 AGY review: quantities already priced versus frozen geometry."""
+from decimal import Decimal
+
+import pytest
+
+from app.services.calculators.boq_budget import _auto_comparable_pending, build_budget
+from app.services.calculators.estimate_reference import preliminary_price_data
+from app.services.calculators.public_price_reference import bundled_snapshot, unbilled_price_snapshot
+from app.services.generators.unbilled_work import unbilled_work
+from app.services.price_review import verify_budget
+from tests.unit.test_phase28i_estimate_review import sample
+
+
+def _data():
+    data = sample()
+    data.dxf_composition = None
+    data.spec_json.update(
+        architecture_geometry={"floors": [], "walls": [], "openings": [], "ancillary_geometry": {}},
+        public_price_reference=bundled_snapshot(),
+        preliminary_price_book=preliminary_price_data(),
+        preliminary_price_origin="bundled",
+        unbilled_price_reference=unbilled_price_snapshot(3),
+        comparable_pricing_version=1,
+    )
+    data.calc_results["civil"] = {"civil_v2": {"foundations": [
+        {"footing_code": f"PC{i}", "pile_count": qty, "pile_safe_load_kn": 196.1}
+        for i, qty in enumerate((6, 6, 5, 5, 5, 5, 5, 5, 5), 1)
+    ]}}
+    data.calc_results["boq"]["items"] = data.calc_results["boq"]["items"][:1]
+    return data
+
+
+def _receipt(data, qty, total):
+    line = {**data.boq_items[0], "quantity_evidence_id": "str.p.1", "discipline": "civil",
+            "unit": "pile", "kind": "pile", "quantity": qty, "unit_price_thb": total / qty if qty else None,
+            "total_price_thb": total}
+    data.boq_items.append(line)
+
+
+def _budget(data):
+    scope = unbilled_work(data)
+    review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=sum(float(
+        row.get("total_price_thb") or 0) for row in data.boq_items), prices=[
+            {"ref": row["quantity_evidence_id"], "unit": row["unit"], "quantity": row["quantity"],
+             "amount": row.get("total_price_thb")} for row in data.boq_items], pending=[], scope=scope)
+    result = build_budget(data, review)
+    verify_budget(data, review, result)
+    return {row["ref"]: row for row in result["items"]}, result["pricing_summary"]
+
+
+@pytest.mark.parametrize("state", ["no_receipt", "zero_quantity", "unpriced", "raw_only"])
+def test_measured_piles_are_not_a_receipt(state):
+    data = _data()
+    if state == "raw_only":
+        data.calc_results["boq"]["items"].append(dict(quantity_evidence_id="str.p.1", quantity=47, unit="pile"))
+    elif state == "zero_quantity":
+        _receipt(data, 0, 0)
+    elif state == "unpriced":
+        _receipt(data, 47, 0)
+    items, _ = _budget(data)
+    assert items["unbilled.pile"]["quantity"] == 47
+    assert items["unbilled.pile"]["total_price_thb"] == 287770
+
+
+@pytest.mark.parametrize("paid", [1, 10, 30, 45, 47])
+def test_driving_charged_once_when_project_only_covers_some_piles(paid):
+    data = _data()
+    paid_total = 4410 * paid + min(80500, max(28800, paid * 1920))
+    _receipt(data, paid, paid_total)
+    data.calc_results["boq"]["items"].append(dict(quantity_evidence_id="str.p.1", quantity=paid, unit="pile"))
+    items, summary = _budget(data)
+    extra = items.get("unbilled.pile", {})
+    assert extra.get("quantity", 0) + paid == 47
+    assert extra.get("total_price_thb", 0) + paid_total == 287770
+    assert summary["pile_reconciliation"]["project_billed_count"] == paid
+
+
+def test_excess_project_piles_are_flagged():
+    data = _data()
+    _receipt(data, 48, 48 * 4410 + 80500)
+    _, summary = _budget(data)
+    assert summary["pile_reconciliation"]["excess_count"] == 1
+    assert not summary["pile_reconciliation"]["double_count_prevented"]
+
+
+@pytest.mark.parametrize("box_count", [0, 1, 2])
+def test_boxes_follow_route_not_lights(box_count):
+    data = _data()
+    points = [[0, 2500, 3400], [0, 4000, 3400]][:box_count]
+    data.calc_results["electrical"] = {
+        "coordination_devices": [{"type": "light", "id": f"L{i}"} for i in range(4)],
+        "circuits": [{"circuit_id": "C-14", "branch_route": {
+            "method": "ceiling_run_one_riser", "boxes": points}}],
+    }
+    boxes = [r for r in unbilled_work(data) if r["ref"] == "unbilled.junction_box"]
+    assert sum(box["quantity"] for box in boxes) == box_count
+    if boxes:
+        assert boxes[0]["source_ids"] == [f"JB-14-{i + 1}" for i in range(box_count)]
+
+
+@pytest.mark.parametrize("section,catalog,expected", [
+    ("wiring", "ELEC-CABLE-THW-2.5MM2", "ELEC-THW-25"),
+    ("wiring", "ELEC-CABLE-THW-4MM2", "ELEC-THW-40"),
+    ("wiring", "ELEC-CABLE-THW-10MM2", "ELEC-THW-10"),
+    ("conduit", "ELEC-CONDUIT-PVC-20MM", "ELEC-CONDUIT-PVC-20MM"),
+])
+def test_wire_and_conduit_rates_are_distinct(section, catalog, expected):
+    result, basis = _auto_comparable_pending(
+        {"unit": "m"}, {"section": section, "catalog_code": catalog}, {},
+        lambda code: {"code": code}, {})
+    assert result["code"] == expected
+    if section == "conduit":
+        assert result["material"] == Decimal("15.41")
+        assert result["url"].endswith("/1067057")
+
+
+def test_heater_and_installation_charged_once():
+    from app.services.calculators.public_price_reference import equipment_price_snapshot
+
+    data = _data()
+    data.spec_json["equipment_price_reference"] = equipment_price_snapshot(5)
+    data.calc_results["electrical"] = {"circuits": [
+        {"circuit_id": "C-10", "load_type": "water_heater", "unit_power_w": 3500, "quantity": 1},
+    ]}
+    data.calc_results["boq"]["items"].append(
+        dict(quantity_evidence_id="heater", kind="water_heater", section="connected_equipment",
+             quantity=1, unit="each", quantity_source_refs=[
+                 {"source_field": "electrical.circuits[C-10].quantity"}]))
+    review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=100, prices=[{"ref": "a"}],
+                  pending=[dict(ref="heater", name="Water heater", quantity=1, unit="each",
+                                status="UNPRICED")], scope=unbilled_work(data))
+    budget = build_budget(data, review)
+    lines = {r["ref"]: r["total_price_thb"] for r in budget["items"]}
+    assert lines["heater"] == 2390
+    assert lines["heater_install.C-10"] == 1140
+
+
+@pytest.mark.parametrize("kind,section,unit", [
+    ("door", "doors", "m2"), ("floor_finish", "floor_finish", "each"),
+    ("rebar", "rebar_deformed", "m"), ("pump", "connected_equipment", "kg"),
+    ("wall_type", "masonry", "m3"), ("conduit", "conduit", "each"),
+])
+def test_comparison_never_applies_a_rate_in_an_incompatible_unit(kind, section, unit):
+    result = _auto_comparable_pending(
+        {"unit": unit}, {"section": section, "kind": kind}, {},
+        lambda code: {"code": code}, {})
+    assert result is None
+
+
+@pytest.mark.parametrize("edition, included, vat", [(2, 0, 571.43), (3, 8163.23, 0)])
+def test_terrace_tax_is_included_only_for_new_runs(edition, included, vat):
+    data = _data()
+    if edition == 2:
+        data.spec_json.pop("comparable_pricing_version")
+    data.spec_json["unbilled_price_reference"] = unbilled_price_snapshot(edition)
+    scope = [dict(ref="unbilled.terrace_seal", name="Terrace", quantity=36.443, unit="m2", status="REVIEW")]
+    review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=0, prices=[], pending=[], scope=scope)
+    budget = build_budget(data, review)
+    assert budget["subtotal_thb"] == 8163.23
+    assert budget["vat_included_base_thb"] == included
+    assert budget["vat_thb"] == vat
+    verify_budget(data, review, budget)
+
+
+def test_mixed_pipe_price_uses_each_diameter_and_length():
+    from app.services.calculators.boq_budget import _unbilled_rate
+
+    def rate(code):
+        mat, labor = {"CMU-H": (80, 20), "CMU-1": (120, 40)}[code]
+        return dict(code=code, source="test", origin="bundled", version="one", vat_basis="VAT_EXCLUDED",
+                    material=Decimal(mat), labor=Decimal(labor))
+
+    pipes = [dict(id="SW-03", material="PPR", diameter_mm=20, length_m=4),
+             dict(id="SW-04", material="PPR", diameter_mm=32, length_m=6)]
+    for parts in (pipes, pipes[::-1]):
+        price, _ = _unbilled_rate(
+            {}, unbilled_price_snapshot(3), {"ref": "unbilled.site_supply", "quantity": 10},
+            rate, (Decimal(1), Decimal(1)), site_pipes={"site_supply": parts})
+        assert price["material"] * 10 == 4 * 80 + 6 * 120
+        assert price["labor"] * 10 == 4 * 20 + 6 * 40

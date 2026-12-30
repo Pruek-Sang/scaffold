@@ -112,7 +112,7 @@ def conduit_axes(electrical: dict[str, Any] | None) -> list[dict[str, Any]]:
 def route_holds(circuits: list[dict[str, Any]], electrical: dict[str, Any]) -> list[str]:
     """Decisions the preliminary route leaves open."""
     holds = [
-        "ระดับแนวท่อเหนือฝ้าเป็นค่าร่าง สูงกว่าโคมสูงสุดของชั้น 100 มม. ต้องประสานช่องฝ้าจริง",
+        "ระดับแนวท่อเหนือฝ้าเป็นค่าร่าง สูงกว่าโคมสูงสุดของชั้นอย่างน้อย 100 มม. ต้องประสานช่องฝ้าจริง",
         "ตำแหน่งแขวน ยึด และช่องซ่อมกล่องพักสายรอแบบหน้างาน",
         "แนวลอดใต้คานและหลบท่อน้ำ เผื่อท่อ 32 มม. กับช่องว่าง 8 มม. รอรุ่นท่อจริง ห้ามเจาะคานเอง"
         if electrical.get("branch_obstacles") else
