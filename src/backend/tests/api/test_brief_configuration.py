@@ -935,12 +935,14 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
 
             from app.services.calculators.boq_budget import build_budget
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-            from app.services.calculators.public_price_reference import panel_price_snapshot
+            from app.services.calculators.public_price_reference import panel_price_snapshot, unbilled_price_snapshot
             from app.services.generators.estimate_review import estimate_review
 
             older = deepcopy(model.spec_json)
-            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate"):
+            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate",
+                        "comparable_pricing_version", "ceiling_price_reference"):
                 older.pop(key)
+            older["unbilled_price_reference"] = unbilled_price_snapshot(2)
             older["panel_price_reference"] = panel_price_snapshot(1)
             older["preliminary_basis"] = preliminary_basis(
                 older["preliminary_basis"]["region"]["region_code"], THREE_PHASE_PANEL)
