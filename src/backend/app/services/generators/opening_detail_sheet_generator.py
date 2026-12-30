@@ -42,6 +42,7 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.house_locator import (
     build_house_locator_context,
     draw_chrome_house_locator,
+    with_printed_codes,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.stair_detail_sheet import draw_stair_sheets
@@ -183,7 +184,9 @@ class OpeningDetailSheetGenerator(BaseGenerator):
             numbered = opening_details(geometry, [
                 d.properties["placement_review"] for d in composition.devices
                 if d.device_type == "distribution_panel" and (d.properties or {}).get("placement_review")])
-        locator_ctx = build_house_locator_context(input_data.spec_json, input_data.calc_results, composition)
+        locator_ctx = with_printed_codes(
+            build_house_locator_context(input_data.spec_json, input_data.calc_results, composition),
+            {key: group["code"] for group in groups for key in group["ids"]})
         locator_receipts: list[dict[str, Any]] = []
         hands = {r["id"]: r["swing"]["hand"] for r in numbered if r["swing"]}
         for group in groups:

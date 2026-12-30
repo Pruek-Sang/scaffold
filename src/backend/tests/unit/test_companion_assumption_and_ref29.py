@@ -25,10 +25,12 @@ from app.services.calculators.public_price_reference import (
     floor_price_snapshot,
     unbilled_price_snapshot,
 )
-from app.services.exports import COMPANION_DOCUMENT_GENERATORS, DOCUMENT_GENERATORS
+from app.services.document_quality_contracts import contract_payload_for_document
+from app.services.exports import DOCUMENT_GENERATORS, _document_order, _work_order
 from app.services.generators.assumption_register_generator import (
     EMBEDDED_JSON_FILENAME,
     AssumptionRegisterGenerator,
+    build_assumption_register_payload,
 )
 from app.services.generators.base import GeneratorInput
 from app.services.generators.ceiling_zone_sheets import zone_notes
@@ -155,7 +157,7 @@ async def test_assumption_register_pdf_has_two_plus_pages_and_embedded_json():
         page2_norm = page2_text.replace("\u2011", "-")
         assert "เอกสารประกอบค่าสมมติ" in page1_text
         assert "47 ต้น" in page1_text
-        assert "PARAM-SITE-GROUND-DATUM" in page2_norm
+        assert "PARAM-SOIL-BEARING" in page2_norm
         assert "unbilled.pile" in page2_norm
 
 
@@ -245,6 +247,28 @@ def test_project_override_preview_validates_units_and_keeps_source_immutable():
     assert "FLR-PLAN-PDF" in land_diff["sheets_to_reissue"]
 
 
-def test_companion_generator_preserves_31_canonical_batch_codes():
-    assert len(DOCUMENT_GENERATORS) == 31
-    assert "ASSUMPTION-REGISTER" in COMPANION_DOCUMENT_GENERATORS
+def test_assumption_register_is_issued_with_the_set():
+    assert "ASSUMPTION-REGISTER" in DOCUMENT_GENERATORS and len(DOCUMENT_GENERATORS) == 32
+    assert contract_payload_for_document("ASSUMPTION-REGISTER")
+    order = _document_order()
+    assert order[-1] == "A-00" and set(order) == set(DOCUMENT_GENERATORS)
+
+
+def test_waiting_documents_keep_the_requested_order_with_the_index_last():
+    assert _work_order(["A-00", "C4", "BOQ-ARCH", "RETIRED"]) == ["C4", "BOQ-ARCH", "A-00"]
+
+
+def test_design_values_come_from_the_run_and_a_missing_value_gets_no_row():
+    data, _, _ = _make_v3_run()
+    ids = {row["id"] for row in build_assumption_register_payload(data)["parameters"]}
+    assert not {"PARAM-SITE-GROUND-DATUM", "PARAM-SITE-LOT-AREA"} & ids
+    data.spec_json["entry_stair"] = {"rule": "SCAFFOLD-ENTRY-STAIR/1", "ground_level_m": -0.42, "tread_m": 0.3,
+                                     "target_rise_m": 0.175, "ground_source": "assumed_ground"}
+    data.spec_json["land_area_sqw"] = {"value": 88.0, "provenance": {"source": "user"}}
+    rows = {row["id"]: row for row in build_assumption_register_payload(data)["parameters"]}
+    assert rows["PARAM-SITE-GROUND-DATUM"]["value"] == -0.42
+    assert rows["PARAM-SITE-GROUND-DATUM"]["source_field"] == "spec_json.entry_stair.ground_level_m"
+    assert (rows["PARAM-SITE-LOT-AREA"]["value"], rows["PARAM-SITE-LOT-AREA"]["tier"]) == (88.0, "PROJECT_INPUT")
+    assert rows["PARAM-SOIL-BEARING"]["value"] == 50.0
+    del data.calc_results["civil"]["civil_v2"]["profile"]["soil"]["allowable_bearing_kpa"]
+    assert "PARAM-SOIL-BEARING" not in {r["id"] for r in build_assumption_register_payload(data)["parameters"]}

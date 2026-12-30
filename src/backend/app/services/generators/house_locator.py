@@ -20,9 +20,10 @@ Invariants:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Any
+from uuid import UUID
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
@@ -63,7 +64,7 @@ class HouseLocatorContext:
     rooms_by_floor: dict[int, list[dict[str, Any]]]
     walls_by_floor: dict[int, list[Segment2D]]
     site_outline_m: tuple[Point2D, ...]
-    north_deg: float
+    north_deg: float  # Plan angle of north. +Y is north in every sheet of the set.
     targets_by_code: dict[str, list[LocatorTarget]] = field(default_factory=dict)
 
     @property
@@ -72,11 +73,8 @@ class HouseLocatorContext:
         return (x1 - x0) > 0.2 and (y1 - y0) > 0.2
 
 
-def _as_m(val: float) -> float:
-    return val / 1000.0 if abs(val) > 250.0 else val
-
-
-def _poly_pts_m(raw_pts: Sequence[Any]) -> list[Point2D]:
+def _poly_pts_m(raw_pts: Sequence[Any], unit_m: float = 1.0) -> list[Point2D]:
+    """Plan points in metres. A list of numbers has no unit of its own, so the caller names it."""
     pts: list[Point2D] = []
     for p in raw_pts or ():
         if isinstance(p, Mapping):
@@ -85,7 +83,7 @@ def _poly_pts_m(raw_pts: Sequence[Any]) -> list[Point2D]:
             elif "x_mm" in p and "y_mm" in p:
                 pts.append((float(p["x_mm"]) / 1000.0, float(p["y_mm"]) / 1000.0))
         elif isinstance(p, (list, tuple)) and len(p) >= 2:
-            pts.append((_as_m(float(p[0])), _as_m(float(p[1]))))
+            pts.append((float(p[0]) * unit_m, float(p[1]) * unit_m))
     return pts
 
 
@@ -132,11 +130,17 @@ def build_house_locator_context(
                 if isinstance(rm, Mapping):
                     raw_rooms.append({**rm, "floor_number": getattr(fl, "floor_number", 1)})
 
+    outlines: dict[str, list[Mapping[str, Any]]] = {}
+    for vertex in geom.get("boundaries") or ():
+        if isinstance(vertex, Mapping):
+            outlines.setdefault(str(vertex.get("room_id")), []).append(vertex)
+
     for rm in raw_rooms:
         if not isinstance(rm, Mapping):
             continue
         fnum = int(rm.get("floor_number") or floor_num_by_id.get(str(rm.get("floor_id") or ""), 1))
-        pts = _poly_pts_m(rm.get("boundary_vertices") or rm.get("polygon_m") or ())
+        pts = _poly_pts_m(rm.get("boundary_vertices") or rm.get("polygon_m")
+                          or sorted(outlines.get(str(rm.get("id")), ()), key=lambda v: int(v["vertex_order"])))
         if not pts and all(k in rm for k in ("x_m", "y_m", "width_m", "length_m")):
             x0, y0 = float(rm["x_m"]), float(rm["y_m"])
             w, length_m = float(rm["width_m"]), float(rm["length_m"])
@@ -196,8 +200,9 @@ def build_house_locator_context(
         if wid in wall_lookup:
             fnum, (wx0, wy0), (wx1, wy1) = wall_lookup[wid]
             wlen = math.hypot(wx1 - wx0, wy1 - wy0) or 1.0
-            pos_m = _as_m(float(op.get("position_along_wall_m", op.get("position_along_wall_mm", 0.0)) or 0.0))
-            ow_m = _as_m(float(op.get("width_m", op.get("width_mm", 0.9)) or 0.9))
+            if op.get("position_along_wall_m") is None or op.get("width_m") is None:
+                continue
+            pos_m, ow_m = float(op["position_along_wall_m"]), float(op["width_m"])
             q0 = (wx0 + (wx1 - wx0) * (pos_m / wlen), wy0 + (wy1 - wy0) * (pos_m / wlen))
             q1 = (wx0 + (wx1 - wx0) * ((pos_m + ow_m) / wlen), wy0 + (wy1 - wy0) * ((pos_m + ow_m) / wlen))
             target = LocatorTarget(code=mark or oid, kind="segment", floor_number=fnum, points_m=(q0, q1))
@@ -223,11 +228,11 @@ def build_house_locator_context(
             grids_y.append((lbl, pos))
 
     for ft in ancillary.get("foundations_v2") or ():
-        if isinstance(ft, Mapping) and "x_m" in ft and "y_m" in ft:
+        if isinstance(ft, Mapping) and all(ft.get(k) is not None for k in ("x_m", "y_m", "width_m", "length_m")):
             code = str(ft.get("footing_code") or ft.get("id") or "F")
             cx, cy = float(ft["x_m"]), float(ft["y_m"])
-            hw = float(ft.get("width_m") or 1.0) / 2.0
-            hl = float(ft.get("length_m") or 1.0) / 2.0
+            hw = float(ft["width_m"]) / 2.0
+            hl = float(ft["length_m"]) / 2.0
             poly = ((cx - hw, cy - hl), (cx + hw, cy - hl), (cx + hw, cy + hl), (cx - hw, cy + hl))
             all_pts.extend(poly)
             register(code, LocatorTarget(code=code, kind="polygon", floor_number=0, points_m=poly))
@@ -257,32 +262,30 @@ def build_house_locator_context(
         for rb in roof_v2.get("ring_beams") or ():
             if isinstance(rb, Mapping):
                 code = str(rb.get("id") or rb.get("code") or "RB")
+                unit = 0.001 if rb.get("start_mm") else 1.0
                 start = rb.get("start_mm") or rb.get("start_m")
                 end = rb.get("end_mm") or rb.get("end_m")
                 if isinstance(start, Sequence) and isinstance(end, Sequence) and len(start) >= 2 and len(end) >= 2:
-                    p0 = (_as_m(float(start[0])), _as_m(float(start[1])))
-                    p1 = (_as_m(float(end[0])), _as_m(float(end[1])))
+                    p0, p1 = _poly_pts_m((start, end), unit)
                     all_pts.extend((p0, p1))
                     register(code, LocatorTarget(code=code, kind="segment", floor_number=99, points_m=(p0, p1)))
 
-    # 4. Stairs
-    for st in ancillary.get("stairs") or ():
-        if isinstance(st, Mapping):
-            code = str(st.get("id") or st.get("code") or "ST1")
-            pts: list[Point2D] = []
-            for fl_item in st.get("flights") or ():
-                for tr in (fl_item.get("treads") or ()) if isinstance(fl_item, Mapping) else ():
-                    pts.extend(_poly_pts_m(tr.get("vertices_mm") or ()))
-            for ld in st.get("landings") or ():
-                if isinstance(ld, Mapping):
-                    pts.extend(_poly_pts_m(ld.get("vertices_mm") or ()))
-            if pts:
-                xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-                bbox = ((min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys)))
-                all_pts.extend(bbox)
-                t = LocatorTarget(code=code, kind="polygon", floor_number=1, points_m=bbox)
-                register(code, t)
-                register("ST1", t)
+    # 4. Stairs, with the printed code of their order in the Run
+    for order, shaft in enumerate(ancillary.get("stair_shafts") or (), 1):
+        solved = (shaft.get("properties") or {}).get("stair_geometry") if isinstance(shaft, Mapping) else None
+        if not isinstance(solved, Mapping):
+            continue
+        parts = [*(t for f in solved.get("flights") or () for t in f.get("treads") or ()),
+                 *(solved.get("landings") or ())]
+        pts = [p for part in parts for p in _poly_pts_m(part.get("vertices_mm") or (), 0.001)]
+        fnum = floor_num_by_id.get(str(shaft.get("floor_id") or ""))
+        if pts and fnum is not None:
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            bbox = ((min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys)))
+            all_pts.extend(bbox)
+            t = LocatorTarget(code=f"ST{order}", kind="polygon", floor_number=fnum, points_m=bbox)
+            register(t.code, t)
+            register(str(shaft.get("id") or ""), t)
 
     # 5. MEP (AC units & Site works pipes)
     hvac = calc.get("hvac") if isinstance(calc.get("hvac"), Mapping) else {}
@@ -369,6 +372,49 @@ def _draw_diagonal_hatch(c: pdf_canvas.Canvas, x0: float, y0: float, x1: float, 
     c.restoreState()
 
 
+def with_printed_codes(context: HouseLocatorContext, codes: Mapping[str, str]) -> HouseLocatorContext:
+    """The same places, named with the codes that the sheet prints for these ids."""
+    targets = dict(context.targets_by_code)
+    for key, code in codes.items():
+        if key in targets:
+            targets[key] = [replace(t, code=code) for t in targets[key]]
+    return replace(context, targets_by_code=targets)
+
+
+def _printed(code: str) -> bool:
+    """An id of the Run is for the receipt, not for a reader."""
+    try:
+        UUID(code)
+    except ValueError:
+        return True
+    return False
+
+
+def _bays(context: HouseLocatorContext, targets: Sequence[LocatorTarget]) -> str:
+    """The grid lines around the marked items, such as B-C / 1-2."""
+    points = [p for t in targets for p in t.points_m]
+    parts = []
+    for axis, grids in enumerate((context.grids_x, context.grids_y)):
+        if not points or len(grids) < 2:
+            continue
+        low, high = min(p[axis] for p in points), max(p[axis] for p in points)
+        first = next((g for g in reversed(grids) if g[1] <= low + 0.2), grids[0])
+        last = next((g for g in grids if g[1] >= high - 0.2), grids[-1])
+        parts.append(first[0] if first == last else f"{first[0]}-{last[0]}")
+    return " / ".join(parts)
+
+
+def _shown_floor(context: HouseLocatorContext, floor_number: int | None, codes: Sequence[str],
+                 explicit: Sequence[LocatorTarget]) -> int | None:
+    """The floor to draw. Items that all stand on another floor are shown there, never on this plan."""
+    if floor_number is None or floor_number >= 90 or explicit:
+        return floor_number
+    floors = [t.floor_number for code in codes for t in context.targets_by_code.get(str(code), ())]
+    if not floors or any(f in (None, 0, floor_number) for f in floors):
+        return floor_number
+    return min(f for f in floors if f is not None)
+
+
 def draw_house_locator(
     c: pdf_canvas.Canvas,
     box_rect: tuple[float, float, float, float],
@@ -382,6 +428,7 @@ def draw_house_locator(
     standard_scope_note: str | None = None,
 ) -> dict[str, Any]:
     """Render a corner House Locator card strictly inside `box_rect` and return an audit receipt."""
+    floor_number = _shown_floor(context, floor_number, target_codes, explicit_targets)
     bx, by, bw, bh = box_rect
     reg = get_pdf_font_name(bold=False)
     bold = get_pdf_font_name(bold=True)
@@ -407,7 +454,7 @@ def draw_house_locator(
         c.setFillColor(colors.HexColor("#0F172A"))
         c.rect(bx + map_w, by + bh - hdr_band_h, bw - map_w, hdr_band_h, fill=1, stroke=0)
         c.setFillColor(colors.white)
-        c.setFont(bold, 6.2)
+        c.setFont(bold, 7.0)
         c.drawString(txt_x, by + bh - hdr_band_h + 2.3, f"KEY PLAN{floor_lbl}")
         nx = bx + bw - 6.0
         ny = by + bh - hdr_band_h * 0.5
@@ -424,7 +471,7 @@ def draw_house_locator(
         c.setFillColor(colors.HexColor("#0F172A"))
         c.rect(bx, by + bh - hdr_h, bw, hdr_h, fill=1, stroke=0)
         c.setFillColor(colors.white)
-        hdr_fs = max(6.5, min(8.0, hdr_h * 0.62))
+        hdr_fs = max(7.0, min(8.0, hdr_h * 0.62))
         c.setFont(bold, hdr_fs)
         c.drawString(bx + 3.0, by + bh - hdr_h + 2.6, f"{title_th}{floor_lbl}")
 
@@ -435,7 +482,7 @@ def draw_house_locator(
         c.line(nx, ny - 3.2, nx, ny + 3.2)
         c.line(nx, ny + 3.2, nx - 1.8, ny + 0.8)
         c.line(nx, ny + 3.2, nx + 1.8, ny + 0.8)
-        c.setFont(bold, max(5.8, hdr_fs - 1.0))
+        c.setFont(bold, 7.0)
         c.drawRightString(nx - 3.0, by + bh - hdr_h + 2.6, "N")
 
         txt_x = bx + 3.5
@@ -448,11 +495,11 @@ def draw_house_locator(
     # Case 1: Standard non-positional detail -> explicit scope disclosure
     if standard_scope_note:
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.setFont(bold, 6.6 if compact_band else 7.2)
+        c.setFont(bold, 7.0 if compact_band else 7.2)
         sx0 = txt_x if compact_band else inner_x
         sy0 = (by + bh * 0.34) if compact_band else (inner_y + inner_h - 9.0)
         c.drawString(sx0, sy0, "STANDARD SCOPE" if compact_band else "รายละเอียดมาตรฐาน (STANDARD SCOPE)")
-        c.setFont(reg, 6.0 if compact_band else 6.8)
+        c.setFont(reg, 7.0)
         c.drawString(sx0, sy0 - (7.5 if compact_band else 10.0), standard_scope_note[:42 if compact_band else 68])
         c.restoreState()
         return {
@@ -466,27 +513,21 @@ def draw_house_locator(
         }
 
     resolved: list[LocatorTarget] = list(explicit_targets)
-    missing_codes: list[str] = []
+    missing_codes = [str(code) for code in target_codes if not context.targets_by_code.get(str(code))]
     for code in target_codes:
-        found = context.targets_by_code.get(str(code))
-        if found:
-            if floor_number is not None and floor_number < 90:
-                on_floor = [t for t in found if t.floor_number in (None, 0, floor_number)]
-                resolved.extend(on_floor or found)
-            else:
-                resolved.extend(found)
-        else:
-            missing_codes.append(str(code))
+        resolved.extend(t for t in context.targets_by_code.get(str(code), ())
+                        if t not in resolved and (floor_number is None or floor_number >= 90
+                                                  or t.floor_number in (None, 0, floor_number)))
 
     # Case 2: Missing coordinates -> internal HOLD, NEVER draw fake location
     if not context.has_geometry or (target_codes and not resolved):
         c.setFillColor(colors.HexColor("#7F1D1D"))
-        c.setFont(bold, 6.4 if compact_band else 7.2)
+        c.setFont(bold, 7.0 if compact_band else 7.2)
         sx0 = txt_x if compact_band else inner_x
         sy0 = (by + bh * 0.34) if compact_band else (inner_y + inner_h - 9.0)
         c.drawString(sx0, sy0, "POSITION HOLD · ขาดพิกัด")
         c.setFillColor(colors.HexColor("#1E293B"))
-        c.setFont(reg, 5.8 if compact_band else 6.5)
+        c.setFont(reg, 7.0)
         miss_txt = ", ".join(missing_codes[:4]) or "NO_FOOTPRINT"
         c.drawString(sx0, sy0 - (7.5 if compact_band else 9.5), f"รหัส: {miss_txt}")
         c.restoreState()
@@ -508,7 +549,7 @@ def draw_house_locator(
             x1, y1 = max(x1, px_m), max(y1, py_m)
     span_x = max(x1 - x0, 1.0)
     span_y = max(y1 - y0, 1.0)
-    pad_pt = 2.5 if compact_band else 6.0
+    pad_pt = 1.0 if compact_band else 11.0
     avail_w = max(6.0, inner_w - 2 * pad_pt)
     avail_h = max(6.0, inner_h - 2 * pad_pt)
     scale = min(avail_w / span_x, avail_h / span_y)
@@ -523,17 +564,19 @@ def draw_house_locator(
     c.setFillColor(colors.HexColor("#475569"))
     c.setLineWidth(0.3)
     c.setDash(1.5, 1.5)
-    c.setFont(reg, 5.6)
-    for glbl, gx in context.grids_x[:8]:
+    c.setFont(reg, 7.0)
+    for glbl, gx in context.grids_x:
         px, _ = to_pt(gx, y0)
         if inner_x <= px <= inner_x + inner_w:
             c.line(px, oy - 2.0, px, oy + span_y * scale + 2.0)
-            c.drawCentredString(px, oy + span_y * scale + 2.5, glbl[:3])
-    for glbl, gy in context.grids_y[:8]:
+            if not compact_band:
+                c.drawCentredString(px, oy + span_y * scale + 2.5, glbl[:3])
+    for glbl, gy in context.grids_y:
         _, py = to_pt(x0, gy)
         if inner_y <= py <= inner_y + inner_h:
             c.line(ox - 2.0, py, ox + span_x * scale + 2.0, py)
-            c.drawRightString(ox - 2.5, py - 1.8, glbl[:3])
+            if not compact_band:
+                c.drawRightString(ox - 2.5, py - 2.4, glbl[:3])
     c.setDash()
 
     # Draw background floor rooms & walls in light gray
@@ -583,29 +626,42 @@ def draw_house_locator(
             c.setLineWidth(2.0)
             for a, b in zip(pts, pts[1:]):
                 c.line(a[0], a[1], b[0], b[1])
-            c.circle(pts[0][0], pts[0][1], 1.8, fill=1, stroke=0)
-            c.circle(pts[-1][0], pts[-1][1], 2.2, fill=0, stroke=1)
+            if t.kind == "route":
+                c.circle(pts[0][0], pts[0][1], 1.6, fill=1, stroke=0)
+                c.setLineWidth(0.8)
+                c.circle(pts[-1][0], pts[-1][1], 1.8, fill=0, stroke=1)
         else:
             px, py = pts[0]
             c.setLineWidth(1.3)
-            c.circle(px, py, 3.2, fill=0, stroke=1)
-            c.rect(px - 1.6, py - 1.6, 3.2, 3.2, fill=1, stroke=0)
+            if not compact_band:
+                c.circle(px, py, 3.2, fill=0, stroke=1)
+            c.rect(px - 1.4, py - 1.4, 2.8, 2.8, fill=1, stroke=0)
         tag = t.origin_dest_label or t.cut_label or t.code
-        if tag and tag not in shown_labels:
+        if tag and tag not in shown_labels and _printed(tag):
             shown_labels.append(tag)
 
     # Footer / side legend strip inside locator card (never spills outside box_rect!)
     c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(bold, 6.0 if compact_band else 6.2)
-    summary_str = "เน้น: " + (", ".join(shown_labels[:4]) if shown_labels else "ทั้งชั้น")
-    if len(shown_labels) > 4:
-        summary_str += f" (+{len(shown_labels) - 4})"
-    while len(summary_str) > 8 and stringWidth(summary_str, bold, 6.0 if compact_band else 6.2) > txt_w:
-        summary_str = summary_str[:-2] + "…"
+    size = 7.0
+    c.setFont(bold, size)
+
+    def fitted(text: str) -> str:
+        if stringWidth(text, bold, size) <= txt_w:
+            return text
+        while len(text) > 1 and stringWidth(text + "…", bold, size) > txt_w:
+            text = text[:-1]
+        return text + "…"
+
+    bays = _bays(context, resolved)
+    place = f"แกน {bays}" if bays else ""
+    label = ", ".join(shown_labels) if shown_labels else ("" if resolved else "ทั้งชั้น")
     if compact_band:
-        c.drawString(txt_x, by + 4.5, summary_str)
+        # Two lines beside the plan: what is marked, then where it stands.
+        c.drawString(txt_x, by + 12.0, fitted(label or place))
+        if label and place:
+            c.drawString(txt_x, by + 3.5, fitted(place))
     else:
-        c.drawString(bx + 3.5, by + 2.8, summary_str)
+        c.drawString(bx + 3.5, by + 3.2, fitted(" · ".join(x for x in (label, place) if x)))
     c.restoreState()
 
     return {
@@ -613,6 +669,7 @@ def draw_house_locator(
         "floor_number": floor_number,
         "mode": "located",
         "target_codes": [t.code for t in resolved],
+        "grid_bays": bays,
         "highlighted_count": len(resolved),
         "missing_codes": missing_codes,
         "bw_high_contrast": True,

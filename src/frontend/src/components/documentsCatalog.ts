@@ -149,6 +149,15 @@ export const DOCUMENTS: DocumentDefinition[] = [
   {
     audience: "owner",
     category: "CAD Set",
+    code: "ASSUMPTION-REGISTER",
+    description:
+      "Assumed values, price sources and what the project can replace.",
+    format: "PDF",
+    title: "Assumptions & Price Sources",
+  },
+  {
+    audience: "owner",
+    category: "CAD Set",
     code: "BIM-MODEL",
     description: "Download the building model to open in an IFC viewer.",
     format: "IFC",

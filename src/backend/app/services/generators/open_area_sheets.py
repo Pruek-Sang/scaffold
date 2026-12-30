@@ -436,17 +436,22 @@ def detail_sheet(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str
         plan_width_ratio=PLAN_RATIO, show_side_panel=True)
 
 
-def detail_panel(c: pdf_canvas.Canvas, area: Box, typo: SheetTypography, tables: list[Row], notes: list[str]) -> None:
-    """Tables and then notes in the side panel. Raises when they do not fit, so nothing is cut."""
+def detail_panel(c: pdf_canvas.Canvas, area: Box, typo: SheetTypography, tables: list[Row], notes: list[str]) -> float:
+    """Tables and then notes in the side panel. Raises when they do not fit, so nothing is cut.
+
+    Returns the height that stays free at the foot of the panel.
+    """
     x, y, width, height = area
     top = y + height
     for table in tables:
         top = draw_go_eng_panel_table(c, x, top, width, typo=typo, font_size=typo.min_label, require_complete=True,
                                       min_y=y, **table)
     lines = sum(math.ceil(stringWidth(n, get_pdf_font_name(), typo.min_label) / (0.88 * width)) for n in notes)
-    if top - typo.section_heading * 1.4 - (lines + 1) * typo.min_label * 1.5 - 4 * len(notes) < y:
+    free = top - typo.section_heading * 1.4 - (lines + 1) * typo.min_label * 1.5 - 4 * len(notes) - y
+    if free < 0:
         raise ValueError("Detail notes do not fit their sheet")
     draw_go_eng_panel_notes(c, x, top, width, section_title="ข้อสังเกต", notes=notes, typo=typo, min_y=y)
+    return free
 
 
 def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, decks: list[Row],

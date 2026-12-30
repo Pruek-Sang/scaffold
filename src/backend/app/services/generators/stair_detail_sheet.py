@@ -27,7 +27,11 @@ from app.services.generators.open_area_sheets import (
     fit_scale,
     level_text,
 )
-from app.services.generators.house_locator import HouseLocatorContext, draw_chrome_house_locator
+from app.services.generators.house_locator import (
+    HouseLocatorContext,
+    draw_chrome_house_locator,
+    draw_house_locator,
+)
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     INK_PRIMARY,
@@ -38,6 +42,7 @@ from app.services.generators.pdf_design_system import (
 
 Row = dict[str, Any]
 FLOOR_SLAB = 150.0
+KEY_PLAN = 60 * mm  # Largest height of the key plan at the foot of the side column.
 OPEN_TEXT = {
     "edge_guard": ("ขอบชานบน ไม่มีราวกันตก", "เพิ่มราว และจุดยึด"),
     "window_guard": ("ขอบล่างหน้าต่าง เทียบชานพัก", "ราวกันตก กระจกนิรภัย"),
@@ -312,14 +317,6 @@ def draw_stair_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag
         scale = fit_scale(length + 300, tall, (plan_w - 44) * mm, (plan_h - low_h - 28) * mm)
         area, side, typo = detail_sheet(c, size, audit_tag, page, ("แบบขยายบันไดและราวกันตก", "STAIR SECTION AND LEVELS"),
                                         f"1:{scale} / 1:{plan_scale} / 1:15", project_name, project_code)
-        if locator_ctx is not None:
-            rec = draw_chrome_house_locator(
-                c, size, locator_ctx, sheet_no=f"A-11/{page}",
-                floor_number=1,
-                target_codes=[str(row.get("shaft_id") or "ST1"), "ST1"],
-            )
-            if locator_receipts is not None:
-                locator_receipts.append(rec)
         x, y, full, height = area
         c.saveState()
         draw_go_eng_view_title(c, x, y + height, "รูปตัดบันได", "STAIR SECTION", f"1:{scale}", typo, max_width=full)
@@ -332,12 +329,19 @@ def draw_stair_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag
                                max_width=full * .34)
         _rail_foot(DetailView(c, typo, (x + full * .66 + 12 * mm, y + 16 * mm), (0, 0), 15), row)
         c.restoreState()
-        detail_panel(c, side, typo, [
+        free = detail_panel(c, side, typo, [
             {"section_title": "ระดับรายขั้น (ม.)", "headers": ("ขั้น", "ระดับ", "ศีรษะ", "ขั้น", "ระดับ", "ศีรษะ"),
              "col_ratios": (0.12, 0.21, 0.17, 0.12, 0.21, 0.17), "rows": _level_rows(row["steps"])},
             {"section_title": "สิ่งที่ยังขาด", "headers": ("รายการ", "ค่า", "ต้องทำ"), "col_ratios": (0.40, 0.20, 0.40),
              "rows": [(OPEN_TEXT[r["code"]][0], "-" if r["value"] is None else f"{round(r['value'], 2):g} {UNITS[r['unit']]}",
                        OPEN_TEXT[r["code"]][1]) for r in row["open"]]}], stair_notes(row))
+        if locator_ctx is not None:
+            # The side column is mostly empty below the notes, so the key plan there is large enough to read.
+            place: Any = {"sheet_no": f"A-11/{page}", "floor_number": 1, "target_codes": [str(row["shaft_id"])]}
+            receipt = (draw_house_locator(c, (side[0], side[1], side[2], min(free, KEY_PLAN)), locator_ctx, **place)
+                       if free > 30 * mm else draw_chrome_house_locator(c, size, locator_ctx, **place))
+            if locator_receipts is not None:
+                locator_receipts.append(receipt)
         pages.append({"page": page, "scale": scale, "plan_scale": plan_scale, **{k: row[k] for k in (
             "shaft_id", "geometry_sha256", "steps", "edges", "windows", "passages", "headroom", "rail", "quantity", "open")}})
     return pages
