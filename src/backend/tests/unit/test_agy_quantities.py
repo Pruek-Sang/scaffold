@@ -234,3 +234,36 @@ def test_junction_box_names_a_product_of_the_conduit_material():
     box = unbilled_price_snapshot(3)["accessories"]["unbilled.junction_box"]
     assert (box["material"], box["labor"]) == (39, 12)
     assert "PVC" in box["source"] and box["url"].endswith("/1108812")
+
+
+def _pits(data, *names):
+    points = [{"id": f"RAIN-PIT-R1-{name}", "point_mm": [0, 0, -100]} for name in names]
+    plane = {"properties": {"drainage_hydraulics": {"conveyance": {"receiver_points": points}}}}
+    ancillary = data.spec_json["architecture_geometry"].setdefault("ancillary_geometry", {})
+    ancillary["roof_planes"] = [*(ancillary.get("roof_planes") or []), plane]
+    return data
+
+
+def test_each_roof_pit_is_listed_once_apart_from_the_chamber_and_waits_for_a_price():
+    data = _pits(_storm(_data()), "F1", "F2", "F3")
+    rows = {r["ref"]: r for r in unbilled_work(data)}
+    pit = rows["unbilled.rain_inlet"]
+    assert (pit["quantity"], pit["unit"], pit["status"]) == (3, "each", "EXCLUDED")
+    assert pit["source_ids"] == ["RAIN-PIT-R1-F1", "RAIN-PIT-R1-F2", "RAIN-PIT-R1-F3"]
+    assert "ยังไม่รวมในงบ" in pit["reason"] and rows["unbilled.site_storm_chamber"]["quantity"] == 1
+    assert "unbilled.rain_inlet" not in _budget(data)[0]
+
+
+def test_a_lot_without_a_rain_line_keeps_its_pits_and_an_older_run_keeps_its_list():
+    data = _pits(_data(), "F1")
+    assert [r["quantity"] for r in unbilled_work(data) if r["ref"] == "unbilled.rain_inlet"] == [1]
+    data.spec_json["unbilled_price_reference"] = unbilled_price_snapshot(2)
+    assert not [r for r in unbilled_work(data) if r["ref"] == "unbilled.rain_inlet"]
+
+
+def test_pits_with_a_project_price_are_not_listed_as_open():
+    data = _pits(_data(), "F1", "F2")
+    data.boq_items = [{"quantity_evidence_id": "pit", "kind": "rain_inlet", "unit": "each", "quantity": 2,
+                       "unit_price_thb": 500, "total_price_thb": 1000}]
+    row, = [r for r in unbilled_work(data) if r["ref"] == "unbilled.rain_inlet"]
+    assert row["status"] == "INCLUDED" and row["quantity"] == 2

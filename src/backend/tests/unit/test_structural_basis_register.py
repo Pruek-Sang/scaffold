@@ -198,6 +198,26 @@ def test_wind_and_seismic_sway_are_judged_apart_and_never_pass_by_default(record
     assert str(record) == str(frozen)
 
 
+@pytest.mark.parametrize("key", ["seismic_drift_mm", "seismic_drift_limit_mm"])
+@pytest.mark.parametrize("invalid", ["missing", None, True, float("nan"), float("inf")])
+def test_partial_seismic_drift_prints_an_unchecked_result(key, invalid):
+    record = _sway(status="PRELIMINARY_PROVINCE_BASIS", **SEISMIC_OK)
+    row = record["storeys"][0]
+    if invalid == "missing":
+        del row[key]
+    else:
+        row[key] = invalid
+    tables: list = []
+    generator = StructuralCalcGenerator()
+    generator._append_table = lambda _story, rows, widths: tables.append(rows)  # type: ignore[method-assign]
+    generator._append_lateral_analysis([], generator._build_styles(), {"profile": HIP["profile"], "lateral_analysis": record})
+    storeys = next(table for table in tables if table[0][0] == "Storey")
+    shown = dict(zip(storeys[0], storeys[1], strict=True))
+    assert shown["Drift / limit (mm)"] == "-"
+    assert shown["Seismic result"] == "NOT CHECKED" and shown["Wind result"] == "OK"
+    assert lateral_verdict(record)["passed"] is None
+
+
 def test_a_missing_check_keeps_the_lateral_verdict_open():
     assert lateral_verdict({})["passed"] is None
     for key in ("failed", "sliding", "storeys"):

@@ -31,7 +31,7 @@ from app.services.opening_register import (
 )
 from unicodedata import category
 
-from app.services.generators.artifact_render import render_source_time
+from app.services.generators.artifact_render import render_source_date_label, render_source_time
 from app.services.generators.document_labels import project_label
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib import colors
@@ -683,6 +683,13 @@ def _issue_footer(c: Canvas, page_w: float, inset: float, font: str, size: float
     c.drawRightString(page_w - inset, baseline, fields)
 
 
+def draw_dated_issue_footer(c: Canvas, page_w: float, inset: float, audit_tag: str) -> None:
+    """Date the custom A2 and A6 frames using the same source clock as the other sheets."""
+    date = render_source_time().strftime("%d %b %Y").upper()
+    ref = f"{short_audit_ref(audit_tag)} · {render_source_date_label()} {date}"
+    _issue_footer(c, page_w, inset, get_pdf_font_name(), 7.5, ref, 5.5 * mm)
+
+
 def draw_ingetrazo_sheet_frame(
     c: Canvas,
     page_w: float,
@@ -1240,6 +1247,17 @@ def _draw_fitted_lines(
     return cur_y
 
 
+def _keep_header_room(c: Canvas, left: float, right: float) -> None:
+    """Remember the empty part of this page's header, so that a key plan never covers the sheet title."""
+    setattr(c, "_sheet_header_room", (c.getPageNumber(), left, right))
+
+
+def header_room(c: Canvas) -> tuple[float, float] | None:
+    """The empty part of the header on the current page, or None for a sheet without this header."""
+    page, left, right = getattr(c, "_sheet_header_room", (None, 0.0, 0.0))
+    return (left, right) if page == c.getPageNumber() else None
+
+
 def draw_go_eng_hybrid_sheet_chrome(
     c: Canvas,
     page_w: float,
@@ -1332,6 +1350,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         c.setFont(bold, pill_font)
         c.setFillColor(STATUS_PRELIM_FG)
         c.drawCentredString(pill_x + pill_w / 2.0, pill_y + pill_h * 0.28, pill_txt)
+        _keep_header_room(c, inset + 7.5 * k * mm + c.stringWidth(title_line, bold, typo.sheet_title), pill_x)
 
         # Full-Width Bottom Title Strip (42*k mm tall across full inner width)
         inner_w = page_w - 2.0 * inset
@@ -1503,6 +1522,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         while len(title_line) > 8 and c.stringWidth(title_line, bold, typo.sheet_title) > max_tw:
             title_line = title_line[:-2] + "…"
         c.drawString(inset + 7.5 * k * mm, header_y + header_h * 0.34, title_line)
+        _keep_header_room(c, inset + 7.5 * k * mm + c.stringWidth(title_line, bold, typo.sheet_title), main_right)
 
         # Right Vertical Sidebar container
         c.setFillColor(colors.white)

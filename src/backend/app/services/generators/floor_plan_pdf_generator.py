@@ -99,6 +99,7 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     OpeningScheduleType,
     adaptive_sheet_viewport_mm,
+    draw_dated_issue_footer,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_table,
     draw_go_eng_view_title,
@@ -2345,6 +2346,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         drawing_scale: int = DEFAULT_DRAWING_SCALE,
     ) -> None:
         page_w, _page_h = page_size
+        draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
         tb_h = TITLE_BLOCK_HEIGHT_MM * mm
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w

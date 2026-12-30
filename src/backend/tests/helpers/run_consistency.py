@@ -1606,6 +1606,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
             works = calculations["sanitary"]["route_measurements"]["site_works"]
+            # Each pit below a downpipe is measured once. No checked source prices an open 300 mm inlet yet.
+            inlets = unbilled.pop("unbilled.rain_inlet")
+            pits = {point["id"] for plane in geometry["ancillary_geometry"]["roof_planes"]
+                    for point in plane["properties"]["drainage_hydraulics"]["conveyance"]["receiver_points"]}
+            assert pits and set(inlets["source_ids"]) == pits and inlets["quantity"] == len(pits)
+            assert inlets["status"] == "EXCLUDED" and "ยังไม่รวมในงบ" in inlets["reason"]
+            drawn_pits = {n["pit_id"] for n in works.get("nodes") or () if n.get("kind") == "rain_inlet"}
+            assert not drawn_pits or drawn_pits == pits
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
                                        "unbilled.site_supply", "unbilled.site_incoming",
@@ -3427,7 +3435,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         pages = metadata["A-11"]["open_area_details"]
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
-            later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details", "opening_plans"))
+            later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details"))
+            later += len(metadata["A-11"]["opening_plans"])
             finishes = metadata["A-11"].get("finish_sheets", [])
             assert [p["page"] for p in finishes] == list(range(pages[-1]["page"] + later + 1, len(doc) + 1))
             for p in finishes:

@@ -791,6 +791,52 @@ def _pilot_turn(hip, mirror):
     return payload
 
 
+def _check_pile_house(model):
+    """The web stores the regional price book, so its houses take the regional soil and stand on piles.
+
+    Follow one count from the soil through the caps, the takeoff and the budget to the printed sheets.
+    """
+    from io import BytesIO
+    from uuid import uuid4
+
+    import pymupdf
+    from openpyxl import load_workbook
+
+    from app.services.exports import _render_export
+
+    spec, civil = model.spec_json, model.calc_results["civil"]["civil_v2"]
+    region, soil, caps = spec["preliminary_basis"]["region"], civil["profile"]["soil"], civil["foundations"]
+    assert region["region_code"] == "central_bkk" and region["foundation_mode"] == "pile_preliminary_required"
+    assert (soil["allowable_bearing_kpa"], soil["source_status"], soil["soil_test_required"]) == (
+        50, "profile_assumed", True)
+    assert caps and all(c["foundation_type"] == "pile_cap" and c["passed"] for c in caps)
+    assert all(len(c["pile_coordinates_local_m"]) == c["pile_count"] and c["pile_safe_load_kn"] == 152.2
+               and max(c["pile_reactions_service_kn"]) <= c["pile_safe_load_kn"] for c in caps)
+    count = sum(c["pile_count"] for c in caps)
+    footing, = [r for r in model.calc_results["boq"]["items"]
+                if r["quantity_evidence_id"] == "boq.civil_v2.concrete.footing"]
+    assert footing["quantity"] == pytest.approx(sum(c["concrete_volume_m3"] for c in caps), abs=.001)
+
+    budget = spec["boq_budget"]
+    pile, = [r for r in budget["items"] if "pile" in r["ref"]]
+    # 21 m of I-22, then one driving charge for the site with its minimum and its ceiling.
+    assert (pile["ref"], pile["quantity"], pile["unit"]) == ("unbilled.pile", count, "pile")
+    assert pile["total_price_thb"] == 4410 * count + min(80500, max(28800, 1920 * count))
+    summary = budget["pricing_summary"]["pile_reconciliation"]
+    assert (summary["foundations_pile_count"], summary["unbilled_priced_count"], summary["excess_count"]) == (count, count, 0)
+    assert summary["project_billed_count"] == 0 and summary["safe_load_kn_values"] == [152.2]
+
+    for code, wanted in (("C4", ("50 kPa", f"เสาเข็ม {count} ต้น")), ("STR-CALC", ("50 kPa", "152.2"))):
+        with pymupdf.open(stream=_render_export(model, code, uuid4())[1], filetype="pdf") as sheets:
+            text = " ".join(" ".join(page.get_text().split()) for page in sheets)
+        assert all(word in text for word in (*wanted, *(c["footing_code"] for c in caps))), code
+        assert "80 kPa" not in text, code
+    book = load_workbook(BytesIO(_render_export(model, "BOQ-ARCH", uuid4())[1]), read_only=True)
+    row, = [r for r in book["งบประมาณทั้งหลัง"].values if r[0] == "เสาเข็ม"]
+    assert count in row and pile["total_price_thb"] in row
+    book.close()
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
 @pytest.mark.parametrize("hip", [True, False], ids=["hip", "muji"])
@@ -831,6 +877,10 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
         assert frozen["auto_panel"] is True
         assert frozen["preliminary_price_origin"] == "database"
         assert len(frozen["preliminary_price_rows"]) == 45
+        from app.services.exports import ExportService, _build_generator_input
+
+        house = _build_generator_input(*await ExportService()._load_generation_data(db, source.id))
+        await asyncio.to_thread(_check_pile_house, house)
         if hip:
             # With a price table the house keeps the DIN rail panel that its sheets draw. The plug-on load center
             # has no 6 A RCBO, and choosing it left all 23 branches without a price.
@@ -840,7 +890,7 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
 
             from openpyxl import load_workbook
 
-            from app.services.exports import ExportService, _build_generator_input, _render_export
+            from app.services.exports import _render_export
             from app.services.generators.thai_boq_forms import PR4, PR5
 
             budget = frozen["boq_budget"]
@@ -885,12 +935,14 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
 
             from app.services.calculators.boq_budget import build_budget
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-            from app.services.calculators.public_price_reference import panel_price_snapshot
+            from app.services.calculators.public_price_reference import panel_price_snapshot, unbilled_price_snapshot
             from app.services.generators.estimate_review import estimate_review
 
             older = deepcopy(model.spec_json)
-            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate"):
+            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate",
+                        "comparable_pricing_version", "ceiling_price_reference"):
                 older.pop(key)
+            older["unbilled_price_reference"] = unbilled_price_snapshot(2)
             older["panel_price_reference"] = panel_price_snapshot(1)
             older["preliminary_basis"] = preliminary_basis(
                 older["preliminary_basis"]["region"]["region_code"], THREE_PHASE_PANEL)

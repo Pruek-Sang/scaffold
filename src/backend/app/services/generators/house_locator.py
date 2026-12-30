@@ -35,6 +35,7 @@ from app.services.generators.pdf_design_system import (
     GO_ENG_SIDEBAR_WIDTH_MM,
     SHEET_BORDER_INSET_MM,
     SheetTypography,
+    header_room,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 
@@ -718,6 +719,13 @@ def draw_chrome_house_locator(
         sidebar_w = GO_ENG_SIDEBAR_WIDTH_MM * k * mm
         right_edge = page_w - inset - sidebar_w - 2.0 * k * mm
         loc_w = 84.0 * k * mm
+    room = header_room(c)
+    if room is not None and right_edge - loc_w < room[0] + 2.0 * mm:
+        # A long title takes the usual place. Use the space that is left before the status label or the side bar.
+        right_edge = room[1] - 2.0 * mm
+        loc_w = min(loc_w, right_edge - room[0] - 2.0 * mm)
+        if loc_w < 30.0 * mm:
+            raise ValueError(f"The title of sheet {sheet_no} leaves no room for its key plan")
     box_rect = (right_edge - loc_w, header_y + 1.0 * k * mm, loc_w, header_h - 2.0 * k * mm)
     return draw_house_locator(
         c,
