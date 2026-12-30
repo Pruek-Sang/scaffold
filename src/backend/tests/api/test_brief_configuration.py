@@ -889,6 +889,9 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
             from app.services.generators.estimate_review import estimate_review
 
             older = deepcopy(model.spec_json)
+            # The historical panel predates both the shop reference and automatic comparable rates.
+            comparable_version = older.pop("comparable_pricing_version")
+            assert comparable_version == 1
             for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate"):
                 older.pop(key)
             older["panel_price_reference"] = panel_price_snapshot(1)
