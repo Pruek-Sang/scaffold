@@ -212,6 +212,77 @@ def test_viewer_does_not_publish_unrelated_snapshot_or_invent_axes():
     assert data["layers"]["xy"][0]["points"][0][2] is None
 
 
+def test_viewer_sends_structure_and_quantities_without_prices_or_double_counting():
+    import json
+    from hashlib import sha256
+
+    from app.api.bim_lapin import _viewer_takeoff
+
+    calculated = {
+        "civil": {"civil_v2": {"rebar_takeoff": {
+            "concrete_rows": [
+                {"member_id": "F1", "category": "footing", "net_volume_m3": 0.5, "formwork_m2": 2.0},
+                {"member_id": "B1", "category": "grade_beam", "floor_number": 1,
+                 "net_volume_m3": 0.25, "formwork_m2": 1.5},
+            ],
+            "rebar_rows": [
+                {"member_id": "B1", "category": "grade_beam", "weight_kg": 10.11},
+                {"member_id": "B1", "category": "grade_beam", "weight_kg": 2.2},
+            ],
+        }}},
+        "boq": {"items": [
+            {"section": "grade_beam_concrete", "discipline": "civil", "quantity": 0.25, "unit": "m3"},
+            {"section": "masonry", "discipline": "architecture", "quantity": 12, "unit": "m2",
+             "quantity_evidence_id": "boq.masonry.f1", "unit_price_thb": 990, "description": "private"},
+        ]},
+    }
+    takeoff = _viewer_takeoff(calculated)
+    broken = {"schema": "scaffold.architecture_geometry_snapshot/2",
+              "ancillary_geometry": {"roof_planes": [{"id": "r"}]}}
+    corners = [[0.0, 0.0, 3000.0], [4000.0, 0.0, 3000.0], [4000.0, 5000.0, 3000.0], [0.0, 5000.0, 3000.0]]
+    solved = {"schema_version": 1, "boundary_mm": corners, "surface_area_m2": 20.0,
+              "units": {"coordinates": "mm", "area": "m2", "angle": "deg"}}
+    solved["geometry_sha256"] = sha256(
+        json.dumps(solved, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    roofed = {"ancillary_geometry": {
+        "roof_planes": [{"id": "r", "plane_label": "R1", "material": "metal", "properties": {"solved_geometry": solved}}],
+        # Stored order does not matter. The vertex order does.
+        "roof_plane_boundary_vertices": [
+            {"roof_plane_id": "r", "vertex_order": i, "x_m": x / 1000, "y_m": y / 1000}
+            for i, (x, y, _) in reversed(list(enumerate(corners)))],
+    }}
+    roof_line = {"id": "finish.roof.r", "section": "roof_covering", "floor_id": None, "quantity": 20.0, "unit": "m2"}
+    assert _viewer_takeoff({}, roofed) == {"members": [], "steel_kg": {}, "lines": [roof_line]}
+    # A second plane without a surface would make the sum look complete, so nothing is shown.
+    roofed["ancillary_geometry"]["roof_planes"].append({"id": "r2"})
+    assert _viewer_takeoff({}, roofed) is None
+    assert _viewer_takeoff({}, broken) is None and _viewer_takeoff({"boq": {"items": []}}) is None
+    scene = {
+        "schema": "scaffold.bim_3d_scene/1", "units": "m", "coordinate_system": "WCS",
+        "lineage": {"design_run_id": "r"}, "storeys": [], "walls": [],
+        "foundations": [], "pedestals": [], "lintels": [],
+        "slabs": [{"exterior_m": [[0, 0], [1, 0], [1, 1], [0, 1]], "thickness_m": 0.1, "z_top_m": 0}],
+        "sanitary": {"missing_z": 0, "pipes": []},
+        "beams": [{"id": "b", "code": "B1"}], "piles": [], "ceilings": [{"id": "c"}],
+        "roof_tie_beams": [{"id": "derived"}], "takeoff": takeoff,
+    }
+    body = bytes(_viewer_response(scene, UUID(int=2)).body)
+    data = json.loads(body)
+    assert [data[key] for key in ("beams", "piles", "ceilings")] == [scene[k] for k in ("beams", "piles", "ceilings")]
+    assert "roof_tie_beams" not in data and b"private" not in body and b"990" not in body
+    assert data["takeoff"] == {
+        "members": [
+            {"id": "F1", "category": "footing", "floor_number": None, "footing_code": None,
+             "concrete_m3": 0.5, "formwork_m2": 2.0},
+            {"id": "B1", "category": "grade_beam", "floor_number": 1, "footing_code": None,
+             "concrete_m3": 0.25, "formwork_m2": 1.5},
+        ],
+        "steel_kg": {"grade_beam": 12.31},
+        # The civil line repeats the member register, so it is left out.
+        "lines": [{"id": "boq.masonry.f1", "section": "masonry", "floor_id": "f1", "quantity": 12.0, "unit": "m2"}],
+    }
+
+
 def test_plan_view_sends_systems_and_structure_without_surfaces_or_snapshot():
     import json
 

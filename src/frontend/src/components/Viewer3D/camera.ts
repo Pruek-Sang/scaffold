@@ -56,7 +56,17 @@ export function houseCamera(
     overview: [-0.68 * hand, -0.85, 0.67],
     top: [0, -0.0001, 1],
   };
-  const back = new Vector3(...directions[view]).normalize();
+  return fitCamera(box, new Vector3(...directions[view]), aspect, fov);
+}
+
+/** Frame a box from any direction. `toward` points from the box to the eye. */
+export function fitCamera(
+  box: Box3,
+  toward: Vector3,
+  aspect: number,
+  fov: number,
+) {
+  const back = toward.clone().normalize();
   const right = new Vector3(-back.y, back.x, 0).normalize();
   const up = back.clone().cross(right);
   const target = box.getCenter(new Vector3());
