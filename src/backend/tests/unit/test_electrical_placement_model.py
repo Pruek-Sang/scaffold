@@ -665,6 +665,40 @@ def test_hip_terrace_intersects_real_eaves_before_assigning_control_paths():
     assert not _terrace_eave_points(room, [eaves[0], [(0, 5.99), (6, 5.99), (6, 6), (0, 6)]], 6)
 
 
+@pytest.mark.parametrize("mirrored", [False, True], ids=["left", "right"])
+@pytest.mark.parametrize("door", [False, True], ids=["free-wall", "door-beside"])
+def test_shower_heater_hangs_on_the_wall_of_the_tap(mirrored: bool, door: bool) -> None:
+    from shapely.geometry import box
+
+    def x(value: float) -> float:
+        return 2.0 - value if mirrored else value
+
+    room = _room("bath", x_m=0., width_m=2.0)
+    corners = [(0., 0.), (2., 0.), (2., 4.), (0., 4.)]
+    walls = [{"id": f"w{i}", "room_id": "bath", "floor_id": "f", "start_x_m": a[0], "start_y_m": a[1],
+              "end_x_m": b[0], "end_y_m": b[1], "thickness_m": 0.15}
+             for i, (a, b) in enumerate(zip(corners, [*corners[1:], corners[0]], strict=True))]
+    tap_wall = "w1" if mirrored else "w3"
+    # A door takes the wall from the end of the shower on.
+    openings = [{"id": "d", "wall_segment_id": tap_wall, "floor_id": "f", "opening_type": "door", "width_m": 2.6,
+                 "position_along_wall_m": 1.1 if mirrored else 0.3, "sill_height_m": 0., "height_m": 2.}] if door else []
+    spray = box(min(x(.1), x(1.)), .1, max(x(.1), x(1.)), 1.)
+    tap = (x(.1), .55)
+    model = build_electrical_placement_model(
+        design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000035"), rooms=[room], source_model_hash="bath",
+        circuits=[{"circuit_id": "C-14", "type": "water_heater", "quantity": 1, "room_ids": ["bath"]}],
+        walls=walls, openings=openings, showers_by_room={"bath": [spray]}, shower_taps_by_room={"bath": [tap]})
+    heater, = (d for d in model.placements if d.device_type == "water_heater")
+    review = heater.properties["shower_wall_review"]
+    assert heater.properties["host_wall_segment_id"] == tap_wall
+    assert heater.properties["wall_inward_normal_xy"] == [-1.0 if mirrored else 1.0, 0.0]
+    assert heater.x_m == pytest.approx(x(.165)) and review["tap_distance_m"] <= 1.0
+    # Beside the spray when the wall is free. Inside the shower and marked when the door takes the wall.
+    assert review["in_spray_zone"] is door
+    assert (heater.y_m > 1.1) is not door
+    assert not [issue for issue in model.issues if "HEATER" in issue]
+
+
 def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
     from types import SimpleNamespace
 

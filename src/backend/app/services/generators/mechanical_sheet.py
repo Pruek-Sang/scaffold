@@ -275,6 +275,8 @@ def _draw_panel(
         models = " ".join(sorted({sized[str(fan["room_id"])]["fan"] for fan in page["fans"]}))
         notes.append(f"พัดลมติดผนังนอกรุ่นอ้างอิง {models} ทางลมเข้าและทับหลังเหนือช่องเจาะรอวิศวกร")
     notes += [f"{names[str(u['room_id'])]} ยังวางคอยล์ร้อนไม่ได้ {u['reason']}" for u in page["units"] if u.get("reason")]
+    notes += [f"ท่อของ {u['mark']} ยังพบ {', '.join(u['structure_meets'])} ต้องเลื่อนแนว ห้ามเจาะคานหรือเสา"
+              for u in page["units"] if u.get("structure_meets")]
     if layout.get("missing"):
         notes.append(f"ยังไม่วางคอยล์ร้อน {layout['missing']}")
     if unnamed:

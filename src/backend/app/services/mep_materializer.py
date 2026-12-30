@@ -411,9 +411,12 @@ def plan_electrical_devices(
         if not lane or plate_spec != wall_plate_reservation(lane) or lane["run_id"] != str(design_run.id):
             raise ValueError(f"Parking wall device clearance source mismatch {design_run.id}")
     showers: dict[str, list[Any]] = {}
+    taps: dict[str, list[tuple[float, float]]] = {}
     for fixture in (spec.get("sanitary_layout") or {}).get("fixtures") or []:
         if fixture["kind"] in {"shower", "bathtub"}:
             showers.setdefault(str(fixture["room_id"]), []).append(box(*map(float, fixture["body_m"])))
+            if tap := (fixture.get("ports_m") or {}).get("supply"):
+                taps.setdefault(str(fixture["room_id"]), []).append((float(tap[0]), float(tap[1])))
     from app.services.exhaust_fans import stair_outlines
 
     placement_model = build_electrical_placement_model(
@@ -431,6 +434,7 @@ def plan_electrical_devices(
         service_panel_placement=service_panel,
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
         resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1", showers_by_room=showers,
+        shower_taps_by_room=taps,
         pipe_zones_by_room=pipe_zones,
         stairs_by_floor={str(f["id"]): stair_outlines(arch_geom, int(f["floor_number"]))
                          for f in arch_geom.get("floors") or []},
@@ -506,12 +510,12 @@ def equipment_pipe_zones(
 
 
 def equipment_on_pipes(model: ElectricalPlacementModel, zones: dict[str, list[Any]]) -> list[str]:
-    """Names of the equipment points without a wall host that stand on a water pipe."""
+    """Names of the equipment points that stand on a water pipe: those without a wall host, and the shower heaters."""
     from shapely.geometry import Point
 
     return [device.label for device in model.placements
             if device.properties.get("placement_profile_id") == "residential-room-dedicated-inventory/1"
-            and not device.properties.get("host_wall_segment_id")
+            and (device.device_type == "water_heater" or not device.properties.get("host_wall_segment_id"))
             and any(zone.covers(Point(device.x_m, device.y_m)) for zone in zones.get(str(device.room_id), ()))]
 
 

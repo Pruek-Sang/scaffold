@@ -111,6 +111,30 @@ def test_pipes_start_at_the_indoor_unit_and_the_drain_always_falls():
         assert all(a > b for a, b in zip(heights, heights[1:]))
 
 
+@pytest.mark.parametrize("mirror", [False, True])
+def test_pipes_pass_under_the_wall_beam_and_beside_the_column(mirror):
+    def beam(code, x0, y0, x1, y1):
+        return {"id": code, "beam_code": code, "floor_number": 2, "start_x_m": x0, "start_y_m": y0, "end_x_m": x1,
+                "end_y_m": y1, "width_m": 0.25, "depth_m": 0.5, "top_z_m": 3.0}
+
+    geometry = _house(mirror)
+    # The beams are wider than the walls. A column stands where each pipe would leave its room.
+    geometry["ancillary_geometry"] = {
+        "beams_v2": [beam("B-S", 0, 0, 8, 0), beam("B-E", 8, 0, 8, 9), beam("B-W", 0, 0, 0, 9), beam("B-N", 0, 9, 8, 9)],
+        "columns_v2": [{"id": f"C-{k}", "column_label": f"C-{k}", "x_m": 8 - x if mirror else x, "y_m": y, "z_bottom_m": z,
+                        "height_m": 3.0, "section_width_m": 0.2, "section_depth_m": 0.2}
+                       for k, (x, y, z) in enumerate([(8, 4.2, 0.0), (5, 0, 3.0)])]}
+    structure = mech._Structure(geometry)
+    units = mech.place_outdoor_units(geometry, _units(mirror), _site(), mirrored=mirror)
+    assert [unit["status"] for unit in units] == ["derived_preliminary"] * 2
+    for unit in units:
+        assert unit["structure_meets"] == []
+        for system in ("refrigerant", "condensate"):
+            assert structure.met(unit[system]["points"]) == set()
+        heights = [point[2] for point in unit["condensate"]["points"]]
+        assert all(a > b for a, b in zip(heights, heights[1:]))
+
+
 def test_a_narrow_side_gap_or_unknown_model_is_not_guessed():
     units = mech.place_outdoor_units(_house(), _units(), _site(margin=0.4))
     assert all(unit["status"] == "needs_data" and unit["reason"] for unit in units)
