@@ -164,7 +164,13 @@
     "src/backend/tests/integration/test_phase28i_roof_drainage_delivery.py",
     "src/backend/tests/unit/test_export_and_design_run_responsiveness.py",
     "src/backend/tests/unit/test_list_exports_metadata_query.py",
-    "src/backend/tests/semantic/test_zip_packages.py"
+    "src/backend/tests/semantic/test_zip_packages.py",
+    "src/backend/tests/unit/civil/test_structural_report_basis.py",
+    "src/backend/tests/unit/test_dense_leader_budget.py",
+    "src/backend/tests/unit/test_finish_detail_sheets.py",
+    "src/backend/tests/unit/test_phase28i_semantic_failure_reasons.py",
+    "src/backend/tests/unit/test_power_plan_door_clearance.py",
+    "src/backend/tests/unit/test_sanitary_suction.py"
   ],
   "round": [
     "src/backend/tests/integration/test_phase28h_design_run_roundtrip.py",
