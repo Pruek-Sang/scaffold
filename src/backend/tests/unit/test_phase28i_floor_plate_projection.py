@@ -104,7 +104,12 @@ def test_elevation_preserves_actual_projected_floor_component_intervals(kind, di
 @pytest.mark.parametrize("kind", ["normal", "disconnected", "hole"])
 def test_actual_elevation_renderer_saved_dxf_matches_independent_floor_reader(kind, tmp_path):
     import ezdxf
-    from app.services.generators.cad_truth_gate import _verify_elevation_storeys, _xdata_mapping, _xdata_markers
+    from app.services.generators.cad_truth_gate import (
+        _read_wall_head_source,
+        _verify_elevation_storeys,
+        _xdata_mapping,
+        _xdata_markers,
+    )
     from app.services.generators.dxf_generator import CompositeAssembler
     from app.services.generators.dxf_section_elevation_views import draw_elevation_views
 
@@ -122,13 +127,21 @@ def test_actual_elevation_renderer_saved_dxf_matches_independent_floor_reader(ki
     assert not audit.errors and not audit.fixes, "Actual renderer output must reopen without repairs"
     entities = list(reopened.modelspace())
     checks, errors = [], []
+    floors = [asdict(floor) for floor in composition.floors]
+    floors_by_id = {str(floor["floor_id"]): floor for floor in floors}
+    wall_heads = {
+        str(wall["id"]): _read_wall_head_source(floor, wall, floors_by_id, .05)
+        for floor in floors
+        for wall in floor["wall_segments"]
+        if wall.get("is_exterior") and wall.get("wall_head_assembly") is not None
+    }
     for facade in elevation_facades(composition.floors):
         ground, = [row for row in entities if "ELEVATION_GROUND" in _xdata_markers(row)
                    and _xdata_mapping(row).get("direction") == facade.direction]
         # The floor oracle receives the source wall inventory already selected
         # for this facade;it must independently derive the slab spans themselves.
         owners = {str(wall["id"]): (str(owner.floor_id), wall) for owner,wall in facade.walls}
-        _verify_elevation_storeys(entities=entities, floors=[asdict(floor) for floor in composition.floors],
+        _verify_elevation_storeys(entities=entities, floors=floors, wall_heads=wall_heads,
             direction=facade.direction, axis=facade.axis, reverse=facade.reverse,
             view_min=facade.view_min_mm, view_max=facade.view_max_mm, ground=ground,
             expected_walls=owners, file_name=path.name, tolerance_mm=.05, checks=checks, errors=errors)
