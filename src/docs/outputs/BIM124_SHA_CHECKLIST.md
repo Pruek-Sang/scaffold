@@ -9,9 +9,12 @@ PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 - [x] `63fa19a0` Integration of `e05eb16f` and `1a5d1ada` · targeted backend 217/217 · automatic documents 3/3
 - [x] `63fa19a0` DocumentsPage · 157/157 on rerun · one thread worker, 5 s default timeout (previous run had 7 timeouts).
 - [x] `e05eb16f` REF01 · A-24 detail and schedules · HIP 39/39 and MUJI 23/23 openings.
-- [x] `8c638d71` [3D restore](https://github.com/Pruek-Sang/scaffold/actions/runs/52728699780) · 60/60 viewer tests · focused Chromium before/after image hashes, draw calls and geometry counts matched for MUJI and HIP.
+- [x] `8c638d71` [3D restore](https://github.com/Pruek-Sang/scaffold/actions/runs/52728699780) · 60/60 viewer tests · Playwright 2/2 (MUJI and HIP left), identical before/after draw and geometry counts, zero image difference.
 - [x] `531c005c` Q08 · 4 supplemental DXFs for site and cooling checked against both layouts. Original archives unchanged.
 - [x] `e56b8913` Q07 · six left-hand CI fixtures, 87/87 rooms matched between canvas and drawing geometry.
+- [x] `e55e9738` REF03 · SN-19 and SN-20 match GT-01. All 45 route quantities reconciled, sink drain counted once. Capacity and price remain under review.
+- [x] `e05eb16f` REF04 · 9/9 pile caps, 31 piles matched C4 and the calculation cover, also verified on the local structural merge.
+- [x] `a9ba9023` · DXF elevation and floor projection 35/35 with wall heads included in the independent check.
 - [ ] `e05eb16f` CAD acceptance · MUJI 166/167 and HIP 260/261. Roof, elevations, sections and the original issued system sheets need evidence.
 - [ ] Q07 · 60 pairs, 20 missing V2 runs. Q08 · 8 HIP and 7 MUJI sheets need review, including source checks.
 - [ ] Q10 · physical touch and GPU. Q23 · both orientations and owner review. Q46 · 22 outstanding.
