@@ -18,6 +18,7 @@ from app.services.generators.drawing_conventions import (
     build_audit_tag,
 )
 from app.services.generators.finish_detail_sheets import draw_finish_sheets, finish_register
+from app.services.generators.general_requirements_sheet import draw_requirement_sheets, requirement_sections
 from app.services.generators.open_area_sheets import draw_open_area_sheets
 from app.services.generators.opening_detail_sheets import draw_opening_plans
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -213,11 +214,12 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         total_pages += sum(math.ceil(len(r["faces"]) / 4) for r in finishes)
         total_pages += sum(math.ceil(sum(r["floor"] == f for r in finishes) / 12)
                            for f in {r["floor"] for r in finishes})
+        requirements = requirement_sections(input_data, groups)
 
         for p_idx, chunk in enumerate(chunks, 1):
             if p_idx > 1:
                 c.showPage()
-            sheet_label = f"A-11/{p_idx}" if total_pages > 1 else "A-11"
+            sheet_label = f"A-11/{p_idx}" if total_pages > 1 or requirements else "A-11"
             plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
                 c,
                 page_w,
@@ -321,6 +323,11 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         finish_pages = draw_finish_sheets(
             c, page_size, audit_tag, finishes, project_name=input_data.project_name,
             project_code=input_data.project_code, first_page=first_finish_page)
+        # Last, so that every sheet that another drawing names keeps its number.
+        requirement_pages = draw_requirement_sheets(
+            c, page_size, audit_tag, requirements, project_name=input_data.project_name,
+            project_code=input_data.project_code, first_page=total_pages + 1) if requirements else []
+        total_pages += len(requirement_pages)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -343,6 +350,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 "stairs": register,
                 **({"opening_plans": plan_pages} if plan_pages else {}),
                 **({"finish_sheets": finish_pages} if finish_pages else {}),
+                **({"general_requirements": requirement_pages} if requirement_pages else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),

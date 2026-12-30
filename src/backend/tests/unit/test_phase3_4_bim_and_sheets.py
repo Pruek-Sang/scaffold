@@ -298,7 +298,7 @@ async def test_p4_04_four_sweet_spot_generators_produce_valid_pdfs() -> None:
             if isinstance(gen, OpeningDetailSheetGenerator):
                 expected_pages += sum(len(res.metadata.get(key, ())) for key in
                                       ("open_area_details", "stair_details", "entry_stair_details",
-                                       "opening_plans", "finish_sheets"))
+                                       "opening_plans", "finish_sheets", "general_requirements"))
             elif isinstance(gen, StandardLintelDetailGenerator):
                 expected_pages += len(res.metadata.get("opening_lintels", ()))
             elif isinstance(gen, Arch3DSheetsGenerator):
