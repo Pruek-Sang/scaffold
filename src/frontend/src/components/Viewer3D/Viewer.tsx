@@ -12,7 +12,7 @@ import {
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Download, RotateCcw, X } from "lucide-react";
+import { Boxes, Download, PanelBottom, RotateCcw, X } from "lucide-react";
 import {
   applyView,
   buildModel,
@@ -23,7 +23,21 @@ import {
   type PickedElement,
   type Options,
 } from "./model";
-import { exteriorBounds, houseCamera, views, type View } from "./camera";
+import {
+  exteriorBounds,
+  fitCamera,
+  houseCamera,
+  views,
+  type View,
+} from "./camera";
+import {
+  ExplodedScene,
+  ExplodePanel,
+  describeExploded,
+  tones,
+  useExplode,
+  type ExplodedView,
+} from "./ExplodePanel";
 import { RoutePicker, routeCategory, type ViewerRoute } from "./RoutePicker";
 import {
   applyClay,
@@ -91,6 +105,9 @@ function FrameSignal({ report }: { report: (state: FrameState) => void }) {
     };
     scene.onAfterRender = function (...args) {
       previous.apply(this, args);
+      // What this frame cost, so a view that leaves objects behind can be seen.
+      canvas.dataset.draws = String(gl.info.render.calls);
+      canvas.dataset.geometries = String(gl.info.memory?.geometries);
       if (
         !pending ||
         paint ||
@@ -132,8 +149,10 @@ function Orbit({
   pick,
   catalog,
   presented,
+  exploded,
 }: {
   root: THREE.Group;
+  exploded: ExplodedView | null;
   catalog: CatalogHouse | null;
   presented: boolean;
   box: THREE.Box3;
@@ -144,9 +163,14 @@ function Orbit({
   pick: (element: PickedElement | null) => void;
 }) {
   const { camera, gl, invalidate, size } = useThree();
+  const held = useRef<{ controls: OrbitControls; redraw: () => void }>(null);
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
     if (!size.width || !size.height) return;
+    // Three rounds the viewport after a resize, but cuts it down to whole pixels
+    // like the canvas after drawing a shadow. At 1227.55 px that moved the house
+    // by up to a pixel until the next shadow. Always use the size of the canvas.
+    gl.setRenderTarget(null);
     const lens = camera as THREE.PerspectiveCamera;
     const aspect = size.width / size.height;
     const photo = view === "cover" ? catalog?.camera : undefined;
@@ -189,8 +213,10 @@ function Orbit({
     };
     controls.addEventListener("change", redraw);
     controls.update();
+    held.current = { controls, redraw };
     redraw();
     return () => {
+      held.current = null;
       controls.removeEventListener("change", redraw);
       controls.dispose();
     };
@@ -207,6 +233,49 @@ function Orbit({
     size.width,
     reset,
   ]);
+  // Parts that move apart need more room. Keep the direction the visitor chose
+  // and only step back, after any new preset or window size above.
+  const fit = exploded?.fit;
+  useLayoutEffect(() => {
+    if (!fit || !held.current || !size.width || !size.height) return;
+    const { controls, redraw } = held.current;
+    const { x, y, z } = camera.position.clone().sub(controls.target);
+    // Whole steps of the two angles, so that the same slider position gives
+    // the same picture again and small errors never add up.
+    const step = (angle: number) => Math.round(angle * 1e6) / 1e6;
+    const turn = step(Math.atan2(y, x));
+    const rise = step(Math.atan2(z, Math.hypot(x, y)));
+    const toward = new THREE.Vector3(
+      Math.cos(rise) * Math.cos(turn),
+      Math.cos(rise) * Math.sin(turn),
+      Math.sin(rise),
+    );
+    const next = fitCamera(
+      new THREE.Box3().setFromArray(JSON.parse(fit) as number[]),
+      toward,
+      // A wide picture keeps both sides free for the labels.
+      (size.width < 600
+        ? size.width
+        : Math.max(size.width - 456, size.width / 2)) / size.height,
+      (camera as THREE.PerspectiveCamera).fov,
+    );
+    camera.position.copy(next.position);
+    controls.target.copy(next.target);
+    controls.maxDistance = next.distance * 5;
+    controls.update();
+    redraw();
+  }, [
+    fit,
+    root,
+    catalog,
+    box,
+    side,
+    view,
+    camera,
+    size.height,
+    size.width,
+    reset,
+  ]);
   // The sun stands still. Draw its shadows again only when the model changes,
   // not for every step of the visitor.
   useLayoutEffect(() => {
@@ -214,7 +283,7 @@ function Orbit({
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
     invalidate();
-  }, [root, opts, catalog, presented, gl, invalidate]);
+  }, [root, opts, catalog, presented, exploded, gl, invalidate]);
   useLayoutEffect(() => {
     if (!catalog || !presented) return;
     const light = skyLight(gl);
@@ -262,6 +331,8 @@ function Orbit({
     },
     [pick],
   );
+  if (exploded)
+    return <ExplodedScene key="parts" view={exploded} pick={pick} />;
   // Separate keys: swapping the object of one primitive leaves clicks on the old model.
   if (catalog && presented)
     return <primitive key="look" object={catalog.root} onClick={pickLook} />;
@@ -610,6 +681,15 @@ export default function Viewer({
   const [hot, setHot] = useState("");
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
+  const stage = useRef<HTMLDivElement>(null);
+  // Only a narrow window uses this. There the tools cover part of the picture.
+  const [toolsClosed, closeTools] = useState(false);
+  const explode = useExplode(
+    s,
+    root,
+    { wall, section, cut, neutral: layers.neutral },
+    selected,
+  );
   const [feed] = useState(createFeed);
   const [frameState, reportFrame] = useState<FrameState>("loading");
   useEffect(() => {
@@ -644,6 +724,7 @@ export default function Viewer({
   // Any technical layer, cut or ghosting returns to the coordination model.
   const presented =
     !!catalog &&
+    !explode.open &&
     layers.look &&
     layers.roof &&
     wall === "up" &&
@@ -657,22 +738,29 @@ export default function Viewer({
     !layers.communication &&
     !layers.foundation;
   const light = presented && daylight ? daylight : sun;
+  const tone = tones[explode.open ? explode.tone : "bright"];
   const content = (
     <>
+      {/* Not "args": Fiber can miss a new one after a resize and keep the old light. */}
       <hemisphereLight
-        args={
-          presented ? ["#fafafa", "#d8d7d2", 1] : ["#f3f7ff", "#e8d9c7", 1.42]
-        }
+        color={presented ? "#fafafa" : tone.sky[0]}
+        groundColor={presented ? "#d8d7d2" : tone.sky[1]}
+        intensity={presented ? 1 : tone.sky[2]}
         position={[0, 0, 10]}
       />
-      <primitive object={light.target} />
+      {/* A key of its own, as for the light. Else the first picture after a change
+          can aim the new sun at the old place. */}
+      <primitive
+        key={presented ? "daylight-target" : "review-target"}
+        object={light.target}
+      />
       <directionalLight
         key={presented ? "daylight" : "review"}
         castShadow
-        color={presented ? "#fff5e8" : "#fff1dd"}
+        color={presented ? "#fff5e8" : tone.sun}
         position={light.position}
         target={light.target}
-        intensity={presented ? 2.3 : 2.6}
+        intensity={presented ? 2.3 : tone.power}
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-light.radius}
         shadow-camera-right={light.radius}
@@ -682,24 +770,29 @@ export default function Viewer({
         shadow-normalBias={0.012}
         shadow-bias={-0.00015}
       />
-      {!presented && !layers.foundation && !section && wall === "up" && (
-        <mesh
-          receiveShadow
-          position={[
-            sun.target.position.x,
-            sun.target.position.y,
-            bounds.min.z - 0.003,
-          ]}
-          raycast={() => {}}
-        >
-          <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
-          <shadowMaterial opacity={0.2} transparent depthWrite={false} />
-        </mesh>
-      )}
+      {!presented &&
+        !explode.open &&
+        !layers.foundation &&
+        !section &&
+        wall === "up" && (
+          <mesh
+            receiveShadow
+            position={[
+              sun.target.position.x,
+              sun.target.position.y,
+              bounds.min.z - 0.003,
+            ]}
+            raycast={() => {}}
+          >
+            <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+            <shadowMaterial opacity={0.2} transparent depthWrite={false} />
+          </mesh>
+        )}
       <Orbit
         root={root}
         catalog={catalog}
         presented={presented}
+        exploded={explode.view}
         box={frame}
         side={s.parking_side}
         view={view}
@@ -739,17 +832,37 @@ export default function Viewer({
       ref={dialog}
       onCancel={onClose}
     >
-      <div className="bim-layout">
+      <div className="bim-layout" data-tools={toolsClosed ? "closed" : "open"}>
         <header>
           <strong>แบบประสานงาน 3 มิติ</strong>
           <small>
             RUN · {s.lineage.design_run_id.slice(0, 8).toUpperCase()}
           </small>
           <button
+            aria-pressed={explode.open}
+            onClick={() => {
+              pick(null);
+              explode.setOpen(!explode.open);
+              // The cover looks up from the street. Parts are read from above.
+              if (!explode.open) setView("overview");
+              setReset(reset + 1);
+            }}
+          >
+            <Boxes size={16} /> แยกชิ้นงาน
+          </button>
+          <button
+            className="bim-tools-toggle"
+            aria-label="แผงเครื่องมือ"
+            aria-expanded={!toolsClosed}
+            onClick={() => closeTools(!toolsClosed)}
+          >
+            <PanelBottom size={16} />
+          </button>
+          <button
             aria-label="กลับมุมเริ่มต้น"
             onClick={() => {
               setReset(reset + 1);
-              setView("cover");
+              setView(explode.open ? "overview" : "cover");
               pick(null);
             }}
           >
@@ -776,6 +889,7 @@ export default function Viewer({
         </header>
         <div
           className="bim-stage"
+          ref={stage}
           data-testid="bim-stage"
           data-frame={frameState}
         >
@@ -794,46 +908,75 @@ export default function Viewer({
               </div>
             )}
           </RenderGuard>
+          {explode.view?.labels && (
+            <svg className="bim-labels" ref={explode.view.svg} aria-hidden />
+          )}
           <div
             className="bim-note"
             data-element={selected?.id}
             hidden={frameState !== "ready"}
           >
-            {selectedRoute
-              ? [
-                  selectedRoute.id,
-                  selectedRoute.from + " → " + selectedRoute.to,
-                  "ขนาดระบุ " + selectedRoute.dn_mm + " มม.",
-                  selectedRoute.length_m.toFixed(3) + " ม.",
-                  "conductors" in selectedRoute
-                    ? "สูงสุดในช่วง " + selectedRoute.conductors + " ตัวนำ"
-                    : "รอตรวจ",
-                ].join(" · ")
-              : selectedNode
+            {explode.view?.part
+              ? describeExploded(s, explode.view.part)
+              : selectedRoute
                 ? [
-                    selectedNode.id,
-                    selectedNode.name,
-                    "XYZ " +
-                      [selectedNode.x_m, selectedNode.y_m, selectedNode.level_m]
-                        .map((v) => v.toFixed(3))
-                        .join(", ") +
-                      " ม.",
+                    selectedRoute.id,
+                    selectedRoute.from + " → " + selectedRoute.to,
+                    "ขนาดระบุ " + selectedRoute.dn_mm + " มม.",
+                    selectedRoute.length_m.toFixed(3) + " ม.",
+                    "conductors" in selectedRoute
+                      ? "สูงสุดในช่วง " + selectedRoute.conductors + " ตัวนำ"
+                      : "รอตรวจ",
                   ].join(" · ")
-                : selectedPipe
-                  ? describePipe(s, selectedPipe)
-                  : selected
-                    ? [
-                        selectedFixture ?? selected.category,
-                        selectedFloor && "ชั้น " + selectedFloor.floor_number,
-                        !selectedFixture && selected.id,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
+                : selectedNode
+                  ? [
+                      selectedNode.id,
+                      selectedNode.name,
+                      "XYZ " +
+                        [
+                          selectedNode.x_m,
+                          selectedNode.y_m,
+                          selectedNode.level_m,
+                        ]
+                          .map((v) => v.toFixed(3))
+                          .join(", ") +
+                        " ม.",
+                    ].join(" · ")
+                  : selectedPipe
+                    ? describePipe(s, selectedPipe)
+                    : selected
+                      ? [
+                          selectedFixture ?? selected.category,
+                          selectedFloor && "ชั้น " + selectedFloor.floor_number,
+                          !selectedFixture && selected.id,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
           </div>
-          {layers.sanitary && <Plan s={s} id={floor.id} />}
+          {layers.sanitary && !explode.open && <Plan s={s} id={floor.id} />}
         </div>
-        <aside className="bim-tools">
+        {explode.open && (
+          <aside className="bim-tools" aria-label="แยกชิ้นงาน">
+            <h3>แยกชิ้นงาน</h3>
+            <ExplodePanel
+              s={s}
+              control={explode}
+              view={view}
+              setView={setView}
+              wall={wall}
+              setWall={setWall}
+              section={section}
+              setSection={setSection}
+              cut={cut}
+              setCut={setCut}
+              range={[bounds.min.x, bounds.max.x]}
+              pick={pick}
+              stage={stage}
+            />
+          </aside>
+        )}
+        <aside className="bim-tools" hidden={explode.open}>
           <h3>มุมมองบ้าน</h3>
           <select
             aria-label="มุมกล้อง"

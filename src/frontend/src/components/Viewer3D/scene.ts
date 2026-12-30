@@ -162,6 +162,57 @@ export interface Scene {
     height_m: number;
     z_bottom_m: number;
   }[];
+  /** Structure for the exploded view. Older runs do not have these rows. */
+  beams?: {
+    id: string;
+    code: string;
+    floor_id: string;
+    start_m: XY;
+    end_m: XY;
+    length_m: number;
+    width_m: number;
+    depth_m: number;
+    top_z_m: number;
+  }[];
+  piles?: {
+    id: string;
+    x_m: number;
+    y_m: number;
+    top_z_m: number;
+    length_m: number;
+    diameter_m: number;
+    shape: string;
+    length_requires_geotechnical_input?: boolean;
+  }[];
+  ceilings?: {
+    id: string;
+    floor_id: string;
+    exterior_m: XY[];
+    holes_m?: XY[][];
+    z_top_m: number;
+    thickness_m: number;
+  }[];
+  /** Quantities of the frozen takeoff, without prices. */
+  takeoff?: {
+    members: {
+      id: string;
+      category: string;
+      floor_number: number | null;
+      footing_code: string | null;
+      concrete_m3: number;
+      formwork_m2: number;
+    }[];
+    /** Reinforcement by member category for the whole house. */
+    steel_kg: Record<string, number>;
+    lines: {
+      id: string | null;
+      section: string | null;
+      /** Null for a total of the whole house. */
+      floor_id: string | null;
+      quantity: number;
+      unit: string;
+    }[];
+  };
   layers: {
     lighting: Device[];
     power: Device[];
@@ -426,6 +477,7 @@ const partSheets: Record<string, [string, string]> = {
   column: ["เสา", "C4, STR-CALC, BOQ-CONC"],
   foundation: ["ฐานราก", "C4, STR-CALC, BOQ-CONC"],
   pedestal: ["ตอม่อ", "REBAR-SCHEDULE, BOQ-CONC"],
+  beam: ["คาน", "REBAR-SCHEDULE, BOQ-CONC"],
   landing_post: ["เสารับชานพัก", "REBAR-SCHEDULE, BOQ-CONC"],
   lintel: ["ทับหลัง", "A-24"],
   sill_beam: ["ทับหลังล่าง", "A-24"],
@@ -437,7 +489,10 @@ export function describePart(
   part: { id: string; category?: string } | null,
 ) {
   if (!part) return null;
-  const code = s.part_marks?.[part.id];
+  const beam =
+    part.category === "beam" && s.beams?.find((b) => b.id === part.id);
+  const code: { mark: string; type?: string } | undefined =
+    s.part_marks?.[part.id] ?? (beam ? { mark: beam.code } : undefined);
   const known = partSheets[part.category ?? ""];
   if (!code || !known) return null;
   const [name, sheets] = known;
