@@ -451,7 +451,7 @@ def detail_panel(c: pdf_canvas.Canvas, area: Box, typo: SheetTypography, tables:
     if free < 0:
         raise ValueError("Detail notes do not fit their sheet")
     draw_go_eng_panel_notes(c, x, top, width, section_title="ข้อสังเกต", notes=notes, typo=typo, min_y=y)
-    return free
+    return float(free)
 
 
 def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, decks: list[Row],
