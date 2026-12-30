@@ -104,6 +104,53 @@ def test_kitchen_outlet_below_window_uses_free_wall_and_preserves_identity():
     assert moved.properties["counter_review"]["result"] == "MOVED_TO_SIDE_WALL"
 
 
+@pytest.mark.parametrize("width, available", [(1.65, True), (0.65, False)])
+def test_kitchen_window_outlets_repack_one_dry_wall_or_retain_warning(width: float, available: bool) -> None:
+    from dataclasses import replace
+
+    from app.services.device_fronts import SPACES_M
+
+    house = _utility_house("left")
+    house["rooms"][0]["room_type"] = "kitchen"
+    # Keep a window on the back and only one usable stretch on the right.
+    house["openings"] = [house["openings"][-1]]
+    house["walls"] = [w for w in house["walls"] if w["id"] != "front"]
+    next(w for w in house["walls"] if w["id"] == "right")["end_y_m"] = width
+    plugs = []
+    for i in range(5):
+        device = _outlet(0.28 + 0.16 * i, 2.035, "utility")
+        device.properties["host_wall_segment_id"] = "back"
+        plugs.append(replace(device, label=f"R-{i}"))
+    layout = {"assumed_mm": {"counter_top": 850.0}, "fixtures": [
+        {"room_id": "utility", "counters_m": {"back": [0, 1.6, 1.25, 2.2]}}]}
+    blocked = with_counter_outlets(ElectricalPlacementModel(tuple(plugs), (), "old"), layout,
+                                   house["walls"], house["openings"], {"utility": "f1"})
+    assert all(d.properties["counter_review"]["result"] == "WINDOW_ABOVE" for d in blocked.placements)
+    moved = with_utility_outlets(blocked, house, [UTILITY_ROOM], {})
+    assert [(p.id, p.circuit_key, p.label) for p in moved.placements] == [
+        (p.id, p.circuit_key, p.label) for p in plugs]
+    if not available:
+        assert any(d.properties["counter_review"]["result"] == "WINDOW_ABOVE" for d in moved.placements)
+        return
+    assert all(d.properties["host_wall_segment_id"] == "right" for d in moved.placements)
+    assert all(d.properties["mounting_height_m"] == pytest.approx(1.10) for d in moved.placements)
+    assert all(d.properties["counter_review"]["grouped"] for d in moved.placements)
+    assert all(d.properties["requires_engineer_signoff"] for d in moved.placements)
+    stations = sorted(d.y_m for d in moved.placements)
+    assert min(b - a for a, b in zip(stations, stations[1:], strict=False)) >= 2 * SPACES_M["receptacle"][0] - 1e-9
+    assert with_utility_outlets(moved, house, [UTILITY_ROOM], {}) == moved
+    reversed_model = ElectricalPlacementModel(tuple(reversed(blocked.placements)), (), "old")
+    replay = with_utility_outlets(reversed_model, house, [UTILITY_ROOM], {})
+    assert replay.placements == tuple(reversed(moved.placements))
+    # Do not apply one height to a group with inconsistent counter surveys.
+    last = blocked.placements[-1]
+    changed = replace(last, properties={**last.properties, "counter_review": {
+        **last.properties["counter_review"], "counter_top_m": 0.95}})
+    mixed = ElectricalPlacementModel((*blocked.placements[:-1], changed), (), "old")
+    review = with_utility_outlets(mixed, house, [UTILITY_ROOM], {})
+    assert not any(p.properties["counter_review"].get("grouped") for p in review.placements)
+
+
 @pytest.mark.parametrize("bathroom", ["left", "right"])
 def test_utility_outlet_under_a_window_moves_to_the_dry_side_wall(bathroom: str) -> None:
     from app.services.calculators.utility_room import utility_rooms
