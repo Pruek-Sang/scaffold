@@ -3400,7 +3400,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         pages = metadata["A-11"]["open_area_details"]
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
-            later = len(metadata["A-11"].get("stair_details", [])) + len(metadata["A-11"]["opening_plans"])
+            later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details", "opening_plans"))
             assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + later
             texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
         utility = pages[-1]
@@ -3432,7 +3432,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         shafts = geometry["ancillary_geometry"].get("stair_shafts") or []
         if not case.startswith("hip"):
             assert not shafts and "stair_details" not in metadata["A-11"]
-            return "single storey, no stair sheet"
+            entries = metadata["A-11"].get("entry_stair_details", [])
+            for page in entries:
+                assert abs(sum(page["rises_m"]) - (page["platform_m"] - page["ground_m"])) < 1e-3, page["rises_m"]
+                assert page["ground_m"] == run["input_snapshot"]["entry_stair"]["ground_level_m"]
+                with _pdf(files["A-11"]) as doc:
+                    text = " ".join(doc[page["page"] - 1].get_text().split())
+                assert all(f"{step['top_m']:+.3f}" in text and step["code"] in text for step in page["steps"])
+            return f"single storey, {len(entries)} entry stair sheets"
         (page,), (shaft,) = metadata["A-11"]["stair_details"], shafts
         stair, clearance = shaft["properties"]["stair_geometry"], run["input_snapshot"]["hip_stair_clearance"]
         assert page["shaft_id"] == str(shaft["id"]) and page["geometry_sha256"] == stair["geometry_sha256"]

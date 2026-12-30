@@ -43,6 +43,7 @@ EXPECTED_CODES: tuple[str, ...] = (
     "A4",
     "A6",
     "A7",
+    "ASSUMPTION-REGISTER",
     "BIM-MODEL",
     "BOQ-ARCH",
     "BOQ-CONC",
@@ -79,6 +80,7 @@ PDF_CODES = {
     "A2",
     "A6",
     "A7",
+    "ASSUMPTION-REGISTER",
     "C3",
     "C4",
     "E3",
@@ -1327,7 +1329,7 @@ def main() -> int:
         "--mode",
         choices=("ephemeral", "production", "smoke"),
         default="ephemeral",
-        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 30-doc house + RBAC on live Cloud Run; "
+        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 31-doc house + RBAC on live Cloud Run; "
              "smoke: 1 house, one file of each format + access checks after a release",
     )
     args = parser.parse_args()

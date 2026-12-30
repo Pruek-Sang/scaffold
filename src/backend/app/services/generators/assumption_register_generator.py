@@ -20,7 +20,7 @@ import io
 import json
 from typing import Any
 import uuid
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape as xml_escape
 
 from pypdf import PdfReader
 from reportlab.lib.enums import TA_LEFT
@@ -30,7 +30,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from app.services.calculators.boq_budget import build_budget
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
-from app.services.generators.document_labels import project_label
+from app.services.generators.document_labels import project_label, short_ids
 from app.services.generators.estimate_review import _assumption_document, estimate_review
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
@@ -76,6 +76,11 @@ def resolve_complete_review(input_data: GeneratorInput) -> dict[str, Any]:
     return review
 
 
+def escape(text: str) -> str:
+    """Text for a printed cell. Full record ids stay in the attached JSON file."""
+    return xml_escape(short_ids(text))
+
+
 def _unwrap(val: Any) -> Any:
     if isinstance(val, dict) and "value" in val:
         return val["value"]
@@ -107,7 +112,8 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
             "replaceable_options": replace, "source_field": field, "affected_outputs": outputs, **more,
         })
 
-    site = spec.get("site") if isinstance(spec.get("site"), dict) else {}
+    site = spec.get("site")
+    site = site if isinstance(site, dict) else {}
     for field, raw in (("land_area_sqw", spec.get("land_area_sqw")), ("site.area_sqw", site.get("area_sqw"))):
         if _unwrap(raw) is None:
             continue
@@ -174,6 +180,17 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
                     value, item["unit"], "ผลคำนวณเบื้องต้นของ Run นี้",
                     f"spec_json.architecture_geometry.ancillary_geometry.stair_shafts[{number - 1}]", action,
                     ["A-11", "C4", "BOQ-ARCH", "BIM-MODEL"], tier="ASSUMED_HOLD")
+
+    if entry and any(o.get("opening_subtype") == "entry_single_swing" for o in geometry.get("openings") or ()):
+        from app.services.calculators.stair_components import entry_stairs
+        from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+
+        for row in entry_stairs(compile_plan_scene(input_data)):
+            if row["steps"]:
+                add(f"STAIR-{row['code']}-STRUCTURE", "stair", f"{row['code']} เหล็กเสริมและดินรองรับบันไดทางเข้า",
+                    "ยังไม่ได้คำนวณ", "-", "แบบจำลองมีขนาดและปริมาตรคอนกรีตเท่านั้น",
+                    "calc_results.civil.civil_v2", "แบบเหล็กเสริมและฐานรองจากวิศวกร", ["A-11", "C4", "BOQ-CONC"],
+                    tier="ASSUMED_HOLD")
 
     for item in spec.get("source_assumptions") or ():
         add(f"ASSUME-{item['field_path']}", "design", str(item["field_path"]), str(item["assumption_text"]), "-",
@@ -475,7 +492,7 @@ class AssumptionRegisterGenerator(BaseGenerator):
             base_styles["h1"],
         ))
         story.append(Paragraph(
-            f"ไฟล์ JSON แนบภายใน PDF เดียวกัน: {EMBEDDED_JSON_FILENAME} · SHA-256: {json_sha256} · "
+            f"ไฟล์ JSON แนบภายใน PDF เดียวกัน: {EMBEDDED_JSON_FILENAME} · SHA-256 ขึ้นต้น {json_sha256[:12]} · "
             f"ข้อความที่ย้ายออกจากเล่มหลัก: {payload['moved_main_doc_phrases_count']} จุด",
             base_styles["muted"],
         ))
@@ -537,7 +554,7 @@ class AssumptionRegisterGenerator(BaseGenerator):
                 "schema": payload["schema"],
                 "design_run_id": payload["project"]["design_run_id"],
                 "embedded_file": EMBEDDED_JSON_FILENAME,
-                "embedded_sha256": json_sha256,
+                "embedded_sha256_start": json_sha256[:12],
                 "whole_house_total_thb": whole_total,
                 "parameter_count": len(payload["parameters"]),
                 "price_row_count": len(payload["price_register"]),

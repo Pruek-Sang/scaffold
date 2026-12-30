@@ -261,3 +261,17 @@ async def test_a11_opening_generator_attaches_house_locator_receipts():
     res = await OpeningDetailSheetGenerator().generate(inp)
     assert res.metadata["house_locators"]
     assert res.metadata["house_locators"][0]["mode"] == "located"
+
+
+def test_a_note_for_the_whole_house_is_printed_in_full() -> None:
+    from reportlab.lib.pagesizes import A3, landscape
+
+    note = "มาตรฐานงอเหล็ก ระยะฝัง และระยะทาบ ใช้กับโครงสร้าง ค.ส.ล. ทั้งหลัง"
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+    receipt = draw_chrome_house_locator(c, landscape(A3), build_house_locator_context({}), sheet_no="S-17-01",
+                                        floor_number=None, standard_scope_note=note)
+    c.save()
+    assert receipt["mode"] == "standard_scope"
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+        assert "".join(note.split()) in "".join(doc[0].get_text().split())

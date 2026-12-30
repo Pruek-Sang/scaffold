@@ -671,7 +671,7 @@ describe("DocumentsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens each of the 29 finished files while the CAD package and cover are missing", async () => {
+  it("opens each of the 30 finished files while the CAD package and cover are missing", async () => {
     // As seen on HIP right, where these two files were still being made.
     const missing = ["FLR-PLAN-DXF", "A-00"];
     const projectName = `บ้านตัวอย่าง ${"ชื่อโครงการยาว-".repeat(12)}V12`;
@@ -737,7 +737,7 @@ describe("DocumentsPage", () => {
       fireEvent.click(within(dialog).getByText("Close"));
       expect(dialog).not.toBeInTheDocument();
     }
-    expect(download).toHaveBeenCalledTimes(29);
+    expect(download).toHaveBeenCalledTimes(30);
 
     const category = screen.getByTestId("generate-category-CAD Set");
     expect(category).toHaveTextContent("สร้างหมวดนี้ (2)");

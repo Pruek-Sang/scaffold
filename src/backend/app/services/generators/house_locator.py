@@ -27,6 +27,7 @@ from uuid import UUID
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 
@@ -39,6 +40,12 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 
 Point2D = tuple[float, float]
 Segment2D = tuple[Point2D, Point2D]
+
+
+def _part(source: Any, key: str) -> Mapping[str, Any]:
+    """The named group of a Run record, or an empty one."""
+    value = source.get(key) if isinstance(source, Mapping) else None
+    return value if isinstance(value, Mapping) else {}
 
 
 @dataclass(frozen=True)
@@ -95,8 +102,8 @@ def build_house_locator_context(
     """Build a unified coordinate index from the active Run."""
     spec = spec_json or {}
     calc = calc_results or {}
-    geom = spec.get("architecture_geometry") if isinstance(spec.get("architecture_geometry"), Mapping) else {}
-    ancillary = geom.get("ancillary_geometry") if isinstance(geom.get("ancillary_geometry"), Mapping) else {}
+    geom = _part(spec, "architecture_geometry")
+    ancillary = _part(geom, "ancillary_geometry")
 
     floor_num_by_id: dict[str, int] = {}
     for fl in geom.get("floors") or ():
@@ -288,8 +295,8 @@ def build_house_locator_context(
             register(str(shaft.get("id") or ""), t)
 
     # 5. MEP (AC units & Site works pipes)
-    hvac = calc.get("hvac") if isinstance(calc.get("hvac"), Mapping) else {}
-    split_layout = hvac.get("split_layout") if isinstance(hvac.get("split_layout"), Mapping) else {}
+    hvac = _part(calc, "hvac")
+    split_layout = _part(hvac, "split_layout")
     for u in split_layout.get("units") or ():
         if isinstance(u, Mapping):
             mark = str(u.get("mark") or u.get("id") or "CU")
@@ -307,7 +314,7 @@ def build_house_locator_context(
                     ),
                 )
 
-    sanitary = calc.get("sanitary") if isinstance(calc.get("sanitary"), Mapping) else {}
+    sanitary = _part(calc, "sanitary")
     site_works = ((sanitary.get("route_measurements") or {}).get("site_works") or {})
     if isinstance(site_works, Mapping):
         for pipe in site_works.get("pipes") or ():
@@ -444,7 +451,8 @@ def draw_house_locator(
     floor_lbl = f" · F{floor_number}" if floor_number and floor_number < 90 else (" · ROOF" if floor_number == 99 else "")
     if compact_band:
         # Horizontal split band for top header strips: left = vector mini-plan, right = badge + IDs
-        map_w = min(bw * 0.44, max(28.0, bh * 1.85))
+        # A detail for the whole house has no position, so its note takes the full card.
+        map_w = 0.0 if standard_scope_note else min(bw * 0.44, max(28.0, bh * 1.85))
         c.setStrokeColor(colors.HexColor("#CBD5E1"))
         c.setLineWidth(0.5)
         c.line(bx + map_w, by, bx + map_w, by + bh)
@@ -497,10 +505,14 @@ def draw_house_locator(
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setFont(bold, 7.0 if compact_band else 7.2)
         sx0 = txt_x if compact_band else inner_x
-        sy0 = (by + bh * 0.34) if compact_band else (inner_y + inner_h - 9.0)
+        sy0 = (by + 12.0) if compact_band else (inner_y + inner_h - 9.0)
         c.drawString(sx0, sy0, "STANDARD SCOPE" if compact_band else "รายละเอียดมาตรฐาน (STANDARD SCOPE)")
+        lines = simpleSplit(standard_scope_note, reg, 7.0, txt_w)
+        if len(lines) > 1 and compact_band:
+            raise ValueError(f"The note of sheet {sheet_no} does not fit its key plan card")
         c.setFont(reg, 7.0)
-        c.drawString(sx0, sy0 - (7.5 if compact_band else 10.0), standard_scope_note[:42 if compact_band else 68])
+        for n, line in enumerate(lines):
+            c.drawString(sx0, sy0 - 8.5 - 9.0 * n, line)
         c.restoreState()
         return {
             "sheet_no": sheet_no,

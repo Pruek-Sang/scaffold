@@ -5,6 +5,12 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/unit/test_entry_stairs.py::test_risers_add_up_to_the_height_between_ground_and_platform[0.0]",
+        "tests/unit/test_entry_stairs.py::test_risers_add_up_to_the_height_between_ground_and_platform[90.0]",
+        "tests/unit/test_entry_stairs.py::test_a_level_entry_has_no_steps_and_no_sheet",
+        "tests/unit/test_entry_stairs.py::test_every_stair_part_of_the_model_has_one_code",
+        "tests/unit/test_entry_stairs.py::test_the_entry_sheet_prints_each_level_and_size",
+        "tests/unit/test_house_locator.py::test_a_note_for_the_whole_house_is_printed_in_full",
         "tests/unit/test_house_locator.py::test_house_locator_modes_and_zero_chrome_collision",
         "tests/unit/test_house_locator.py::test_a_target_is_shown_on_its_own_floor_and_unknown_positions_are_not_guessed",
         "tests/unit/test_house_locator.py::test_dxf_house_locator_roundtrip",
