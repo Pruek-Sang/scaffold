@@ -968,6 +968,9 @@ def build_multi_storey_framing_and_load_path(
     for r in rooms:
         if str(r["id"]) in room_polys:
             room_shapes[int(floor_by_id.get(str(r.get("floor_id")), first_floor)["floor_number"])].append(room_polys[str(r["id"])])
+    bare = [int(fl["floor_number"]) for fl in sorted_floors if not beams_by_floor.get(int(fl["floor_number"]))]
+    if bare:
+        raise ValueError(f"NEEDS_ENGINEER_INPUT: floor {bare[0]} has no beam between its columns; review the room layout.")
     stairs = plan_stair_frames(architecture_geometry, beams_by_floor, columns, secondary_beam, room_shapes)
     # A half landing lies between two storeys. It carries no floor panel and no wall.
     floor_beams_of = {number: [b for b in rows if b.get("role") != "half landing"] for number, rows in beams_by_floor.items()}

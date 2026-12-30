@@ -241,6 +241,10 @@ class ConversationState:
         for field in ("parking_included_in_target_area", "parking_vehicle_height_m", "parking_ceiling_mode"):
             if field in parking:
                 self.merged_mapping["program"][field] = parking[field]
+        # The latest answer decides, so a customer can take the supported choice in a later turn.
+        for field in ("supported_stair_shape", "supported_house_level", "supported_ground_level"):
+            if field in parking:
+                self.merged_mapping["program"][field] = parking[field]
         stair_side = parking.get("stair_side")
         if stair_side in ("left", "right"):
             self.merged_mapping["program"]["stair_side"] = stair_side
@@ -304,6 +308,7 @@ class ConversationState:
             return False
         blocking_fields = {
             "ev_conflict", "direction_conflict", "site_shape", "vehicle_access_side", "supported_roof_type", "valid_roof_slope",
+            "supported_stair_shape", "supported_house_level", "supported_ground_level",
             "solar_target_load", "carport_roof_style",
             "parking_area_basis", "parking_vehicle_height_m",
         }

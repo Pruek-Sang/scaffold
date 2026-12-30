@@ -467,6 +467,8 @@
       "count": 2021,
       "inventory": "0a72af78cda5601bca544760540965c0ac3346272d7130fd83ce0a9240f4c808",
       "additions": [
+        "tests/api/test_brief_state_contract.py::test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks[12-20]",
+        "tests/api/test_brief_state_contract.py::test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks[20-30]",
         "tests/unit/test_structural_basis_register.py::test_partial_seismic_drift_prints_an_unchecked_result[missing-seismic_drift_mm]",
         "tests/unit/test_structural_basis_register.py::test_partial_seismic_drift_prints_an_unchecked_result[missing-seismic_drift_limit_mm]",
         "tests/unit/test_structural_basis_register.py::test_partial_seismic_drift_prints_an_unchecked_result[None-seismic_drift_mm]",

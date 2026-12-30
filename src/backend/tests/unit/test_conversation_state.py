@@ -801,3 +801,37 @@ def test_tall_vehicle_height_is_an_independent_required_input() -> None:
     spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
     assert spec["program"]["parking_vehicle_height_m"]["value"] == 2.35
     assert spec["architecture"]["ceiling_targets_m"] == {"living_room": 2.70, "bedroom": 2.70, "parking": 3.00}
+
+
+@pytest.mark.parametrize(("request_text", "field", "choice"), [
+    ("บันไดตัวแอล", "supported_stair_shape", "ใช้บันไดสองช่วงมีชานพัก"),
+    ("บันไดตรง", "supported_stair_shape", "ใช้บันไดสองช่วงมีชานพัก"),
+    ("บันไดวน", "supported_stair_shape", "ใช้บันไดสองช่วงมีชานพัก"),
+    ("with a spiral staircase", "supported_stair_shape", "ใช้บันไดสองช่วงมีชานพัก"),
+    ("มีชั้นลอย", "supported_house_level", "ใช้พื้นระดับเดียวในแต่ละชั้น"),
+    ("ยกพื้นสูง 60 ซม.", "supported_ground_level", "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"),
+    ("มีทางลาดเข้าบ้าน", "supported_ground_level", "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"),
+])
+def test_a_request_that_cannot_be_drawn_waits_for_a_supported_choice(request_text: str, field: str, choice: str) -> None:
+    from src.ai.nlp.conversation_state import advance_turn
+    from src.ai.rag.brief_contract import _follow_up_choices, map_brief_text
+
+    state = create_initial_state(uuid.uuid4())
+    text = f"บ้าน 2 ชั้น 3 ห้องนอน 2 ห้องน้ำ {request_text}"
+    advance_turn(state, map_brief_text(text), text)
+    assert field in state.unresolved and not state.is_ready and not state.can_generate_preliminary()
+    question = state.to_brief_result().follow_up_questions[0]
+    assert _follow_up_choices(state.unresolved, state.merged_mapping)[question] == [choice]
+
+    advance_turn(state, map_brief_text(choice), choice)
+    assert field not in state.unresolved and state.can_generate_preliminary()
+
+
+@pytest.mark.parametrize("text", [
+    "บ้าน 2 ชั้น บันไดฝั่งซ้าย", "บ้าน 2 ชั้น บันไดตรงกลางบ้าน", "บ้าน 2 ชั้น ไม่เอาบันไดวน", "บ้าน 2 ชั้น ไม่มีชั้นลอย",
+    "บ้านชั้นเดียว บันไดตรง", "บ้าน 2 ชั้น พื้นห้องน้ำต่างระดับ 5 ซม.",
+])
+def test_an_ordinary_stair_brief_is_not_held(text: str) -> None:
+    from src.ai.rag.brief_contract import map_brief_text
+
+    assert not [name for name in map_brief_text(text).unresolved if name.startswith("supported_")]
