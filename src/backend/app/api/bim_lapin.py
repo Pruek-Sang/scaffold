@@ -7,6 +7,8 @@ waiting for or modifying the 27-document batch pipeline.
 
 from __future__ import annotations
 
+import logging
+from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import UUID
 
@@ -36,6 +38,7 @@ from app.services.design_runs import get_calc_results_for_run
 from app.services.generators.artifact_render import design_run_source_time
 from app.services.house_source_ledger import _build_sanitary_ledger
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["BIM Lapin 3D Bridge"])
 _R2_ENABLED = scene_store.configured()
 
@@ -90,12 +93,52 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-    if takeoff := _viewer_takeoff(by_discipline):
+    if takeoff := await run_in_threadpool(_viewer_takeoff, by_discipline, snapshot.get("architecture_geometry")):
         scene["takeoff"] = takeoff
     return scene, project_code
 
 
-def _viewer_takeoff(by_discipline: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+def _surface_lines(geometry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Walls and roof covering as the architecture BOQ measures them, from the frozen geometry."""
+    from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+    from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
+
+    lines: list[dict[str, Any]] = []
+    try:
+        walls = wall_surface_takeoff(geometry, lineage={}) or {}
+    except (KeyError, TypeError, ValueError):
+        # A label without a quantity says that it is pending. It must not take the whole model down.
+        logger.warning("3D wall quantities unavailable", exc_info=True)
+        walls = {}
+    for row in walls.get("wall_assembly_volumes", []):
+        if row["net_volume_m3"]:
+            lines.append({"id": f"wall.volume.{row['floor_id']}", "section": "wall_volume",
+                          "floor_id": row["floor_id"], "quantity": round(row["net_volume_m3"], 3), "unit": "m3"})
+    corners: dict[str, list[tuple[int, float, float]]] = {}
+    for vertex in geometry.get("roof_plane_boundary_vertices") or []:
+        corners.setdefault(str(vertex["roof_plane_id"]), []).append(
+            (vertex["vertex_order"], float(vertex["x_m"]) * 1000.0, float(vertex["y_m"]) * 1000.0))
+    planes = [{
+        "id": plane["id"], "label": plane.get("plane_label"), "material": plane.get("material"),
+        "properties": plane.get("properties"), "source_ref": {"source_table": "bim.roof_planes", "source_id": plane["id"]},
+        "vertices": [(x, y) for _, x, y in sorted(corners.get(str(plane["id"]), []))],
+    } for plane in geometry.get("roof_planes") or []]
+    try:
+        roof = architectural_finish_takeoff(SimpleNamespace(  # type: ignore[arg-type]
+            spec_id=str(geometry.get("spec_id") or ""), spec_json={},
+            dxf_composition=SimpleNamespace(floors=[], roof=SimpleNamespace(planes=planes)),
+        ))["rows"]
+    except (KeyError, TypeError, ValueError):
+        logger.warning("3D roof quantities unavailable", exc_info=True)
+        roof = []
+    lines += [{"id": f"finish.roof.{row['source_id']}", "section": "roof_covering", "floor_id": None,
+               "quantity": round(row.get("net_geometric_area_m2") or row["area_m2"], 3), "unit": "m2"} for row in roof]
+    return lines
+
+
+def _viewer_takeoff(
+    by_discipline: dict[str, dict[str, Any]], geometry: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Quantities of the frozen takeoff for the 3D labels. No price leaves this function."""
     civil = (by_discipline.get("civil") or {}).get("civil_v2")
     register = (civil if isinstance(civil, dict) else {}).get("rebar_takeoff") or {}
@@ -108,8 +151,12 @@ def _viewer_takeoff(by_discipline: dict[str, dict[str, Any]]) -> dict[str, Any] 
     for row in register.get("rebar_rows") or []:
         # Bar rows of beams and columns do not name a storey, so they stay totals of their category.
         steel[str(row["category"])] = steel.get(str(row["category"]), 0.0) + float(row["weight_kg"])
-    lines = [{
+    lines = _surface_lines(geometry) if isinstance(geometry, dict) else []
+    lines += [{
         "id": item.get("quantity_evidence_id"), "section": item.get("section"),
+        # Masonry is the one line that the BOQ measures by storey, and its evidence ID names the storey.
+        "floor_id": (str(item["quantity_evidence_id"]).removeprefix("boq.masonry.")
+                     if str(item.get("quantity_evidence_id")).startswith("boq.masonry.") else None),
         "quantity": float(item["quantity"]), "unit": str(item["unit"]),
     } for item in (by_discipline.get("boq") or {}).get("items") or []
         if isinstance(item, dict) and item.get("quantity") is not None and item.get("unit")

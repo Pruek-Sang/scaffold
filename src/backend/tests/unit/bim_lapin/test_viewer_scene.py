@@ -236,7 +236,8 @@ def test_viewer_sends_structure_and_quantities_without_prices_or_double_counting
         ]},
     }
     takeoff = _viewer_takeoff(calculated)
-    assert _viewer_takeoff({}) is None and _viewer_takeoff({"boq": {"items": []}}) is None
+    broken = {"schema": "scaffold.architecture_geometry_snapshot/2", "roof_planes": [{"id": "r"}]}
+    assert _viewer_takeoff({}, broken) is None and _viewer_takeoff({"boq": {"items": []}}) is None
     scene = {
         "schema": "scaffold.bim_3d_scene/1", "units": "m", "coordinate_system": "WCS",
         "lineage": {"design_run_id": "r"}, "storeys": [], "walls": [],
@@ -259,7 +260,7 @@ def test_viewer_sends_structure_and_quantities_without_prices_or_double_counting
         ],
         "steel_kg": {"grade_beam": 12.31},
         # The civil line repeats the member register, so it is left out.
-        "lines": [{"id": "boq.masonry.f1", "section": "masonry", "quantity": 12.0, "unit": "m2"}],
+        "lines": [{"id": "boq.masonry.f1", "section": "masonry", "floor_id": "f1", "quantity": 12.0, "unit": "m2"}],
     }
 
 

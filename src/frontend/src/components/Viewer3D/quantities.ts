@@ -35,12 +35,14 @@ const memberGroups: Record<string, PartGroup> = {
 const sections: Record<string, [PartGroup, string]> = {
   floor_finish: ["slab", "ผิวพื้น"],
   concrete: ["slab", "คอนกรีตพื้น"],
+  wall_volume: ["wall", "เนื้อผนังสุทธิ"],
   masonry: ["wall", "ก่ออิฐ"],
   wall_head_joint: ["wall", "รอยต่อหัวผนัง"],
   doors: ["opening", "ประตู"],
   windows: ["opening", "หน้าต่าง"],
   ceiling_finish: ["ceiling", "ฝ้า"],
   fixtures: ["furniture", "สุขภัณฑ์"],
+  roof_covering: ["roof", "ผืนลาดหลังคา"],
   roofing: ["roof", "ฉนวนเหนือฝ้า"],
   wiring: ["electrical", "สายไฟ"],
   conduit: ["electrical", "ท่อร้อยสาย"],
@@ -102,10 +104,8 @@ export function groupQuantities(
   for (const line of s.takeoff?.lines ?? []) {
     const known = sections[line.section ?? ""];
     if (known?.[0] !== group) continue;
-    // Masonry is measured for each storey, and its evidence ID names the storey.
-    const owner = s.storeys.find((f) => line.id === "boq.masonry." + f.id);
-    if (floor && owner && owner.id !== floor) continue;
-    const scope = floor && owner ? "floor" : "house";
+    if (floor && line.floor_id && line.floor_id !== floor) continue;
+    const scope = floor && line.floor_id ? "floor" : "house";
     const key = [known[1], line.unit, scope].join("|");
     const row = sums.get(key);
     if (row) row.value += line.quantity;

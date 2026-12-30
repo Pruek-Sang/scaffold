@@ -207,6 +207,8 @@ export interface Scene {
     lines: {
       id: string | null;
       section: string | null;
+      /** Null for a total of the whole house. */
+      floor_id: string | null;
       quantity: number;
       unit: string;
     }[];

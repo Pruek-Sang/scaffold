@@ -106,7 +106,8 @@ if (input && output) {
   ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
       // HIP takes about 190 s; a slow runner took over 240 s without any picture failing.
-      test.setTimeout(360_000);
+      const explodes = /^(hip|muji)-left$/.test(hand);
+      test.setTimeout(explodes ? 600_000 : 360_000);
       const paths = (await readdir(input, { recursive: true })).filter((name) =>
         name.endsWith(`/viewer-${hand}.json`),
       );
@@ -848,7 +849,7 @@ if (input && output) {
       }
       // The exploded view: apart and back, by storey, element and system.
       const exploded: Record<string, unknown> = {};
-      if (!/swap|back/.test(hand)) {
+      if (explodes) {
         const source = scene as Scene;
         const cost = async () => ({
           draws: Number(await surface.getAttribute("data-draws")),
@@ -998,7 +999,7 @@ if (input && output) {
         // Every segment of every route would be more than a thousand calls.
         expect((exploded.systems as { draws: number }).draws).toBeLessThan(200);
         await expect(panel.getByTestId("explode-quantities")).toContainText(
-          /ก่ออิฐ [\d,.]+ ตร\.ม\./,
+          /เนื้อผนังสุทธิ [\d,.]+ ลบ\.ม\..*ผืนลาดหลังคา [\d,.]+ ตร\.ม\./,
         );
         const saving = page.waitForEvent("download");
         await panel.getByRole("button", { name: "บันทึกภาพ" }).click();

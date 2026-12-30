@@ -201,10 +201,34 @@ function sample(): Scene {
       ],
       steel_kg: { grade_beam: 12.5 },
       lines: [
-        { id: "boq.masonry.f1", section: "masonry", quantity: 10, unit: "m2" },
-        { id: "boq.masonry.f2", section: "masonry", quantity: 7, unit: "m2" },
-        { id: "a", section: "windows", quantity: 1, unit: "each" },
-        { id: "b", section: "new_section", quantity: 1, unit: "each" },
+        {
+          id: "boq.masonry.f1",
+          floor_id: "f1",
+          section: "masonry",
+          quantity: 10,
+          unit: "m2",
+        },
+        {
+          id: "boq.masonry.f2",
+          floor_id: "f2",
+          section: "masonry",
+          quantity: 7,
+          unit: "m2",
+        },
+        {
+          id: "a",
+          floor_id: null,
+          section: "windows",
+          quantity: 1,
+          unit: "each",
+        },
+        {
+          id: "b",
+          floor_id: null,
+          section: "new_section",
+          quantity: 1,
+          unit: "each",
+        },
       ],
     },
   };

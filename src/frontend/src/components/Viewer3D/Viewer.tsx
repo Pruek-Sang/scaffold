@@ -249,7 +249,10 @@ function Orbit({
     const next = fitCamera(
       new THREE.Box3().setFromArray(JSON.parse(fit) as number[]),
       toward,
-      size.width / size.height,
+      // A wide picture keeps both sides free for the labels.
+      (size.width < 600
+        ? size.width
+        : Math.max(size.width - 420, size.width / 2)) / size.height,
       (camera as THREE.PerspectiveCamera).fov,
     );
     camera.position.copy(next.position);

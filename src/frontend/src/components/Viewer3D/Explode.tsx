@@ -161,6 +161,8 @@ export function useExplode(
     if (!model || !named) return null;
     const rows: LabelRow[] = [];
     for (const group of partGroups) {
+      // Beside pulled systems the house is only the backdrop.
+      if (mode === "systems" && !systemGroups.includes(group)) continue;
       const totals = groupQuantities(s, group);
       let first = true;
       for (const f of model.floors) {
@@ -194,7 +196,7 @@ export function useExplode(
       }
     }
     return rows;
-  }, [model, named, s, state]);
+  }, [model, mode, named, s, state]);
   const fit = useMemo(() => {
     if (!model) return "";
     const { min, max } = explodedBox(model, state);
@@ -297,6 +299,8 @@ export function ExplodedScene({
   const { model, state, part } = view;
   useLayoutEffect(() => {
     applyExplode(model, state);
+    // A click may come before the next frame.
+    model.root.updateMatrixWorld(true);
     const mark =
       part && isShown(state, part) ? buildHighlight(part) : undefined;
     if (mark) model.root.add(mark);
