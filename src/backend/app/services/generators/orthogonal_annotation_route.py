@@ -1391,6 +1391,7 @@ def route_orthogonal_annotation(
         estimate = x_to_target[state[0]] + y_to_target[state[1]]
         heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate, 0., state))
     explored = 0
+    bend_cost = .25
     while pending:
         # Joint power routing advances on equal estimates; legacy RCP/sanitary
         # owners retain their proven path ordering.
@@ -1431,7 +1432,7 @@ def route_orthogonal_annotation(
             if not (0 <= nx < x_count and 0 <= ny < y_count):
                 continue
             length = abs(xs[nx] - xs[ix]) if next_axis == 1 else abs(ys[ny] - ys[iy])
-            candidate = cost + length + (.25 if axis and axis != next_axis else 0.)
+            candidate = cost + length + (bend_cost if axis and axis != next_axis else 0.)
             neighbor = (nx, ny, next_axis, center_origin)
             # Most neighbors already have a cheaper way in. Compare the cost
             # before the ink: a rejected step has no other effect.
@@ -1447,6 +1448,11 @@ def route_orthogonal_annotation(
             # Float accumulation must not split mathematically equal
             # estimates after rotation; only heap priority is normalized.
             estimate = candidate + (x_to_target[nx] + y_to_target[ny])
+            # A straight continuation cannot reach a different row (or column).
+            # Charge only the one inevitable turn, even if obstacles force more.
+            if goal_directed_ties and ((next_axis == 1 and ny != target[1])
+                                       or (next_axis == 2 and nx != target[0])):
+                estimate += bend_cost
             heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate,
                                      -candidate if goal_directed_ties else candidate, neighbor))
     return None

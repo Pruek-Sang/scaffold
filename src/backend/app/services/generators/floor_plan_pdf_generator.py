@@ -1126,6 +1126,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         # 2. Room Area Schedule
         room_rows: list[list[str]] = []
+        outside.record["schedule_references"] = {key: marks for key, marks in room_references.items() if marks}
         ceilings = room_ceilings(input_data)
         outside.record["ceilings"] = {str(rm.room_id): ceilings.get(str(rm.room_id), "-") for rm in floor_layout.rooms}
         floors_by_room = {str(rm.room_id): floor_code(getattr(rm, "room_type", None)) for rm in floor_layout.rooms}
@@ -1188,7 +1189,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         # 4. Wall Legend & Design Checks
         design_notes = list(outside.legend)
         if floor_level is not None:
-            design_notes.append("SL ระดับพื้นชั้นอ้างอิง (ม.) ไม่รวมการลดระดับเฉพาะห้อง")
+            design_notes.append("SL ระดับชั้นอ้างอิง (ม.) ไม่รวมพื้นลด")
         if "FFL" in wet_marks:
             design_notes.append("FFL ระดับผิวสำเร็จหน้าประตู (ม.) ดูชั้นวัสดุใน PIPE-LAYOUT")
         if "RC" in wet_marks:
@@ -1203,7 +1204,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             if ceiling_note:
                 design_notes.append(ceiling_note)
         parking_cl = spec_json.get("brief_parking_clearance")
-        if isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m"):
+        if (isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m")
+                and any(room.room_type == "parking" for room in floor_layout.rooms)):
             low_m = parking_cl.get("lowest_modeled_opening_or_ceiling_m")
             low_txt = f"{float(low_m):.2f} ม." if isinstance(low_m, (int, float)) else "รอตรวจ"
             label = "ระยะลอดโครงสร้าง" if parking_cl.get("vehicle_route") else "ช่องเปิดต่ำสุด"
@@ -1523,18 +1525,19 @@ class FloorPlanPDFGenerator(BaseGenerator):
         body = (left + 2.0, bottom, right - 2.0, rule - 1.5)
         items = [*notes, *extra]
 
-        def fit(size: float) -> tuple[int, list[tuple[float, float, str]]]:
+        def fit(size: float, *, pack_legend: bool = False) -> tuple[int, list[tuple[float, float, str]]]:
             # Sarabun spans about 1.30 em including the Thai marks and descenders.
             leading = 1.36 * size
             placed: list[tuple[float, float, str]] = []
             count = 0
+            pending = sorted(extra, key=lambda text: -stringWidth(text, font, size)) if pack_legend else []
             for band in (body, below_plan, beside_scale):
                 x, low, end, high = band
                 width = end - x
                 if width <= 0 or high - low < leading or (band is body and heading < 10.0):
                     continue
                 lines: list[str] = []
-                for item in items[count:]:
+                for item in (notes if pack_legend else items)[count:]:
                     label = f"• {item}"
                     # Share long rows below the drawing, but keep a wrapped note in one box.
                     if (lines and band is not body
@@ -1547,11 +1550,31 @@ class FloorPlanPDFGenerator(BaseGenerator):
                             break
                         lines.extend(wrapped)
                     count += 1
+                # Once all setting-out notes are placed, fit independent legend entries
+                # by measured width. Keep each entry intact, including its bullet.
+                if pack_legend and count >= len(notes):
+                    while pending and (len(lines) + 1) * leading <= high - low:
+                        row = ""
+                        for item in pending.copy():
+                            candidate = f"{row}   • {item}" if row else f"• {item}"
+                            if stringWidth(candidate, font, size) <= width:
+                                row = candidate
+                                pending.remove(item)
+                                count += 1
+                        if not row:
+                            break
+                        lines.append(row)
                 placed.extend((x, high - 1.10 * size - i * leading, line) for i, line in enumerate(lines))
             return count, placed
 
         size = max(10.0, font_size)
         count, rows = fit(size)
+        if count < len(items):
+            for trial in (size, 10.0):
+                packed_count, packed_rows = fit(trial, pack_legend=True)
+                if packed_count == len(items):
+                    size, count, rows = trial, packed_count, packed_rows
+                    break
         if count < len(items) and size > 10.0:
             compact_count, compact_rows = fit(10.0)
             if compact_count > count:

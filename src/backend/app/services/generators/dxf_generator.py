@@ -4286,6 +4286,9 @@ class DXFGenerator(BaseGenerator):
             frozen_parapet_solids,
         )
 
+        from app.services.generators.terrace_projection import terrace_parts
+
+        guards = terrace_parts(input_data.spec_json) if (include_sections or include_elevations) and composition else []
         parapets = frozen_parapet_solids(input_data) if (include_sections or include_elevations) and composition else []
         if include_sections and composition and composition.section_lines:
             section_views = draw_section_views(
@@ -4303,6 +4306,7 @@ class DXFGenerator(BaseGenerator):
                 stair_body_sources=section_stair_body_sources(input_data),
                 grid_sources=section_grid_sources(input_data.spec_json),
                 parapet_solids=parapets,
+                guards=guards,
                 foundation_sources=section_foundation_sources(input_data.spec_json),
                 dimension_grids=section_dimension_grids(input_data.spec_json),
             )
@@ -4323,6 +4327,7 @@ class DXFGenerator(BaseGenerator):
                 stair_shafts=composition.stair_sources,
                 frame_reports=assessed,
                 parapet_solids=parapets,
+                guards=guards,
             )
             views.extend(elevation_views)
 

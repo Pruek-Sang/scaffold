@@ -95,6 +95,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
+from app.services.generators.terrace_projection import terrace_elevation, terrace_parts, visible_arcs
 from shapely.geometry import LineString, MultiPoint, Polygon, box
 from shapely.ops import unary_union
 
@@ -726,16 +727,28 @@ class ElevationGenerator(BaseGenerator):
                     cy = (origin_z + (bottom + top) / (2 * scale)) * mm
                     canvas.saveState()
                     canvas.setStrokeGray(.15)
-                    canvas.setLineWidth(.35 * mm)
-                    canvas.circle(cx, cy, radius * mm / scale, stroke=1, fill=0)
+                    radii = [(radius, .35)]
                     if detail is not None:
-                        inside = radius - float(detail.profile["frame_face_mm"])
-                        if inside > 0:
-                            canvas.setLineWidth(.18 * mm)
-                            canvas.circle(cx, cy, inside * mm / scale, stroke=1, fill=0)
+                        radii.append((radius - float(detail.profile["frame_face_mm"]), .18))
+                    for r, weight in radii:
+                        if r <= 0:
+                            continue
+                        canvas.setLineWidth(weight * mm)
+                        size = r * mm / scale
+                        for start, end in visible_arcs((left + right) / 2, (bottom + top) / 2, r, visible_host):
+                            if (start, end) == (0., 360.):
+                                canvas.circle(cx, cy, size, stroke=1, fill=0)
+                            else:
+                                canvas.arc(cx-size, cy-size, cx+size, cy+size, start, end-start)
                     canvas.restoreState()
                 inventory.append({"opening_id": opening_id, "floor_id": str(floor.floor_id),
                                   "host_wall_id": str(opening["host_wall_segment_id"])})
+        canvas.saveState()
+        for part, region in terrace_elevation(terrace_parts(source.spec_json), facade):
+            canvas.setStrokeGray(.45 if part.style == "glass" else .20)
+            canvas.setLineWidth((.13 if part.style == "glass" else .25) * mm)
+            draw_region(region)
+        canvas.restoreState()
         for layer in front_roofs:
             draw_roof(layer)
         canvas.setLineWidth(.25 * mm)

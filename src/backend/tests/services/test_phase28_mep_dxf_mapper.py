@@ -3615,9 +3615,12 @@ async def test_dxf_xdata_reconciles_with_calculation_models() -> None:
 
 
 @pytest.mark.asyncio
-async def test_discipline_package_projects_one_source_model_without_cross_discipline_leakage(tmp_path: Path) -> (
-    None
-):
+async def test_discipline_package_projects_one_source_model_without_cross_discipline_leakage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # This case verifies the DXF-only release. Native companions are exercised
+    # separately in test_native_cad_inventory, even on CADCraft workstations.
+    monkeypatch.delenv("SCAFFOLD_NATIVE_DWG", raising=False)
     input_data = await _input_from_spec(_three_phase_spec())
     topology, _panel = build_electrical_models(input_data)
     route_model = build_sanitary_route_model(input_data)

@@ -212,6 +212,8 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         if "SECTION_STAIR_SURFACE" in markers:
             canvas.setStrokeColor(ACCENT_NAVY)
             canvas.setLineWidth(.38 * mm)
+        if "SECTION_TERRACE_GUARD" in markers:
+            canvas.setLineWidth((.13 if "part=glass" in markers else .25) * mm)
         if "SECTION_BEAM" in markers:
             canvas.setLineWidth(.35 * mm)
         if markers & {"SECTION_PEDESTAL", "SECTION_PILE"}:
@@ -344,6 +346,8 @@ def draw_canonical_section_pdf(
     from app.services.generators.section_foundations import section_foundation_sources
     from app.services.generators.stair_presentation import section_stair_body_sources
 
+    from app.services.generators.terrace_projection import terrace_parts
+
     assembler = CompositeAssembler()
     views = draw_section_views(assembler.msp, composition.floors, composition.roof, composition.footings,
         composition.section_lines, offset_x=0., offset_y=0., audit_tag=audit_tag,
@@ -353,7 +357,7 @@ def draw_canonical_section_pdf(
         grid_sources=section_grid_sources(source.spec_json),
         foundation_sources=section_foundation_sources(source.spec_json),
         dimension_grids=section_dimension_grids(source.spec_json),
-        parapet_solids=frozen_parapet_solids(source))
+        parapet_solids=frozen_parapet_solids(source), guards=terrace_parts(source.spec_json))
     if len(views) != len(composition.section_lines) or len({v.layout_name for v in views}) != len(views):
         raise ValueError("A6: incomplete or duplicate canonical section cuts")
 
@@ -500,9 +504,12 @@ def draw_canonical_section_pdf(
 
         # Bottom-left Section Notes card + exact 5m scale bar
         canvas.saveState()
+        guard_codes = sorted({tag.partition("=")[2] for row in entities if "SECTION_TERRACE_GUARD" in _tags(row)
+                              for tag in _tags(row) if tag.startswith("guard_code=")})
         note_rows = [
             "PRELIMINARY - NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม",
-            "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m",
+            "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m"
+            + (f" · ราวระเบียง {', '.join(guard_codes)}" if guard_codes else ""),
             f"สถานะ: {humanize_warning(status)} ({status_th})"
             + (" · บ้านชั้นเดียว ไม่มีบันได (single storey, no stair)" if len(composition.floors) == 1 else ""),
         ]

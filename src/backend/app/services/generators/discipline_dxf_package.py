@@ -606,6 +606,7 @@ def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
         "power_plan": "PWR",
         "site_plan": "SITE",
         "roof_plan": "ROOF",
+        "civil_v2_ring_plan": "ROOF",
     }.get(sheet.model_kind)
     if (sheet.model_kind == "lighting_rcp" and sheet.rcp_annotation_mode == "full_detail"
             and _required_viewport_policy(sheet).oversize_fallback == "full_floor_rcp_detail"):
@@ -6972,7 +6973,8 @@ def _draw_structural_v2(
               for name in ("S-FOOT", "S-COLS", "S-BEAM", "S-GRID", "S-ANNO")}
     start = len(list(modelspace))
     ground = int(source["ground_floor"])
-    floor = sheet.floor_number if sheet.model_kind == "civil_v2_beam_plan" else ground
+    roof = sheet.model_kind == "civil_v2_ring_plan"
+    floor = ground if sheet.model_kind == "foundation_preliminary" else sheet.floor_number
 
     def outline(layer: str, marker: str, xy: Sequence[tuple[float, float]], extra: tuple[str, ...]) -> None:
         entity = modelspace.add_lwpolyline(xy, close=True, dxfattribs={"layer": layers[layer]})
@@ -6993,8 +6995,8 @@ def _draw_structural_v2(
                    height=165.0, base_layer="S-ANNO", marker="STRUCTURAL_FOOTING_LABEL",
                    sheet=sheet, discipline="structural", extra=identity)
 
-    for row in _rows(source.get("beams")):
-        if floor != row["floor_number"]:
+    for row in _rows(source.get("ring_beams" if roof else "beams")):
+        if not roof and floor != row["floor_number"]:
             continue
         x1, y1, x2, y2, width = (float(row[key]) for key in
                                 ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm", "width_mm"))
@@ -7002,7 +7004,23 @@ def _draw_structural_v2(
         normal_x, normal_y = -(y2 - y1) * width / (2.0 * length), (x2 - x1) * width / (2.0 * length)
         corners = [(x1 + normal_x, y1 + normal_y), (x2 + normal_x, y2 + normal_y),
                    (x2 - normal_x, y2 - normal_y), (x1 - normal_x, y1 - normal_y)]
-        beam_identity = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}", f"floor_number={floor}")
+        beam_identity = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}")
+        if roof:
+            beam_identity += (f"top_z_mm={row['top_z_mm']}", f"depth_mm={row['depth_mm']}")
+            outline("S-BEAM", "STRUCTURAL_RING_SOURCE", corners, beam_identity)
+            # Keep the code parallel to the span, clear of both the grid and the beam.
+            angle = math.atan2(y2 - y1, x2 - x1)
+            if angle > math.pi / 2 or angle <= -math.pi / 2:
+                angle += math.pi if angle < 0 else -math.pi
+            offset = width / 2 + 90.0
+            anchor = ((x1 + x2) / 2 - offset * math.sin(angle), (y1 + y2) / 2 + offset * math.cos(angle))
+            label = _draw_text(document, modelspace, str(row["code"]), anchor, height=155.0,
+                               base_layer="S-ANNO", marker="STRUCTURAL_RING_LABEL",
+                               sheet=sheet, discipline="structural", extra=beam_identity)
+            label.dxf.rotation = math.degrees(angle)
+            label.set_placement(Vec2(*anchor), align=TextEntityAlignment.CENTER)
+            continue
+        beam_identity += (f"floor_number={floor}",)
         outline("S-BEAM", "STRUCTURAL_BEAM_SOURCE", corners, beam_identity)
         if floor != ground:
             # DXF TEXT begins at the insertion point. Place it on the positive
@@ -7148,7 +7166,7 @@ def _render_discipline(
         if direct is None and sheet.model_kind == "civil_v2_detail":
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
             direct = _draw_member_details(document, modelspace, sheet, structural_v2)
-        if direct is None and sheet.model_kind == "civil_v2_beam_plan":
+        if direct is None and sheet.model_kind in {"civil_v2_beam_plan", "civil_v2_ring_plan"}:
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
             direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2,
                                          audit_tag=audit_tag)

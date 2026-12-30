@@ -15,6 +15,7 @@ from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
 )
+from app.services.generators.finish_detail_sheets import draw_finish_sheets, finish_register
 from app.services.generators.open_area_sheets import draw_open_area_sheets
 from app.services.generators.opening_detail_sheets import draw_opening_plans
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -184,10 +185,15 @@ class OpeningDetailSheetGenerator(BaseGenerator):
             sides = [hands[key] for key in group["ids"] if key in hands]
             if sides:
                 group["hands"] = f"มือบาน: ซ้าย {sides.count('left')} · ขวา {sides.count('right')}"
-        # The numbered plans come last, so the pages before them keep their numbers.
+        finishes = finish_register(geometry, input_data.spec_json or {}, numbered) if composition is not None else []
+        # Keep the existing card, deck, stair and numbered opening references stable.
         frames = any(r["type"] in {"door", "window"} and r["face"] and r["section"] for r in numbered)
         total_pages = (len(chunks) + len(decks) + len(utilities) + len(stairs)
                        + len({r["floor"] for r in numbered}) + int(frames))
+        first_finish_page = total_pages + 1
+        total_pages += sum(math.ceil(len(r["faces"]) / 4) for r in finishes)
+        total_pages += sum(math.ceil(sum(r["floor"] == f for r in finishes) / 12)
+                           for f in {r["floor"] for r in finishes})
 
         for p_idx, chunk in enumerate(chunks, 1):
             if p_idx > 1:
@@ -269,6 +275,9 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         plan_pages = draw_opening_plans(
             c, page_size, audit_tag, numbered, geometry.get("walls") or [], project_name=input_data.project_name,
             project_code=input_data.project_code, first_page=len(chunks) + len(details) + len(stair_pages) + 1)
+        finish_pages = draw_finish_sheets(
+            c, page_size, audit_tag, finishes, project_name=input_data.project_name,
+            project_code=input_data.project_code, first_page=first_finish_page)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -287,6 +296,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 **({"open_area_details": details} if details else {}),
                 **({"stair_details": stair_pages} if stair_pages else {}),
                 **({"opening_plans": plan_pages} if plan_pages else {}),
+                **({"finish_sheets": finish_pages} if finish_pages else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),
