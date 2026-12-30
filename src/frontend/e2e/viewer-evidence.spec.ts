@@ -16,6 +16,7 @@ import {
   applyView,
   buildModel,
   disposeModel,
+  resolvePickedElement,
 } from "../src/components/Viewer3D/model";
 import {
   applyExplode,
@@ -849,7 +850,81 @@ if (input && output) {
       }
       // The exploded view: apart and back, by storey, element and system.
       const exploded: Record<string, unknown> = {};
-      if (explodes) {
+      if (!explodes) {
+        // Without pictures: the parts of this version move the same way, and a
+        // ray on every moved part still finds its own ID.
+        const measured = buildModel(scene as Scene);
+        const copy = buildExploded(scene as Scene, measured);
+        const top = copy.floors.at(-1)!.id;
+        const ray = new Raycaster();
+        for (const mode of ["floor", "element", "systems"] as const) {
+          applyExplode(copy, {
+            mode,
+            amount: 1,
+            groups: new Set(partGroups),
+            floor: "",
+            wall: "up",
+            section: false,
+            cut: 0,
+            neutral: false,
+          });
+          copy.root.updateMatrixWorld(true);
+          for (const { position, userData } of copy.meshes) {
+            const { group, floor } = userData;
+            if (mode === "systems") {
+              const side =
+                group === "electrical" || group === "water"
+                  ? 1
+                  : group === "communication" || group === "drain"
+                    ? -1
+                    : 0;
+              if (side) expect(Math.sign(position.x)).toBe(side);
+              if (!systemGroups.includes(group))
+                expect(position.length()).toBe(0);
+            } else {
+              if (group !== "outside" && !systemGroups.includes(group))
+                expect([position.x, position.y]).toEqual([0, 0]);
+              if (group === "base") expect(position.z).toBeLessThan(0);
+              if (group === "roof") expect(position.z).toBeGreaterThan(0);
+              if (mode === "floor" && group === "wall" && floor === top)
+                expect(position.z > 0).toBe(copy.floors.length > 1);
+            }
+          }
+          const missed = copy.parts.filter((part) =>
+            part.pieces.every(({ mesh, start, count }) => {
+              const a = mesh.geometry.getAttribute("position").array;
+              // The largest face, so that a sliver does not decide.
+              let best = 0;
+              const spot = new Vector3();
+              const normal = new Vector3();
+              for (let i = start; i < start + count; i++) {
+                const [p, q, r] = [0, 3, 6].map((j) =>
+                  new Vector3().fromArray(a, i * 9 + j),
+                ) as [Vector3, Vector3, Vector3];
+                const n = q.clone().sub(p).cross(r.clone().sub(p));
+                if (n.length() <= best) continue;
+                best = n.length();
+                normal.copy(n).normalize();
+                spot.copy(p).add(q).add(r).divideScalar(3);
+              }
+              if (!best) return true;
+              spot.add(mesh.position);
+              ray.set(
+                spot.clone().addScaledVector(normal, 1e-3),
+                normal.clone().negate(),
+              );
+              return !ray
+                .intersectObject(mesh, false)
+                .filter((h) => h.distance < 2e-3)
+                .some((h) => resolvePickedElement(h)?.id === part.id);
+            }),
+          );
+          expect(missed.map((p) => p.id)).toEqual([]);
+        }
+        exploded.withoutPictures = copy.parts.length;
+        disposeExploded(copy);
+        disposeModel(measured);
+      } else {
         const source = scene as Scene;
         const cost = async () => ({
           draws: Number(await surface.getAttribute("data-draws")),
@@ -999,7 +1074,7 @@ if (input && output) {
         // Every segment of every route would be more than a thousand calls.
         expect((exploded.systems as { draws: number }).draws).toBeLessThan(200);
         await expect(panel.getByTestId("explode-quantities")).toContainText(
-          /เนื้อผนังสุทธิ [\d,.]+ ลบ\.ม\..*ผืนลาดหลังคา [\d,.]+ ตร\.ม\./,
+          /ผนังถอดจากแบบ [\d,.]+ ลบ\.ม\..*หลังคาถอดจากแบบ [\d,.]+ ตร\.ม\./,
         );
         const saving = page.waitForEvent("download");
         await panel.getByRole("button", { name: "บันทึกภาพ" }).click();

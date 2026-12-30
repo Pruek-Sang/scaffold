@@ -252,7 +252,7 @@ function Orbit({
       // A wide picture keeps both sides free for the labels.
       (size.width < 600
         ? size.width
-        : Math.max(size.width - 420, size.width / 2)) / size.height,
+        : Math.max(size.width - 456, size.width / 2)) / size.height,
       (camera as THREE.PerspectiveCamera).fov,
     );
     camera.position.copy(next.position);

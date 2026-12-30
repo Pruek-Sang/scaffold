@@ -665,7 +665,7 @@ export function layoutLabels(
   height: number,
 ) {
   const narrow = width < 600;
-  const box = { width: narrow ? 112 : 196, height: narrow ? 20 : 36 };
+  const box = { width: narrow ? 112 : 214, height: narrow ? 20 : 36 };
   const pad = 6;
   const top = narrow ? 64 : 52;
   const bottom = height - 8;

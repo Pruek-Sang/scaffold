@@ -35,14 +35,15 @@ const memberGroups: Record<string, PartGroup> = {
 const sections: Record<string, [PartGroup, string]> = {
   floor_finish: ["slab", "ผิวพื้น"],
   concrete: ["slab", "คอนกรีตพื้น"],
-  wall_volume: ["wall", "เนื้อผนังสุทธิ"],
+  // Measured from the frozen drawing. The BOQ stored in the run has no such row.
+  wall_volume: ["wall", "ผนังถอดจากแบบ"],
   masonry: ["wall", "ก่ออิฐ"],
   wall_head_joint: ["wall", "รอยต่อหัวผนัง"],
   doors: ["opening", "ประตู"],
   windows: ["opening", "หน้าต่าง"],
   ceiling_finish: ["ceiling", "ฝ้า"],
   fixtures: ["furniture", "สุขภัณฑ์"],
-  roof_covering: ["roof", "ผืนลาดหลังคา"],
+  roof_covering: ["roof", "หลังคาถอดจากแบบ"],
   roofing: ["roof", "ฉนวนเหนือฝ้า"],
   wiring: ["electrical", "สายไฟ"],
   conduit: ["electrical", "ท่อร้อยสาย"],
