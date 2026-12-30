@@ -139,6 +139,7 @@ class _PathOptions(_BudgetOptions, total=False):
     parallel_clearance_mm: float
     source_outline: CircularAnnotationSource
     goal_directed_ties: bool
+    estimate_bends: bool
     landing_exit: Point
 
 
@@ -802,6 +803,7 @@ def route_orthogonal_annotations(
         return route_orthogonal_annotation(anchors, target, bounds=bounds,
             obstacles=obstacle_bounds, clearance_mm=clearance_mm, circular_obstacles=circles,
             search_budget=search_budget, source_id=source_id, goal_directed_ties=True,
+            estimate_bends=repair_future_conflicts,
             source_outline=source_outline,
             parallel_obstacles=parallel_obstacles, parallel_clearance_mm=leader_trunk_tolerance_mm,
             **({"landing_exit": exit_point} if exit_point is not None else {}))
@@ -862,6 +864,7 @@ def route_orthogonal_annotations(
                 route_options["source_id"] = row.source_id
             if repair_future_conflicts:
                 route_options["goal_directed_ties"] = True
+                route_options["estimate_bends"] = True
             if target != row.landing:
                 route_options["landing_exit"] = row.landing
             route = route_orthogonal_annotation(row.anchors, target, bounds=bounds,
@@ -1202,6 +1205,7 @@ def route_orthogonal_annotation(
     parallel_obstacles: Sequence[Bounds] = (),
     parallel_clearance_mm: float = .01,
     goal_directed_ties: bool = False,
+    estimate_bends: bool = False,
     search_budget: AnnotationSearchBudget | None = None, source_id: str = "",
 ) -> tuple[Point, ...] | None:
     """Find a short rectilinear route from an actual source edge to its label.
@@ -1221,7 +1225,7 @@ def route_orthogonal_annotation(
                    for x0, y0, x1, y1 in parallel_obstacles)):
         raise ValueError("Invalid parallel annotation ink obstacle")
     _validate_source_anchors((departure_entry,) if departure_entry is not None else anchors, source_outline)
-    if not isinstance(goal_directed_ties, bool):
+    if not isinstance(goal_directed_ties, bool) or not isinstance(estimate_bends, bool):
         raise ValueError("Invalid paper annotation search policy")
     if departure_entry is not None:
         _validate_route_geometry((), departure_entry, bounds, (), clearance_mm)
@@ -1450,8 +1454,8 @@ def route_orthogonal_annotation(
             estimate = candidate + (x_to_target[nx] + y_to_target[ny])
             # A straight continuation cannot reach a different row (or column).
             # Charge only the one inevitable turn, even if obstacles force more.
-            if goal_directed_ties and ((next_axis == 1 and ny != target[1])
-                                       or (next_axis == 2 and nx != target[0])):
+            if estimate_bends and ((next_axis == 1 and ny != target[1])
+                                   or (next_axis == 2 and nx != target[0])):
                 estimate += bend_cost
             heapq.heappush(pending, (round(estimate, 9) if goal_directed_ties else estimate,
                                      -candidate if goal_directed_ties else candidate, neighbor))

@@ -8,7 +8,7 @@ def test_goal_directed_dense_leaders_keep_the_shortest_single_bend_path():
         budget = AnnotationSearchBudget(max_expansions=500)
         result = route_orthogonal_annotation(
             ((10., 10.),), end, bounds=(0., 0., 100., 100.), obstacles=obstacles,
-            goal_directed_ties=True, search_budget=budget,
+            goal_directed_ties=True, estimate_bends=True, search_budget=budget,
         )
         assert result in (((10., 10.), (10., end[1]), end), ((10., 10.), (end[0], 10.), end))
         assert 0 < budget.expansions < 500
