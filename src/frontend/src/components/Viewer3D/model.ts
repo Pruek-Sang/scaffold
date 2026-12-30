@@ -90,6 +90,7 @@ export const pipeTints: Record<string, string> = {
   drain: "#00866b",
   soil: "#5a4632",
   vent: "#c27a3a",
+  storm: "#5b6fb5",
 };
 const inWall = new Set(["lintel", "sill_beam", "lintel_post"]);
 const mep = new Set([

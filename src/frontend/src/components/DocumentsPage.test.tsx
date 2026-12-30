@@ -443,7 +443,7 @@ describe("DocumentsPage", () => {
     const cadSet = screen.getByRole("region", { name: "CAD Set" });
     for (const title of [
       "Cover & Drawing Index",
-      "Door & Window Details",
+      "Doors, Windows & Stairs",
       "Cutaway Plans & Stair Diagram",
       "Stiffener Column & Lintel Details",
       "BIM Model (IFC4)",

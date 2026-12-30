@@ -40,7 +40,7 @@ def bind_routes(
             values = [node.get(k) for k in ("x_m", "y_m", "level_m")]
             if node.get("level_out_m") is not None:
                 values.append(node["level_out_m"])
-            if (node.get("system") not in ("supply", "drain", "vent")
+            if (node.get("system") not in ("supply", "drain", "vent", "storm")
                     or not all(type(v) in (float, int) and math.isfinite(v) for v in values)):
                 raise ValueError(f"Invalid site anchor {key}")
             anchors[key] = {**node, "floor_id": storeys[0]["id"], "design_run_id": run_id}

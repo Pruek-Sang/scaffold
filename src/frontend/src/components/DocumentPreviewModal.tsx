@@ -13,6 +13,8 @@ export interface PreviewState {
   document: DocumentViewModel;
   download?: ExportDownload;
   objectUrl?: string;
+  /** The sheet to show first. */
+  page?: number;
   state: "loading" | "ready" | "error";
   textPreview?: string;
   dxfZipPreview?: DxfZipPreview;
@@ -198,6 +200,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
         const nextPreview: PreviewState = {
           document,
           download,
+          page: preview.page,
           state: "ready",
         };
 
@@ -259,7 +262,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
       isMounted = false;
       controller.abort();
     };
-  }, [document, exportId, onPreviewChange, preview.state]);
+  }, [document, exportId, onPreviewChange, preview.page, preview.state]);
 
   useEffect(() => {
     const objectUrl = preview.objectUrl;
@@ -370,6 +373,7 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
       >
         <PdfPreviewCanvas
           blob={preview.download.blob}
+          firstPage={preview.page}
           designRunId={
             preview.document.sourceContext?.design_run_id ?? undefined
           }

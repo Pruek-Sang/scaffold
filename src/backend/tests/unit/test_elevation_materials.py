@@ -224,3 +224,18 @@ def test_sheet_prints_numbers_levels_strings_and_missing_entry(scene: dict[str, 
     assert view["strings_m"]["overall"] == [8.0]
     assert view["finish_tags"].keys() == view["visible_area_m2"].keys()
     assert box(*view["hull_mm"]).bounds[0] == 0
+
+
+def test_a_terrace_guard_shows_its_frame_and_leaves_its_glass_clear() -> None:
+    floor = _floor()
+    floor.openings.append({"id": "deck", "host_wall_segment_id": "front", "room_id": "room", "properties": {},
+                           "opening_type": "opening", "opening_subtype": "terrace_open_side", "width_mm": 1500.0,
+                           "height_mm": 2400.0, "sill_height_mm": 0.0, "position_along_wall_mm": 6200.0})
+    guard = {"kind": "terrace", "code": "GR-01", "source_id": "deck", "floor_id": "f1", "height_m": 1.1,
+             "line_m": [[6.2, 0.0, 0.0], [7.7, 0.0, 0.0]], "post": {"side_mm": 50.0, "bays": 1}, "infill": {"kind": "glass"}}
+    _facade, shown = _side("SOUTH", floor, None, geometry={"ancillary_geometry": {"guards_v2": [guard]}})
+    frame = [face for face in shown if face.finish == "guard"]
+    # Two posts, a top rail and a foot rail of 50 mm around one clear pane.
+    assert {face.source for face in frame} == {"GR-01"}
+    assert sheets.finish_areas(frame)["guard"] == pytest.approx(1.5 * 1.1 - 1.4 * 1.0 + 0.0, abs=0.03)
+    assert not any(face.region.covers(box(6900, 400, 6910, 410)) for face in frame)

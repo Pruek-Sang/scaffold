@@ -28,9 +28,10 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.sanitary_site_works import grease_coordination, site_quantities, treatment_coordination
+from app.services.site_storm_drainage import PRICE_NOTE, storm_lines
 
 TEXT = 10.5
-SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "vent": "ท่ออากาศ"}
+SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "vent": "ท่ออากาศ", "storm": "น้ำฝน"}
 # The parts sheet lists these. A site plan with every code would be unreadable.
 PARTS_SHEET = {"cleanout", "soakaway_pit"}
 MISSING = {"water": "น้ำดีนอกบ้าน", "drainage": "ระบายน้ำทิ้งนอกบ้าน"}
@@ -125,7 +126,9 @@ def draw_site_works_sheet(
     header: dict[str, str], is_prelim: bool, *, sheet_number: int,
     segments: list[Any] | None = None,
 ) -> int:
-    """Draw the lot, every site pipe with its flow and the complete level and length tables."""
+    """Draw the lot, every water and drain pipe with its flow and the complete level and length tables."""
+    # Rain has a sheet of its own. Both systems on one plan would hide the codes.
+    works = {**works, **{key: [row for row in works[key] if row["system"] != "storm"] for key in ("nodes", "pipes")}}
     geometry = input_data.spec_json.get("architecture_geometry") or {}
     rows = sorted((geometry.get("ancillary_geometry") or {}).get("site_boundary_vertices") or [],
                   key=lambda row: row["vertex_order"])
@@ -340,7 +343,8 @@ def draw_site_system_views(
             for a, b in pairwise(axis):
                 c.line(*at(a), *at(b))
         labels = _Labels(c, (cx + 3, cy + 3, cx + cell_w - 3, cy + cell_h - 22))
-        points = [(at((n["x_m"], n["y_m"], n["level_m"])), n) for n in works["nodes"] if n["kind"] != "cleanout"]
+        points = [(at((n["x_m"], n["y_m"], n["level_m"])), n) for n in works["nodes"]
+                  if n["kind"] != "cleanout" and n["system"] != "storm"]
         for (px, py), node in points:
             c.setStrokeColor(sheet._system_color(node["system"]))
             c.setFillColor(white)
@@ -351,13 +355,16 @@ def draw_site_system_views(
         c.restoreState()
     cursor = x + 4
     c.setFont(get_pdf_font_name(), TEXT)
-    for system, name in (("supply", "น้ำดี"), ("drain", "น้ำทิ้ง"), ("soil", "น้ำโสโครก"), ("vent", "ท่ออากาศ")):
+    legend = [("supply", "น้ำดี"), ("drain", "น้ำทิ้ง"), ("soil", "น้ำโสโครก"), ("vent", "ท่ออากาศ")]
+    if any(pipe["system"] == "storm" for pipe in works["pipes"]):
+        legend.append(("storm", "น้ำฝน"))
+    for system, name in legend:
         c.setStrokeColor(sheet._system_color(system))
         c.setLineWidth(2.4)
         c.line(cursor, y + 12, cursor + 26, y + 12)
         c.setFillColor(INK_PRIMARY)
         c.drawString(cursor + 31, y + 8, name)
-        cursor += 104
+        cursor += 104 if len(legend) < 5 else 84
     grease = grease_coordination(works)
     if grease:
         note = "ดักไขมัน · HOLD · ตรวจรหัสซิงก์"
@@ -703,7 +710,8 @@ def site_works_sheet(book: Any, works: dict[str, Any]) -> None:
     for text in (*(treatment_lines(works) if works.get("treatment") else ()), *_coordination_notes(works),
                  *(works.get("valves") or ()),
                  *(f"ยังไม่ได้ร่าง{MISSING[k]}: {v}" for k, v in sorted(works["missing"].items())),
-                 *works["holds"]):
+                 *works["holds"], *storm_lines(works),
+                 *((PRICE_NOTE,) if (works.get("storm") or {}).get("lines") else ())):
         line((text,))
         page.merge_cells(start_row=page.max_row, end_row=page.max_row, start_column=1, end_column=8)
         page.row_dimensions[page.max_row].height = 36

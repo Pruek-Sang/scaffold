@@ -25,7 +25,12 @@
     "src/backend/tests/test_automatic_documents.py",
     "src/backend/tests/unit/test_house_locator.py",
     "src/backend/tests/unit/test_companion_assumption_and_ref29.py",
-    "src/backend/tests/unit/test_entry_stairs.py"
+    "src/backend/tests/unit/test_entry_stairs.py",
+    "src/backend/tests/unit/civil/test_stair_steel_sheets.py",
+    "src/backend/tests/unit/test_entry_elevation.py",
+    "src/backend/tests/unit/test_elevation_materials.py",
+    "src/backend/tests/unit/test_terrace_guard_alignment.py",
+    "src/backend/tests/unit/civil/test_secondary_beam_clear_spans.py"
   ],
   "full": [
     "src/backend/tests/api/test_hip_pilot.py",

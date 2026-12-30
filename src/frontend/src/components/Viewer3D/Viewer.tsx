@@ -500,7 +500,9 @@ function Plan({ s, id }: { s: Scene; id: string }) {
                 ? "#1469bd"
                 : r.system === "vent"
                   ? "#b46128"
-                  : "#007965"
+                  : r.system === "storm"
+                    ? "#5b6fb5"
+                    : "#007965"
             }
             strokeLinecap="round"
             strokeWidth=".095"

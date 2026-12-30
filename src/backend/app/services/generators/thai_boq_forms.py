@@ -108,8 +108,9 @@ def _known(values: Iterable[float | str]) -> float | str:
     return sum_thb(amounts) if amounts else PRICE_PENDING_LABEL
 
 
-def _sum_formula(cells: str, value: float | str) -> str:
-    if isinstance(value, str):
+def _sum_formula(cells: str, value: float | str, editable: bool = False) -> str:
+    """Rates that a person may clear need the guard too, so an empty group reads as pending and not as zero."""
+    if editable or isinstance(value, str):
         return f'=IF(COUNT({cells})=0,"{PRICE_PENDING_LABEL}",SUM({cells}))'
     return f"=SUM({cells})"
 
@@ -411,7 +412,7 @@ def add_thai_boq_forms(
                     projected[ref] = frozen
                     if frozen["vat_basis"] == "VAT_INCLUDED":
                         estimate_included.append(frozen["total_price_thb"])
-                        included_cells.append(f"'{PR4}'!I{row}")
+                        included_cells.append(f"N('{PR4}'!I{row})")  # A cleared rate leaves text here.
                     pending = False
             elif ref in missing:
                 if not pending:
@@ -436,17 +437,24 @@ def add_thai_boq_forms(
             if isinstance(source_url, str) and source_url.startswith("https://"):
                 detail.cell(row, 10).hyperlink = source_url
             detail.row_dimensions[row].height = max(32, 15 * math.ceil(max(len(name) / 48, len(remark) / 40)))
-            if pending:
-                # The amount appears as soon as a rate is typed in. Until then it reads as pending.
-                for col, expression in (
-                    ("F", f'IF(ISNUMBER(E{row}),ROUND(C{row}*E{row},2),"{PRICE_PENDING_LABEL}")'),
-                    ("H", f'IF(ISNUMBER(G{row}),ROUND(C{row}*G{row},2),"{PRICE_PENDING_LABEL}")'),
-                    ("I", _sum_formula(f"F{row},H{row}", PRICE_PENDING_LABEL)[1:]),
+            if pending or ref in projected:
+                # The amount appears as soon as a rate is typed in. Until then, or once cleared, it reads as pending.
+                shown: tuple[float | str, float | str, float | str] = (PRICE_PENDING_LABEL,) * 3
+                if not pending:
+                    cost, wage = line_total_thb(quantity, material), line_total_thb(quantity, labor)
+                    line = sum_thb((cost, wage))
+                    shown = (cost, wage, line)
+                    if projected[ref]["vat_basis"] == "VAT_INCLUDED":
+                        included_delta.append(sum_thb((projected[ref]["total_price_thb"], -line)))
+                for col, expression, value in (
+                    ("F", f'IF(ISNUMBER(E{row}),ROUND(C{row}*E{row},2),"{PRICE_PENDING_LABEL}")', shown[0]),
+                    ("H", f'IF(ISNUMBER(G{row}),ROUND(C{row}*G{row},2),"{PRICE_PENDING_LABEL}")', shown[1]),
+                    ("I", _sum_formula(f"F{row},H{row}", PRICE_PENDING_LABEL)[1:], shown[2]),
                 ):
                     detail[f"{col}{row}"] = "=" + expression
                     detail[f"{col}{row}"].number_format = MONEY
-                    detail_cache[f"{col}{row}"] = PRICE_PENDING_LABEL
-                amounts.append((PRICE_PENDING_LABEL, PRICE_PENDING_LABEL, PRICE_PENDING_LABEL))
+                    detail_cache[f"{col}{row}"] = value
+                amounts.append(shown)
                 continue
             part1, part2 = line_total_thb(quantity, material), line_total_thb(quantity, labor)
             combined = sum_thb((part1, part2))
@@ -456,9 +464,7 @@ def add_thai_boq_forms(
                 detail[f"{col}{row}"] = "=" + expression
                 detail[f"{col}{row}"].number_format = MONEY
                 detail_cache[f"{col}{row}"] = value
-            if frozen is not None and frozen["vat_basis"] == "VAT_INCLUDED":
-                included_delta.append(sum_thb((frozen["total_price_thb"], -combined)))
-            elif frozen is None and includes_vat(item):
+            if includes_vat(item):
                 included_delta.append(sum_thb((item["total_price_thb"], -combined)))
             amounts.append((part1, part2, combined))
         # Separate computed source-rounding differences from the physical quantity rows.
@@ -479,7 +485,7 @@ def add_thai_boq_forms(
         totals = tuple(_known(values) for values in zip(*amounts, strict=True))
         _text(detail, subtotal, 2, f"รวม {label}")
         for col, total in zip("FHI", totals, strict=True):
-            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", total)
+            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", total, bool(projected))
             detail[f"{col}{subtotal}"].number_format = MONEY
             detail_cache[f"{col}{subtotal}"] = total
         section_links.append((label, subtotal, totals))
@@ -490,7 +496,8 @@ def add_thai_boq_forms(
         values = [linked[index] for _, _, linked in section_links]
         cells = [f"{col}{row}" for _, row, _ in section_links]
         pending_section = any(isinstance(value, str) for value in values)
-        detail[f"{col}{direct}"] = (_sum_formula(",".join(cells), _known(values)) if pending_section
+        detail[f"{col}{direct}"] = (_sum_formula(",".join(cells), _known(values), bool(projected))
+                                    if pending_section or projected
                                     else "=" + "+".join(cells))
         detail[f"{col}{direct}"].number_format = MONEY
         detail_cache[f"{col}{direct}"] = _known(values)

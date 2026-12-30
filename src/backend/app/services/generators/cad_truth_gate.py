@@ -3024,9 +3024,10 @@ def _verify_elevation_dimensions(
             issues.append(f"{identity}: actual numerical glyph/text/height differs")
         horizontal = kind == "wall_span"
         lane_policy = _xdata_mapping(entity).get("dimension_lane_policy")
-        if lane_policy not in {None, "readable_wall_span"} or (lane_policy and not horizontal):
+        span_lanes = {"readable_wall_span": 10, "below_entry_steps": 20}
+        if lane_policy not in {None, *span_lanes} or (lane_policy and not horizontal):
             issues.append(f"{identity}: unknown dimension lane policy {lane_policy!r}")
-        horizontal_lane = 10 if lane_policy == "readable_wall_span" else 8
+        horizontal_lane = span_lanes.get(str(lane_policy), 8)
         offset = (0., -horizontal_lane*scale) if horizontal else (
             -16*scale if kind == "wall_height" else -8*scale, 0.)
         normal = (0., 1.) if horizontal else (-1., 0.)

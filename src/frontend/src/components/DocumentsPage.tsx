@@ -9,7 +9,7 @@ import {
   fetchDesignRunIdentity,
   packageDownloadError,
 } from "../services/scaffoldApi";
-import { FILTERS } from "./documentsCatalog";
+import { FILTERS, inFilter, STAIR_FILTER } from "./documentsCatalog";
 import { DocumentCard } from "./DocumentCard";
 import {
   DocumentPreviewModal,
@@ -18,6 +18,7 @@ import {
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
+import { StairPanel } from "./StairPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import {
   BatchStoppedError,
@@ -209,9 +210,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
             >
               {filter}
               <span aria-hidden="true" className="filter-tally">
-                {filter === "All"
-                  ? documents.length
-                  : documents.filter((d) => d.category === filter).length}
+                {documents.filter((d) => inFilter(d, filter)).length}
               </span>
             </button>
           ))}
@@ -372,6 +371,14 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 {t.retry}
               </button>
             </p>
+          )}
+          {activeFilter === STAIR_FILTER && designRunId && (
+            <StairPanel
+              documents={documents.filter((d) => inFilter(d, STAIR_FILTER))}
+              onOpen={(document, page) =>
+                setPreview({ document, page, state: "loading" })
+              }
+            />
           )}
           {filteredDocuments.length === 0 && <p role="status">{t.noMatch}</p>}
           {[

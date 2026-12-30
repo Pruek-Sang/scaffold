@@ -1415,7 +1415,7 @@ async def execute_design_run(
             from app.services.runtime_spec import apply_draft_soil, apply_regional_soil
 
             # A run created before the soil rule keeps the soil of its price selection.
-            note = apply_draft_soil(house_spec, soil_basis) if soil_basis else apply_regional_soil(house_spec, selected)
+            note = apply_draft_soil(house_spec, soil_basis) if soil_basis else apply_regional_soil(house_spec, selected or {})
             if soil_basis:
                 runtime_snapshot["draft_soil_basis"] = deepcopy(soil_basis)
             if note:
@@ -2297,6 +2297,8 @@ async def execute_design_run(
                 all_warnings.append("ยังวางอุปกรณ์ท่อนอกบ้านไม่ได้: " + " · ".join(site_works["parts"]["missing"].values()))
             if (site_works.get("soakaway") or {}).get("status") in {"HOLD", "NOT_FEASIBLE"}:
                 all_warnings.append("ปลายน้ำทิ้ง: " + site_works["soakaway"]["reason"])
+            if (site_works.get("storm") or {}).get("missing"):
+                all_warnings.append("ยังร่างท่อน้ำฝนนอกบ้านไม่ได้: " + site_works["storm"]["missing"])
             if site_works.get("meets_design_head") is False:
                 all_warnings.append("เฮดที่รวมท่อจากถังน้ำถึงบ้านเกินค่าออกแบบของปั๊ม ต้องทวนรุ่นปั๊มหรือขนาดท่อ")
         elif runtime_snapshot.get("pilot_pipe_study_version"):

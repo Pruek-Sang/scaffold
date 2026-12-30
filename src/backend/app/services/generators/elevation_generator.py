@@ -17,6 +17,7 @@ from app.services.generators.architectural_plan_geometry import (
     ELEVATION_WALL_HEAD_GRAY,
     ELEVATION_WALL_HEAD_LEGEND,
     ElevationFacade,
+    ELEVATION_SPAN_LANES,
     elevation_dimension_sources,
     elevation_facades,
     elevation_opening_spans,
@@ -44,6 +45,7 @@ from app.services.generators.elevation_material_sheets import (
     draw_material_view,
     facade_surfaces,
     ground_level,
+    entry_scene,
     model_scene,
     numbered_openings,
     opening_rows,
@@ -94,7 +96,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
-from app.services.generators.terrace_projection import terrace_elevation, terrace_parts, visible_arcs
+from app.services.generators.terrace_projection import elevation_span_policy, entry_elevation, terrace_elevation, terrace_parts, visible_arcs
 from shapely.geometry import LineString, MultiPoint, Polygon, box
 from shapely.ops import unary_union
 
@@ -248,14 +250,14 @@ class ElevationGenerator(BaseGenerator):
         canvas.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
         canvas.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
         pages = []
+        scene = model_scene(input_data) if facades else None
         for index, facade in enumerate(facades, start=1):
             if index > 1:
                 canvas.showPage()
             pages.append(self._draw_facade(canvas, input_data, floors, facade, spans,
                                            roof_models, parapets, index, 2 * len(facades), source_status, gaps,
-                                           gap_planes))
+                                           gap_planes, entry_scene(input_data, scene)))
         # One material view for each line elevation, in the same order.
-        scene = model_scene(input_data) if facades else None
         numbers = numbered_openings(floors)
         material_pages = []
         for index, facade in enumerate(facades, start=len(facades) + 1):
@@ -520,7 +522,7 @@ class ElevationGenerator(BaseGenerator):
                      facade: ElevationFacade, spans: dict[str, Any],
                      roof_models: list[_RoofModel], parapets: list[ParapetSolid],
                      index: int, count: int, status: str, gaps: list[str],
-                     gap_planes: dict[str, set[str]]) -> dict[str, Any]:
+                     gap_planes: dict[str, set[str]], entry: dict[str, Any] | None = None) -> dict[str, Any]:
         walls = []
         for floor, wall in facade.walls:
             start, end, *_ = wall_geometry(wall)
@@ -741,6 +743,11 @@ class ElevationGenerator(BaseGenerator):
             canvas.setStrokeGray(.45 if guard.style == "glass" else .20)
             canvas.setLineWidth((.13 if guard.style == "glass" else .25) * mm)
             draw_region(region)
+        steps = list(entry_elevation(entry, facade))
+        canvas.setStrokeGray(.20)
+        canvas.setLineWidth(.25 * mm)
+        for _code, _key, region in steps:
+            draw_region(region)
         canvas.restoreState()
         for layer in front_roofs:
             draw_roof(layer)
@@ -790,7 +797,7 @@ class ElevationGenerator(BaseGenerator):
             # floor keeps its overall dimension at the same height, so its ground shows on both sides only.
             lowest = min(fl.level_z_mm for fl in floors)
             wall_end = origin_x + facade.width_mm / scale
-            g_y = (origin_z + min(lowest, 0.0) / scale) * mm
+            g_y = (origin_z + min(lowest, ground_level(entry)) / scale) * mm
             stretches = ([(origin_x - 4.0, wall_end + 4.0)] if lowest <= 0
                          else [(origin_x - 22.0, origin_x - 5.0), (wall_end + 5.0, wall_end + 22.0)])
             canvas.saveState()
@@ -823,6 +830,8 @@ class ElevationGenerator(BaseGenerator):
             canvas.restoreState()
             self._text(canvas, floor_end + 6.0, ridge_y - 1.0, f"RIDGE {max_z / 1000:+.3f} m", size_mm=3.20)
         dimension_sources = elevation_dimension_sources(floors, facade)
+        span_lane = float(ELEVATION_SPAN_LANES[elevation_span_policy(
+            steps, min((floor.level_z_mm for floor in floors), default=0.0), facade.width_mm)])
         canvas.saveState()
         canvas.setStrokeGray(.05)
         canvas.setFillGray(.05)
@@ -833,7 +842,7 @@ class ElevationGenerator(BaseGenerator):
             a = (origin_x+first[0]/scale, origin_z+first[1]/scale)
             b = (origin_x+second[0]/scale, origin_z+second[1]/scale)
             horizontal = source_dimension.kind == "wall_span"
-            shift = (0., -10.) if horizontal else (-16. if source_dimension.kind == "wall_height" else -8., 0.)
+            shift = (0., -span_lane) if horizontal else (-16. if source_dimension.kind == "wall_height" else -8., 0.)
             start = (a[0]+shift[0], a[1]+shift[1])
             end = (b[0]+shift[0], b[1]+shift[1])
             canvas.line(start[0]*mm, start[1]*mm, end[0]*mm, end[1]*mm)
@@ -867,7 +876,8 @@ class ElevationGenerator(BaseGenerator):
         self._text(canvas, 306, 88, f"วัสดุ เลขบาน ระยะ ดู A2 ({index + count // 2} / {count})", 3.2)
         return {"direction": facade.direction, "scale_denominator": scale,
                 "opening_inventory": inventory,
-                "dimension_inventory": [row.proof_entry() for row in dimension_sources]}
+                "dimension_inventory": [row.proof_entry() for row in dimension_sources],
+                **({"entry_stairs": [code for code, _key, _region in steps]} if steps else {})}
 
     @staticmethod
     def _draw_elevation_grid_bubbles(
