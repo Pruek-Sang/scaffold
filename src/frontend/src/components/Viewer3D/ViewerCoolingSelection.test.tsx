@@ -261,10 +261,16 @@ it("pulls the house apart, picks a moved part and puts everything back", async (
       ),
     slow,
   );
+  const receiver = () =>
+    drawn.scene.getObjectByName("shadow-receiver") as THREE.Mesh;
+  const plane = receiver().geometry;
+  const wasVisible = receiver().visible;
   const toggle = screen.getByRole("button", { name: "แยกชิ้นงาน" });
   fireEvent.click(toggle);
   const parts = () => drawn.scene.getObjectByName("exploded");
   await waitFor(() => expect(parts()).toBeDefined(), slow);
+  expect(receiver().visible).toBe(false);
+  expect(receiver().geometry).toBe(plane);
   // The wall would cover the unit, and systems start switched off by storey.
   for (const group of ["wall", "cooling"])
     fireEvent.click(document.querySelector(`[data-part-group="${group}"]`)!);
@@ -306,6 +312,8 @@ it("pulls the house apart, picks a moved part and puts everything back", async (
   }
   fireEvent.click(toggle);
   await waitFor(() => expect(parts()).toBeUndefined(), slow);
+  expect(receiver().visible).toBe(wasVisible);
+  expect(receiver().geometry).toBe(plane);
   expect(document.querySelector(".bim-labels")).toBeNull();
 }, 30_000);
 
