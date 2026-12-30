@@ -492,6 +492,13 @@
       "count": 2021,
       "inventory": "0a72af78cda5601bca544760540965c0ac3346272d7130fd83ce0a9240f4c808",
       "additions": [
+        "tests/unit/test_design_checks.py::test_a_service_door_above_the_ground_needs_steps[no-steps]",
+        "tests/unit/test_design_checks.py::test_a_service_door_above_the_ground_needs_steps[steps]",
+        "tests/unit/test_design_checks.py::test_a_service_door_above_the_ground_needs_steps[level]",
+        "tests/unit/test_design_checks.py::test_a_flush_door_to_an_open_room_is_named[parking]",
+        "tests/unit/test_design_checks.py::test_a_flush_door_to_an_open_room_is_named[terrace]",
+        "tests/unit/test_design_checks.py::test_a_flush_door_to_an_open_room_is_named[sill]",
+        "tests/unit/test_design_checks.py::test_a_flush_door_to_an_open_room_is_named[indoors]",
         "tests/api/test_brief_state_contract.py::test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks[12-20]",
         "tests/api/test_brief_state_contract.py::test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks[20-30]",
         "tests/unit/test_elevation_materials.py::test_a_terrace_guard_shows_its_frame_and_leaves_its_glass_clear",
