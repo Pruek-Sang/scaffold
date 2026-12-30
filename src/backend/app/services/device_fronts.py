@@ -1,4 +1,4 @@
-"""Free wall in front of the switches, outlets and exhaust fans of one Run, so that no water pipe stands there.
+"""Free wall in front of the switches, outlets, exhaust fans and shower heaters of one Run, so that no water pipe stands there.
 
 The devices are placed before the pipes, and the conduits are routed around the pipes afterwards. A pipe
 down a wall therefore moves aside for a device. Where no other path exists the pipe stays and is named.
@@ -32,7 +32,11 @@ def _space(size: Mapping[str, Any], wide: str, tall: str, depth: float) -> tuple
 
 
 _PLATE = _space(PRELIMINARY_PLATE_MM, "width_mm", "height_mm", 0.30)
-SPACES_M = {
+# A shower heater hangs beside the pipes of its shower. It keeps the width of a plate at its anchor and the
+# conduit above it, up to the ceiling. This is not the size of its body, which the manual in use does not give here.
+_HEATER = (_PLATE[0], _PLATE[1], WALL_HALF_M + 0.15, 1.40)
+SPACES_M: dict[str, tuple[float, ...]] = {
+    "water_heater": _HEATER,
     "switch": _PLATE, "receptacle": _PLATE,
     "ventilation_fan": _space(FAN["size_mm"], "width", "height", FAN["size_mm"]["depth"] / 1000 + HAND_M),
 }
@@ -55,14 +59,14 @@ def device_fronts(
         if length < 1e-9:
             continue
         nx, ny = nx / length, ny / length
-        half, tall, deep = space
+        half, tall, deep, *above = space
         z = levels[str(floor)] + float(height)
         rows.append({
             "id": str(device.id), "label": device.label, "type": device.device_type,
             "polygon_m": [[device.x_m + a * nx - b * ny, device.y_m + a * ny + b * nx]
                           for a, b in ((-WALL_OFFSET_M, -half), (deep - WALL_OFFSET_M, -half),
                                        (deep - WALL_OFFSET_M, half), (-WALL_OFFSET_M, half))],
-            "z_bottom_m": z - tall, "z_top_m": z + tall,
+            "z_bottom_m": z - tall, "z_top_m": z + (above[0] if above else tall),
         })
     return rows
 

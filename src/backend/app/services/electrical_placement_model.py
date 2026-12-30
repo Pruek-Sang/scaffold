@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 _PRELIMINARY_SWITCH_SEPARATION_M = 0.4
 # Wall devices sit 165 mm or more from the axis, so a nearer leaf stands in front of them.
 _OPEN_LEAF_COVER_MM = 300.
+# A shower heater hangs this far beside the spray and at most this far from the tap, so that one short hose joins them.
+_HEATER_DRY_M = 0.10
+_HEATER_REACH_M = 1.50
 # A 70 mm switch plate with 60 mm left on each side for the door and window frames.
 _LATCH_PIER_MIN_M = 0.19
 
@@ -120,6 +123,54 @@ def _off_the_pipes(
     from shapely.geometry import Point
 
     return [point for point in points if not any(zone.covers(Point(point)) for zone in zones)]
+
+
+def _heater_beside_shower(
+    candidates: Sequence[tuple[tuple[float, float], dict[str, Any]]], walls_by_id: Mapping[str, dict[str, Any]],
+    taps: Sequence[tuple[float, float]], sprays: Sequence[BaseGeometry], occupied: Sequence[tuple[float, float]],
+    zones: Sequence[BaseGeometry],
+) -> tuple[tuple[float, float], dict[str, Any]] | None:
+    """Return a free place on the wall that carries the shower tap.
+
+    Outside the spray it is the nearest one. Where a door, a window or a pipe takes the rest of that wall, it is the
+    place in the shower farthest from the tap. That place is marked, because it needs a splash-proof unit.
+    """
+    from shapely.geometry import LineString, Point
+
+    rows = []
+    for point, props in candidates:
+        wall = walls_by_id[props["host_wall_segment_id"]]
+        axis = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])),
+                           (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        # The tap stands on the finished face, so it is half a wall and the finish away from the axis.
+        near = [math.dist(point, tap) for tap in taps
+                if axis.distance(Point(tap)) <= float(wall.get("thickness_m") or 0.15) / 2 + 0.05]
+        if (not near or min(near) > _HEATER_REACH_M
+                or any(math.dist(point, other) < _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)
+                or not _off_the_pipes([point], zones)):
+            continue
+        dry = all(spray.distance(Point(point)) >= _HEATER_DRY_M for spray in sprays)
+        reach = round(min(near), 4)
+        rows.append((not dry, reach if dry else -reach, point, {
+            **props, "shower_wall_review": {"tap_distance_m": reach, "in_spray_zone": not dry}}))
+    return min(rows, key=lambda row: row[:3])[2:] if rows else None
+
+
+def _fans_off_the_tap_wall(
+    places: Sequence[tuple[tuple[float, float], dict[str, Any]]], walls_by_id: Mapping[str, dict[str, Any]],
+    taps: Sequence[tuple[float, float]],
+) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+    """Leave the wall of the shower tap to the heater and the pipes when another wall has a clear stretch."""
+    from shapely.geometry import LineString, Point
+
+    def carries_tap(wall: Mapping[str, Any]) -> bool:
+        axis = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])),
+                           (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        return any(axis.distance(Point(tap)) <= float(wall.get("thickness_m") or 0.15) / 2 + 0.05 for tap in taps)
+
+    wet = {key for key in {props["host_wall_segment_id"] for _, props in places} if carries_tap(walls_by_id[key])}
+    away = [row for row in places if row[1]["host_wall_segment_id"] not in wet and not row[1]["above_opening"]]
+    return away or list(places)
 
 
 def _distributed_points(
@@ -253,6 +304,11 @@ def _coordinate_room_controls(
         for switch_index, light_index, room_id in links:
             switch, light = placements[switch_index], placements[light_index]
             boundary = [(x * 1000, y * 1000) for x, y in _room_polygon(rooms[room_id])]
+            outside = light.mounting == "wall"
+            if outside:
+                if relocate:
+                    continue
+                boundary = _through_the_wall(boundary, light)
             symbols = [
                 (coordinates(placements[index]), RCP_SWITCH_RADIUS_MM
                  if placements[index].device_type == "switch" else RCP_LIGHT_RADIUS_MM)
@@ -771,6 +827,91 @@ def _room_counts(circuit: dict[str, Any]) -> dict[str, int]:
     return {room_id: count for room_id, count in counts.items() if count > 0}
 
 
+def _indoor_counts(circuit: dict[str, Any]) -> dict[str, int]:
+    """Counts per room without the entrance light, which stands outside the room that owns it."""
+    counts = _room_counts(circuit)
+    entry = circuit.get("entry_light")
+    if entry:
+        counts[str(entry["room_id"])] -= 1
+    return {room_id: count for room_id, count in counts.items() if count > 0}
+
+
+def _entry_pair(
+    design_run_id: uuid.UUID, circuit: dict[str, Any], entrance: dict[str, Any], source_model_hash: str,
+    options: Sequence[tuple[tuple[float, float], dict[str, Any]]], occupied: Sequence[tuple[float, float]],
+    polygon: Sequence[tuple[float, float]], sweeps: Sequence[BaseGeometry], issues: list[str],
+) -> list[ElectricalPlacementDraft]:
+    """The wall light outside the front door and its own switch inside, near the same door."""
+    from shapely.geometry import Point
+
+    key, room_id = str(circuit["circuit_id"]), str(entrance["room_id"])
+    indoor = _indoor_counts(circuit)
+    index = indoor.get(room_id, 0) + 1
+    common = {
+        "circuit_id": key, "room_id": room_id, "source_ref": dict(circuit.get("source_ref") or {}),
+        "source_model_hash": source_model_hash, "placement_basis": entrance["schema"],
+        "requires_engineer_signoff": True,
+    }
+    light = ElectricalPlacementDraft(
+        id=_stable_id(design_run_id, circuit_key=key, room_id=room_id, device_type="light", index=index),
+        circuit_key=key, room_id=room_id, device_type="light", mounting="wall",
+        x_m=entrance["x_m"], y_m=entrance["y_m"], label=_display_code("L", key, sum(indoor.values()) + 1),
+        source_status="derived_preliminary",
+        properties={
+            **common, "device_index": index, "circuit_device_index": sum(indoor.values()) + 1,
+            "device_count_in_room": index, "host_wall_segment_id": entrance["host_wall_segment_id"],
+            "position_along_wall_m": entrance["position_along_wall_m"],
+            "wall_inward_normal_xy": entrance["outward_normal_xy"], "host_wall_status": "derived_preliminary_host",
+            "mounting_height_m": entrance["mounting_height_m"], "mounting_height_status": "derived_preliminary",
+            "mounting_height_source": {
+                "basis": entrance["schema"], "floor_id": entrance["floor_id"], "room_id": room_id,
+                "door_id": entrance["door_id"], "element_id": entrance["host_wall_segment_id"],
+                "height_m": entrance["mounting_height_m"], "ingress_protection": "NEEDS_ENGINEER_INPUT",
+            },
+        },
+    )
+    door = Point(entrance["x_m"] * 1000, entrance["y_m"] * 1000)
+
+    def rank(option: tuple[tuple[float, float], dict[str, Any]]) -> tuple[bool, float, tuple[float, float]]:
+        spot = Point(option[0][0] * 1000, option[0][1] * 1000)
+        return _behind_leaf(spot, sweeps), spot.distance(door), option[0]
+
+    host: dict[str, Any] = {"host_wall_status": "needs_data"}
+    free = [row for row in options if all(
+        math.dist(row[0], other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
+    if free:
+        point, host = min(free, key=rank)
+    else:
+        spots = _interior_candidates(polygon, count=1)
+        point = max(spots, key=lambda spot: (min((math.dist(spot, other) for other in occupied), default=0.), spot))
+        issues.append(f"{key}:{room_id}:ENTRY_SWITCH_WALL_HOST_NEEDS_REVIEW")
+    number = 2 if room_id in indoor else 1
+    switch = ElectricalPlacementDraft(
+        id=_stable_id(design_run_id, circuit_key=key, room_id=room_id, device_type="switch", index=number),
+        circuit_key=key, room_id=room_id, device_type="switch", mounting="wall", x_m=point[0], y_m=point[1],
+        label=_display_code("SW", key, len(indoor) + 1), source_status="derived_preliminary",
+        properties={
+            **common, "device_index": number, "controlled_device_ids": [str(light.id)],
+            "controlled_device_keys": [_placement_semantic_key(light)], **host,
+            "placement_profile_id": "residential-room-wall-switch/1", "entry_light_switch": True,
+            "mounting_height_status": "frozen_run_default" if host.get("mounting_height_m") else "needs_data",
+            "preliminary_separation_m": _PRELIMINARY_SWITCH_SEPARATION_M,
+        },
+    )
+    return [light, switch]
+
+
+def _through_the_wall(boundary: list[tuple[float, float]], light: ElectricalPlacementDraft) -> list[tuple[float, float]]:
+    """Room outline in mm with a passage through the wall to a light on its outer face."""
+    from shapely.geometry import LineString, Polygon
+
+    nx, ny = light.properties["wall_inward_normal_xy"]
+    x, y = light.x_m * 1000, light.y_m * 1000
+    lane = LineString([(x + 160 * nx, y + 160 * ny), (x - 500 * nx, y - 500 * ny)]).buffer(160, cap_style="flat")
+    joined = Polygon(boundary).union(lane)
+    return [(a, b) for a, b, *_ in joined.exterior.coords[:-1]] if isinstance(joined, Polygon) else boundary
+
+
 def _stable_id(
     design_run_id: uuid.UUID,
     *,
@@ -1049,8 +1190,10 @@ def build_electrical_placement_model(
     vehicle_lane: dict[str, Any] | None = None,
     resolve_landing_walls: bool = False,
     showers_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
+    shower_taps_by_room: Mapping[str, Sequence[tuple[float, float]]] | None = None,
     pipe_zones_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
     stairs_by_floor: Mapping[str, Sequence[Sequence[tuple[float, float]]]] | None = None,
+    entrance: dict[str, Any] | None = None,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     showers = showers_by_room or {}
@@ -1130,7 +1273,7 @@ def build_electrical_placement_model(
                 or not str(circuit.get("circuit_id") or "").strip()):
             continue
         device_type = "light" if circuit_type == "lighting" else "receptacle"
-        for room_id, count in _room_counts(circuit).items():
+        for room_id, count in _indoor_counts(circuit).items():
             key = (room_id, device_type)
             totals[key] = totals.get(key, 0) + count
     point_pools = {
@@ -1225,7 +1368,9 @@ def build_electrical_placement_model(
         if circuit_index in stair_devices:
             placements.extend(stair_devices[circuit_index])
             continue
-        counts_by_room = _room_counts(circuit)
+        counts_by_room = _indoor_counts(circuit)
+        if not counts_by_room and circuit.get("entry_light"):
+            continue
         if not counts_by_room:
             issues.append(f"{circuit_key}:ROOM_DEVICE_INVENTORY_NEEDS_DATA")
             continue
@@ -1399,6 +1544,25 @@ def build_electrical_placement_model(
                         },
                     )
                 )
+
+    entry_circuits = [row for row in ordered_circuits if row.get("entry_light")]
+    if entry_circuits:
+        if len(entry_circuits) != 1 or entrance is None:
+            raise ValueError("ELECTRICAL_ENTRY_LIGHT_SOURCE_CONFLICT")
+        entry_room = entrance["room_id"]
+        if str(entry_circuits[0]["entry_light"]["room_id"]) != entry_room or entry_room not in room_by_id:
+            raise ValueError("ELECTRICAL_ENTRY_LIGHT_ROOM_CONFLICT")
+        placements.extend(_entry_pair(
+            design_run_id, entry_circuits[0], entrance, source_model_hash,
+            _wall_device_candidates(
+                entry_room, _room_polygon(room_by_id[entry_room]), walls_by_room.get(entry_room, []), walls_by_id,
+                openings, local_columns(entry_room), switch_mounting_height_m, sample_spacing_m=.12,
+                door_clearance_mm=125., latch=entry_latches.get(entry_room), reserved_host=service_panel_placement,
+                door_sweeps=sweeps_by_room.get(entry_room, ()),
+            ),
+            [(d.x_m, d.y_m) for d in placements if d.room_id == entry_room],
+            _room_polygon(room_by_id[entry_room]), sweeps_by_room.get(entry_room, ()), issues,
+        ))
 
     if walls:
         _coordinate_room_controls(placements, room_by_id, sweeps_by_room, issues)
@@ -1584,6 +1748,8 @@ def build_electrical_placement_model(
                 if device_type == "ventilation_fan":
                     clear = clear_spots(fan_places, [other for other in occupied if other not in low], low,
                                         _PRELIMINARY_SWITCH_SEPARATION_M)
+                    clear = _fans_off_the_tap_wall(
+                        clear, walls_by_id, (shower_taps_by_room or {}).get(room_id, ()))
                     dry = _off_the_pipes([row[0] for row in clear], (pipe_zones_by_room or {}).get(room_id, ()))
                     chosen = next((row for row in clear if row[0] in dry), clear[0] if clear else None)
                     if chosen is None:
@@ -1591,6 +1757,19 @@ def build_electrical_placement_model(
                         issues.append(f"{circuit_key}:{room_id}:FAN_OUTSIDE_WALL_NEEDS_REVIEW")
                     else:
                         placed_pt, ac_host_props = chosen
+                taps = (shower_taps_by_room or {}).get(room_id, ())
+                if device_type == "water_heater" and taps:
+                    beside = _heater_beside_shower(
+                        _wall_device_candidates(
+                            room_id, polygon, room_walls, walls_by_id, openings, local_columns(room_id), None,
+                            sample_spacing_m=0.10, door_sweeps=sweeps_by_room.get(room_id, ())),
+                        walls_by_id, taps, showers.get(room_id, ()), occupied,
+                        (pipe_zones_by_room or {}).get(room_id, ()))
+                    if beside is None:
+                        issues.append(f"{circuit_key}:{room_id}:HEATER_NOT_ON_SHOWER_WALL_NEEDS_REVIEW")
+                    else:
+                        placed_pt, host = beside
+                        ac_host_props = {key: value for key, value in host.items() if key != "mounting_height_m"}
                 if placed_pt is None:
                     available = [pt for pt in candidates if all(
                         math.dist(pt, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
@@ -1872,6 +2051,8 @@ def with_equipment_levels(
                 code, height = SHOWER_REFERENCE, SHOWER_LEVEL_M
                 ref.update(anchor="heater_reference", source=SHOWER, reference_range_m=[1.5, 1.7])
                 reason = f"{code} ระดับอ้างอิงกลางช่วง 1.50–1.70 ม. ต้องตรวจจุดน้ำและผนังยึดจริง"
+                if (props.get("shower_wall_review") or {}).get("in_spray_zone"):
+                    reason += " อยู่ในเขตอาบน้ำ ต้องตรวจระดับกันน้ำของเครื่องและระยะตามคู่มือ"
             if not 0 < height < ceiling:
                 raise ValueError(f"{run_id}/{d.id}: insufficient height for {code}")
         ref.update(model=code, height_m=height)
