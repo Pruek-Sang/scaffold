@@ -1409,7 +1409,7 @@ async def execute_design_run(
             from app.services.runtime_spec import apply_draft_soil, apply_regional_soil
 
             # A run created before the soil rule keeps the soil of its price selection.
-            note = apply_draft_soil(house_spec, soil_basis) if soil_basis else apply_regional_soil(house_spec, selected)
+            note = apply_draft_soil(house_spec, soil_basis) if soil_basis else apply_regional_soil(house_spec, selected or {})
             if soil_basis:
                 runtime_snapshot["draft_soil_basis"] = deepcopy(soil_basis)
             if note:

@@ -3659,10 +3659,9 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         assert "PRELIMINARY / NOT FOR CONSTRUCTION" in readme and "fonts/Sarabun-Regular.ttf" in bundle.namelist()
         # The file note must stay true for the package that carries it.
         for line in (
-            "ไฟล์แบบต้นฉบับคือไฟล์นามสกุล .dxf", "ถ้ามีโฟลเดอร์ native ไฟล์ .dwg ในนั้นคือสำเนา",
-            "ใช้ Save As เลือกชนิด DWG",
+            "ไฟล์แบบคือไฟล์นามสกุล .dxf ชุดนี้ไม่มีไฟล์ .dwg", "ใช้ Save As เลือกชนิด DWG",
             "SCAFFOLD.dws เป็นไฟล์มาตรฐานเลเยอร์และตัวอักษร ไม่ใช่แบบบ้าน",
-            "The source drawings are the .dxf files. When there is a native folder, each .dwg in it is a copy",
+            "The drawings are the .dxf files. This package has no .dwg file.",
             "SCAFFOLD.dws is the layer and text standards file, not a drawing of the house.",
         ):
             assert line in readme
