@@ -333,7 +333,7 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
            if isinstance(device.properties.get("mounting_height_source"), dict)
            and device.properties["mounting_height_source"].get("basis") in {
                "scaffold.hip_light_coordination/1", "scaffold.light_coordination/1",
-               "scaffold.equipment_anchor/1"} else {}),
+               "scaffold.equipment_anchor/1", "scaffold.entry_light/1"} else {}),
     } for device, circuit in result.all()]
 
 
@@ -417,6 +417,7 @@ def plan_electrical_devices(
             showers.setdefault(str(fixture["room_id"]), []).append(box(*map(float, fixture["body_m"])))
             if tap := (fixture.get("ports_m") or {}).get("supply"):
                 taps.setdefault(str(fixture["room_id"]), []).append((float(tap[0]), float(tap[1])))
+    from app.services.calculators.entry_porch import entry_light
     from app.services.exhaust_fans import stair_outlines
 
     placement_model = build_electrical_placement_model(
@@ -438,6 +439,7 @@ def plan_electrical_devices(
         pipe_zones_by_room=pipe_zones,
         stairs_by_floor={str(f["id"]): stair_outlines(arch_geom, int(f["floor_number"]))
                          for f in arch_geom.get("floors") or []},
+        entrance=entry_light(arch_geom) if any(row.get("entry_light") for row in circuit_rows) else None,
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels
@@ -839,7 +841,8 @@ async def _materialize_mep_results(
         )
         if not valid_stair_floor and (placement_floor_id != placement_circuit.floor_id or placement_floor_id != placement_load.floor_id):
             raise ValueError(f"ELECTRICAL_PLACEMENT_FLOOR_CONFLICT: {placement.id}")
-        has_facing_wall = (placement.device_type in {"receptacle", "air_conditioner", "switch", "ventilation_fan"}
+        has_facing_wall = ((placement.device_type in {"receptacle", "air_conditioner", "switch", "ventilation_fan"}
+                                                       or placement.device_type == "light" and placement.mounting == "wall")
                            and placement.properties.get("host_wall_status") == "derived_preliminary_host")
         db.add(
             ElectricalDevicePlacement(

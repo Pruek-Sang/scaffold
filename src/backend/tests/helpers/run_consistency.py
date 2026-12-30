@@ -1696,6 +1696,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert cells[1] == "C2015" and cells[7] == 9490 and "ใหญ่กว่า" in cells[9]
             optics = {f"device.{key}": zone["reference_code"]
                       for zone in calculations["electrical"]["lighting_review"]["zones"] for key in zone["device_ids"]}
+            optics |= {f"device.{row['device_id']}": "โคมผนังภายนอกที่ทางเข้า รอเลือกรุ่นและค่า IP"
+                       for row in calculations["electrical"]["lighting_review"].get("entry_lights", [])}
             assert {ref: row["optical_reference"] for ref, row in additions.items()
                     if row.get("rate_scope") == "POINT_ALLOWANCE"} == optics
             printed = {r[12]: r[9] for r in sheet.iter_rows(min_row=8, values_only=True)}
@@ -1910,7 +1912,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert placed
         for device in placed:
             spot = Point(float(device["x_m"]), float(device["y_m"]))
-            assert outlines[str(device["room_id"])].buffer(0.1).covers(spot), (
+            room = outlines[str(device["room_id"])]
+            # The entrance light hangs on the outer face of its room's wall, never inside the room.
+            entrance = device["type"] == "light" and device["mounting"] == "wall"
+            assert room.buffer(0.4 if entrance else 0.1).covers(spot) and not (entrance and room.covers(spot)), (
                 device.get("label"), codes.get(str(device["room_id"])))
         return f"{len(placed)} devices inside their own rooms"
 
@@ -2799,7 +2804,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert Counter((cid, mode, key) for cid, groups in distribution.items()
                            for mode, keys in groups.items() for key in keys) == Counter(
                 (d["circuit_id"], kinds[d["id"]], d["id"])
-                for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light")
+                for d in calculations["electrical"]["coordination_devices"]
+                if d["type"] == "light" and d["mounting"] != "wall")
             for zone in report["zones"]:
                 expected = "IES" if zone["reference_code"] == "929003251632" else "BEAM_APPROXIMATION"
                 assert zone["distribution"] == expected
@@ -2810,7 +2816,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         lower = min(rotations, key=lambda r: r["mean_lux"])
                         assert all(trial[k] == lower[k] for k in ("mean_lux", "minimum_sample_lux"))
             by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
-            assert Counter(by_zone) == Counter(d["id"] for d in scene["electrical_devices"] if d["type"] == "light")
+            assert Counter(by_zone) == Counter(
+                d["id"] for d in scene["electrical_devices"] if d["type"] == "light" and d["mounting"] != "wall")
             assert {r["zone_id"] for r in report["zones"] if r["mean_lux"] < r["target_lux"]} == set(
                 report["below_target"])
             assert all(r["mean_lux"] >= r["minimum_sample_lux"] > 0 for r in report["zones"])
@@ -2847,7 +2854,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             boards = {c["id"]: c for c in scene["ceilings"]}
             placed = {d["id"]: d for d in viewer["layers"]["lighting"]}
             finishes = {f["room_id"]: f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
-            lights = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"]
+            lights = [d for d in calculations["electrical"]["coordination_devices"]
+                      if d["type"] == "light" and d["mounting"] != "wall"]
             assert len(lights) == 15 and {d["room_id"] for d in lights} == finishes.keys()
             for light in lights:
                 finish = finishes[light["room_id"]]
@@ -2887,7 +2895,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                if p.get("color") == pytest.approx((.75, .19, .10), abs=.001)
                                for cmd in p["items"]), "Missing swing trace next to the panel"
             devices = calculations["electrical"]["coordination_devices"]
-            lights = [d for d in devices if d["type"] == "light"]
+            lights = [d for d in devices if d["type"] == "light" and d["mounting"] != "wall"]
             assert len(lights) == 37
             placed = {d["id"]: d for d in viewer["layers"]["lighting"]}
             floors = {str(f["id"]): f["elevation_m"] for f in scene["storeys"]}
@@ -3240,6 +3248,42 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         check("A7-ROOF-SUPPORTS", roof_supports_match)
 
+        def solar_reserve_matches():
+            """The panels promised to the owner stand on the solved roof, and a reserve is never billed."""
+            from shapely.geometry import Polygon
+
+            solar = calculations["solar"]
+            if not solar.get("panel_count"):
+                return "No solar in this Run"
+            plan = metadata["A7"]["source_data_contract"]["solar_reserve"]
+            assert plan["panel_count"] == solar["panel_count"] and plan["placed"] <= plan["panel_count"]
+            faces = {}
+            for roof in run["input_snapshot"]["architecture_geometry"]["ancillary_geometry"]["roof_planes"]:
+                for face in roof["properties"]["solved_geometry"]["faces"]:
+                    faces[str(roof["id"]), str(face["id"])] = Polygon(
+                        [(x / 1000, y / 1000) for x, y, _ in face["vertices_mm"]])
+            drawn = []
+            for zone in plan["zones"]:
+                for corners in zone["panels_xy_m"]:
+                    panel = Polygon(corners)
+                    assert faces[zone["roof_plane_id"], zone["face_id"]].covers(panel), (case, zone["face_id"])
+                    assert all(panel.intersection(other).area < 1e-4 for other in drawn), (case, zone["face_id"])
+                    drawn.append(panel)
+            assert len(drawn) == plan["placed"]
+            with _pdf(files["A7"]) as doc:
+                text = " ".join(doc[plan["page"] - 1].get_text().split())
+            for zone in plan["zones"]:
+                assert f"{zone['face_id']} · {zone['panel_count']} แผง" in text, (case, text)
+            with _pdf(files["OWNER-SUMMARY"]) as summary:
+                owner = " ".join(" ".join(page.get_text().split()) for page in summary)
+            assert f"{plan['placed']} จาก {plan['panel_count']} แผง" in owner, case
+            billed = [row for row in calculations["boq"]["items"]
+                      if str(row.get("catalog_code")).startswith("ELEC-SOLAR-")]
+            assert bool(billed) == bool(solar.get("installed")), (case, billed)
+            return f"{plan['placed']} of {plan['panel_count']} panels on {len(plan['zones'])} faces"
+
+        check("A7-SOLAR-RESERVE", solar_reserve_matches)
+
         def roof_joints_match():
             """Each roof has its joint cuts, and no eave gutter can spill back under the sheet."""
             from app.services.calculators.roof_joint_sections import SHEET_MM
@@ -3275,7 +3319,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         lights = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"]
         assert Counter(k for z in zones for k in z["lamp_ids"]) == Counter(d["id"] for d in lights)
         located = {k: z["id"] for z in zones for k in z["lamp_ids"]}
-        assert all(located[d["id"]] == str(d["room_id"]) for d in lights if d.get("room_id"))
+        assert all(located[d["id"]] == str(d["room_id"]) for d in lights if d.get("room_id") and d["mounting"] != "wall")
         finishes = {str(f["room_id"]): f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
         billed = {i["quantity_evidence_id"]: float(i["quantity"]) for i in calculations["boq"]["items"]
                   if i.get("kind") == "ceiling_finish"}
@@ -3536,7 +3580,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not problems, problems
         if case.startswith("muji"):
             entry, = [o for o in openings.values() if o.get("opening_subtype") == "entry_single_swing"]
-            front, = [s for s in switches if str(s.room_id) == str(entry["room_id"])]
+            front, = [s for s in switches if str(s.room_id) == str(entry["room_id"])
+                      and not s.properties.get("entry_light_switch")]
             candidates = front.properties["entry_candidates"]
             selected, = [r for r in candidates if r["selected"]]
             assert selected["clear_of_devices"] and selected["wall"] == str(front.host_wall_segment_id)
@@ -3553,6 +3598,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         return f"{len(switches)} room switches on a wall, at a height and outside every door swing"
 
     check("SWITCH-DOOR", switches_stand_clear)
+
+    def entrance_is_lit():
+        """One wall light outside the front door has its own switch inside, and every file counts it once."""
+        from app.services.calculators.entry_porch import entry_light, recess_area_m2
+
+        devices = calculations["electrical"]["coordination_devices"]
+        light, = [d for d in devices if d["type"] == "light" and d["mounting"] == "wall"]
+        placed = entry_light(geometry)
+        assert (light["x_m"], light["y_m"]) == pytest.approx((placed["x_m"], placed["y_m"]), abs=1e-4)
+        assert light["host_wall_id"] == placed["host_wall_segment_id"] and light["mounting_height_m"] >= 2.0
+        outlines = {str(r["id"]): Polygon([(v["x_m"], v["y_m"]) for v in sorted(
+            (v for v in geometry["boundaries"] if v["room_id"] == r["id"]), key=lambda v: v["vertex_order"])])
+            for r in geometry["rooms"] if r["floor_id"] == light["floor_id"]}
+        assert not any(shape.covers(Point(light["x_m"], light["y_m"])) for shape in outlines.values())
+        switch, = [d for d in devices if d["type"] == "switch" and light["id"] in d["controlled_device_ids"]]
+        assert switch["controlled_device_ids"] == [light["id"]] and switch["circuit_id"] == light["circuit_id"]
+        assert outlines[str(switch["room_id"])].covers(Point(switch["x_m"], switch["y_m"]))
+        circuit, = [c for c in calculations["electrical"]["circuits"] if c["circuit_id"] == light["circuit_id"]]
+        assert circuit["quantity"] == sum(d["circuit_id"] == light["circuit_id"] and d["type"] == "light" for d in devices) <= 10
+        with _pdf(files["E3"]) as doc:
+            text = " ".join(" ".join(page.get_text() for page in doc).split())
+        assert "Entrance wall / " + light["circuit_id"] in text and "IP rating by engineer" in text
+        zones = [z for page in metadata["E3"]["ceiling_zones"]["pages"] for z in page["zones"]]
+        recess = 0.0
+        if case.startswith("muji"):
+            roof, = [p for p in geometry["ancillary_geometry"]["roof_planes"] if p["plane_label"] == "R1"]
+            recess = recess_area_m2(run["input_snapshot"], roof["properties"]["draft_design"]["footprint"]["corners_mm"])
+            porch, = [z for z in zones if light["id"] in z["lamp_ids"]]
+            assert porch["kind"] == "eave" and porch["clear_m2"] == pytest.approx(recess, abs=.02) and recess > 1
+        return f"{light['label']} at the front door, switch {switch['label']}, {recess:.2f} m2 of board over the recess"
+
+    check("ENTRY-LIGHT", entrance_is_lit)
 
     def plan_is_usable():
         from app.services.plan_review import plan_problems

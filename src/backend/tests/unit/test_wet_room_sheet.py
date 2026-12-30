@@ -18,6 +18,7 @@ from app.services.generators.wet_room_sheet import (
     WALL_VIEWS,
     draw_wet_room_elevations,
     draw_wet_room_plan,
+    pipe_distances,
     room_notes,
     wet_room_views,
 )
@@ -259,6 +260,28 @@ def test_a_new_run_shows_devices_and_pipes_on_the_walls(house, monkeypatch):
                 assert len(plates) == 2
                 above, = (p for p in plates if abs(p.x0 + p.x1 - fan.x0 - fan.x1) < 0.4)
                 assert (above.y0 + above.y1 - fan.y0 - fan.y1) / 2 == pytest.approx(900 * unit, abs=0.3)
+
+
+def test_the_wall_sheet_states_how_far_a_pipe_stands_in_front_of_a_device(monkeypatch):
+    source, model = _source("hip-left", monkeypatch)
+    _with_devices(source, model)
+    room = wet_room_views(source, model)[0]
+    fan = next(d for d in room["devices"] if d["type"] == "ventilation_fan")
+    pipe = {"mark": "L02-CW-99", "system": "supply_cold", "side": "A", "upright": False, "outside_m": 0.026, "hidden": False,
+            "line_m": (0.1, fan["height_m"], 1.2, fan["height_m"]), "out_m": (0.34, 0.34)}
+    room["pipes"] = [*room["pipes"], pipe, {**pipe, "mark": "L02-CW-98", "line_m": (0.1, 2.4, 1.2, 2.4), "out_m": (0.05, 0.3)}]
+    rows = pipe_distances(room)["A"]
+    assert f"L02-CW-99 340 (อยู่หน้า {fan['label']})" in rows and "L02-CW-98 50-300" in rows
+    pdf, _ = _printed_walls(source, [room])
+    with pdf:
+        text = " ".join(pdf[0].get_text().split())
+        assert not covered_words([pdf[0]])
+    assert "ระยะแกนท่อจากผิวผนังสำเร็จ" in text and "L02-CW-99 340" in text
+    # A Run issued before this text keeps the sheet it was issued with.
+    source.calc_results["sanitary"]["route_measurements"]["wall_views"] = "devices-pipes/1"
+    pdf, _ = _printed_walls(source, wet_room_views(source, model))
+    with pdf:
+        assert "ระยะแกนท่อจากผิวผนังสำเร็จ" not in " ".join(page.get_text() for page in pdf)
 
 
 def test_a_device_without_a_height_is_named_and_the_upper_stack_is_on_the_wall(monkeypatch):

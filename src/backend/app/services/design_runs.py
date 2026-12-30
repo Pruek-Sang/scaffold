@@ -1451,6 +1451,13 @@ async def execute_design_run(
         house_spec["electrical_spatial_source"] = deepcopy(
             runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]
         )
+        from app.services.calculators.entry_porch import entry_light
+
+        porch_light = entry_light(architecture_snapshot)
+        if porch_light:
+            # New Runs only. A Run without this record keeps its first light count.
+            house_spec["entry_light"] = runtime_snapshot["entry_light"] = {
+                key: porch_light[key] for key in ("schema", "room_id", "floor_id", "door_id")}
         house_spec["sanitary_spatial_source"] = deepcopy(
             runtime_snapshot["mep_design_basis"]["sanitary_spatial_source"]
         )
@@ -1687,6 +1694,9 @@ async def execute_design_run(
         from app.services.generators.unbilled_work import VERSION as unbilled_work_version
 
         runtime_snapshot["unbilled_work_version"] = unbilled_work_version
+        from app.services.calculators.solar_reserve import VERSION as solar_reserve_version
+
+        runtime_snapshot["solar_reserve_version"] = solar_reserve_version
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
