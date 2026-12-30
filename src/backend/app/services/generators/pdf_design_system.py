@@ -665,6 +665,24 @@ def make_report_page_decorator(
 # ── A3 Engineering Sheet Helpers (IngeTrazo Style) ────────────────────────
 
 
+def _issue_footer(c: Canvas, page_w: float, inset: float, font: str, size: float,
+                  short_ref: str, baseline: float) -> None:
+    """Leave accountable names and registration blank for actual signatures."""
+    fields = "รุ่น ____   ผู้เขียน __________   ผู้ตรวจ __________   ผู้รับรอง __________   เลขใบอนุญาต __________"
+    notice = f"SCAFFOLD PRELIMINARY · NOT FOR CONSTRUCTION — ENGINEER REVIEW REQUIRED · {short_ref}"
+    available = page_w - 2 * inset - 4 * mm
+    if c.stringWidth(notice + fields, font, size) > available:
+        notice = "PRELIMINARY · NOT FOR CONSTRUCTION · ENGINEER REVIEW REQUIRED"
+    if c.stringWidth(notice + fields, font, size) > available:
+        fields = "รุ่น ____   ผู้เขียน ______   ผู้ตรวจ ______   ผู้รับรอง ______   เลขใบอนุญาต ______"
+    if c.stringWidth(notice + fields, font, size) > available:
+        notice = "PRELIMINARY · NOT FOR CONSTRUCTION"
+    c.setFont(font, size)
+    c.setFillColor(INK_MUTED)
+    c.drawString(inset, baseline, notice)
+    c.drawRightString(page_w - inset, baseline, fields)
+
+
 def draw_ingetrazo_sheet_frame(
     c: Canvas,
     page_w: float,
@@ -768,13 +786,7 @@ def draw_ingetrazo_sheet_frame(
         c.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.32, disp_val)
 
     # Discreet bottom-left footer outside border
-    c.setFont(reg, 7.5)
-    c.setFillColor(INK_MUTED)
-    c.drawString(
-        inset,
-        5.5 * mm,
-        f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอวิศวกร/สถาปนิกผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_ref}",
-    )
+    _issue_footer(c, page_w, inset, reg, 7.5, short_ref, 5.5 * mm)
 
     c.restoreState()
 
@@ -1618,13 +1630,7 @@ def draw_go_eng_hybrid_sheet_chrome(
             panel_rect = (body_x + body_w, body_y, 0.0, body_h)
 
     # Discreet bottom-left footer outside border (>= min_label = 10*k pt, strictly inside page!)
-    c.setFont(reg, typo.min_label)
-    c.setFillColor(INK_MUTED)
-    c.drawString(
-        inset,
-        3.2 * mm,
-        f"SCAFFOLD PRELIMINARY · NOT FOR CONSTRUCTION — ENGINEER REVIEW REQUIRED · {short_ref}",
-    )
+    _issue_footer(c, page_w, inset, reg, typo.min_label, short_ref, 4.5 * mm)
 
     c.restoreState()
     return plan_rect, panel_rect, typo

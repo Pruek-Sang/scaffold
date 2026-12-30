@@ -80,8 +80,11 @@ def hold_label_widths(document: Drawing) -> None:
             if not isinstance(text, Text):
                 continue
             align, anchor, _ = text.get_placement()
+            tags = _tags(text)
+            power_label = (text.dxf.layer.endswith("-PWR")
+                           and ("DEVICE" in tags or "room_label_field=area" in tags))
             if (align not in _LEFT_OF_ANCHOR or not str(text.dxf.text).strip()
-                    or not any(tag.endswith("_CALLOUT") for tag in _tags(text))):
+                    or not (power_label or any(tag.endswith("_CALLOUT") for tag in tags))):
                 continue
             font = fonts.make_font(get_font_name(text), float(text.dxf.height), float(text.dxf.get("width", 1.0)))
             width = font.text_width(text.dxf.text)
@@ -90,5 +93,14 @@ def hold_label_widths(document: Drawing) -> None:
             text.set_placement(start, start + along * width, TextEntityAlignment.FIT)
         for label in layout.query("MTEXT"):
             # The lines are already broken to fit the room.
-            if isinstance(label, MText) and any(tag.startswith("room_label_field=") for tag in _tags(label)):
-                label.dxf.width = 0.0
+            if not isinstance(label, MText):
+                continue
+            tags = _tags(label)
+            if not any(tag.startswith("room_label_field=") for tag in tags):
+                continue
+            label.dxf.width = 0.0
+            # CADCraft's fallback font extends past the reserved room and ceiling
+            # text into adjacent leaders. Preserve the cap height and manual breaks.
+            if ("RCP_ROOM" in tags and "-RCP" in label.dxf.layer
+                    and label.text and r"\W" not in label.text):
+                label.text = r"{\W0.82;" + label.text + "}"

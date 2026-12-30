@@ -2305,6 +2305,11 @@ def _structural_contract(
                 )
                 for floor in upper_floors
             ),
+            *((_sheet(
+                "S-110", "S-110", "ROOF RING BEAM PLAN", "civil_v2_ring_plan",
+                ("grid", "beam_outlines", "beam_source_ids", "beam_labels", "engineering_gaps"),
+                status="needs_engineer_input", gaps=tuple(gap.code for gap in gaps),
+            ),) if _rows(civil_v2.get("ring_beams")) else ()),
             *(
                 _sheet(
                     str(page["id"]), str(page["id"]),

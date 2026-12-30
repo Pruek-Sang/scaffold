@@ -240,6 +240,27 @@ def test_sheets_name_the_same_circuits_boxes_and_totals(source: SimpleNamespace,
         assert value in " ".join(texts[4].split()), value
 
 
+@pytest.mark.parametrize("size", [landscape(A3), portrait(A3)])
+def test_riser_sums_net_conduit_by_size_without_repeating_shared_legs(source: SimpleNamespace, size) -> None:
+    circuits = source.calc_results["electrical"]["circuits"]
+    circuits[1]["conduit_size_mm"] = 25
+    riser, = [page for page in route_pages(source) if page["kind"] == "riser"]
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=size)
+    draw_route_page(c, size, source, riser, audit_tag="AUDIT", is_prelim=True, sheet_no="E-04")
+    c.save()
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+        lines = [s.strip() for s in pdf[0].get_text().splitlines()]
+    for diameter, group in ((20, [circuits[0], circuits[2]]), (25, [circuits[1]])):
+        routes = [row["branch_route"] for row in group]
+        shared = sum(r["shared_m"] for r in routes)
+        individual = sum(r["individual_m"] for r in routes)
+        wire = sum(r["wire_m"] for r in routes)
+        expected = [str(diameter), str(len(group)), f"{shared:.2f}", f"{individual:.2f}",
+                    f"{shared + individual:.2f}", f"{wire:.2f}"]
+        assert sum(lines[i:i + 6] == expected for i in range(len(lines))) == 1
+
+
 def test_a_room_name_leaves_the_lamp_and_the_conduit_clear() -> None:
     room = box(0, 0, 120, 80)
     assert _name_spot(room, 20, LineString()) == (60, 40)

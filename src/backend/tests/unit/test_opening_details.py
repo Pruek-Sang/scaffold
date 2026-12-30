@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pymupdf
@@ -10,6 +12,7 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.opening_detail import lintel_members, opening_details
+from app.services.generators.standard_lintel_detail_generator import StandardLintelDetailGenerator
 from app.services.generators.opening_detail_sheets import (
     bay_scale,
     draw_lintel_sheets,
@@ -110,6 +113,42 @@ def test_lintel_uses_the_wall_that_is_really_left() -> None:
     assert low["checks"] == ["low_glass"] and window["checks"] == [] and not low["lintel"]["sill_beam"]
     door = rows["door"]["lintel"]
     assert door["checks"] == [] and door["length_mm"] == 1500 and not door["sill_beam"]
+
+
+@pytest.mark.asyncio
+async def test_a24_first_sheet_sections_match_the_referenced_openings() -> None:
+    geometry = _house()
+    source = SimpleNamespace(spec_json={"architecture_geometry": geometry}, dxf_composition=object(),
+                             design_run_id=uuid.UUID(int=1), export_id=uuid.UUID(int=2),
+                             project_code="TEST-A24", project_name="Openings", spec_version=1)
+    result = await StandardLintelDetailGenerator().generate(source)
+    examples = result.metadata["section_examples"]
+    assert set(examples) == {"post", "design"}
+    with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+        first = " ".join(pdf[0].get_text().split())
+        assert "RB6@0.15" not in first and "2-RB9" in first
+        for role, example in examples.items():
+            sheet, = [s for s in result.metadata["opening_lintels"] if s["floor"] == example["floor"]]
+            row, = [o for o in sheet["openings"] if o["id"] == example["opening_id"]]
+            assert example["number"] == row["number"]
+            part = row["lintel"][role]
+            assert all(example[k] == part[k] for k in ("code", "section_mm", "bars", "links", "passed"))
+            schedule = " ".join(pdf[sheet["page"] - 1].get_text().split())
+            for value in (part["code"], part["bars"], part["links"], "×".join(map(str, part["section_mm"]))):
+                assert value in first and value in schedule
+
+
+def test_a24_floor_without_any_separate_lintel_keeps_its_schedule() -> None:
+    row = _rows(_house())["window"]
+    row.update(lintel=None, over={"beam": "B2-01", "clear_mm": 30})
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+    sheets = draw_lintel_sheets(c, landscape(A3), "ref", [row], project_name="House", project_code="P-1", first_page=2)
+    c.save()
+    assert sheets[0]["openings"][0]["lintel"] is None and sheets[0]["totals"]["steel_kg"] == 0
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+        page, = [p for p in pdf if "LINTELS BY OPENING" in p.get_text()]
+        assert "B2-01" in page.get_text() and "2-RB9" not in page.get_text()
 
 
 def test_a_lintel_is_sized_for_its_own_wall_and_span() -> None:

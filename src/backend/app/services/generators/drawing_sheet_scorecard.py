@@ -228,6 +228,8 @@ def _score_sheet(
     summary: dict[str, Any],
     electrical_topology: dict[str, Any] | None = None,
     roof_source: dict[str, dict[str, Any]] | None = None,
+    *,
+    diagnostics: bool = True,
 ) -> dict[str, Any]:
     layout_name = str(summary.get("layout_name") or "")
     model_kind = str(summary.get("model_kind") or "")
@@ -258,6 +260,15 @@ def _score_sheet(
     )
     missing_data_markers = sorted(marker for marker in markers
         if marker.endswith(("NEEDS_DATA", "_GAP", "_NEEDS_ENGINEER_INPUT")))
+    # A marker can be present on a preliminary entity. Report the specific
+    # cause and the editable object even when its source_status is resolved.
+    source_gaps = [
+        {"handle": str(entity.dxf.handle), "marker": _marker(values),
+         "gap_code": value.partition("=")[2]}
+        for entity, values in zip(entities, entity_values, strict=True)
+        if _marker(values) in missing_data_markers
+        for value in values if value.startswith("gap_code=")
+    ]
     raw_status = summary.get("source_status")
     source_status = raw_status.strip().casefold() if isinstance(raw_status, str) else ""
     source_status_resolved = source_status in _RESOLVED_SHEET_SOURCE_STATUSES
@@ -308,6 +319,7 @@ def _score_sheet(
             {
                 "source_status": summary.get("source_status"),
                 "missing_data_markers": missing_data_markers,
+                **({"source_gaps": source_gaps} if diagnostics else {}),
                 "unresolved_entities": unresolved_entities,
             },
         ),
@@ -494,6 +506,7 @@ def _score_sheet(
         "source_status": summary.get("source_status"),
         "semantic_presence_score": normalized_score,
         "semantic_presence_verdict": "PASS" if local_pass else "FAIL",
+        **({"source_gap_codes": sorted({item["gap_code"] for item in source_gaps})} if diagnostics else {}),
         # Compatibility fields retained for one release.  They are aliases for
         # semantic presence, not drafting quality or final engineer readiness.
         "score": normalized_score,
@@ -1136,6 +1149,11 @@ def build_auxiliary_sheet_scorecards(
 ) -> dict[str, Any]:
     """Recompute scorecards solely from manifest entries and delivered DXFs."""
 
+    # Replay a version 2 archive with its original contract. New exports
+    # have no registry until the proof has been written. Keep strict equality
+    # checks on both versions, including every version 3 diagnostic field.
+    registry = manifest.get("sheet_scorecards")
+    legacy = isinstance(registry, dict) and registry.get("schema") == "scaffold.drawing_sheet_scorecards/2"
     scorecards: list[dict[str, Any]] = []
     topology, _proof_checks, errors = check_electrical_topology_proof(manifest, bundle)
     roof_source = None
@@ -1158,7 +1176,7 @@ def build_auxiliary_sheet_scorecards(
             continue
         for summary in floor.get("auxiliary_sheets", []):
             if isinstance(summary, dict):
-                score = _score_sheet(document, summary, topology, roof_source)
+                score = _score_sheet(document, summary, topology, roof_source, diagnostics=not legacy)
                 score["dxf_file"] = dxf_path
                 scorecards.append(score)
 
@@ -1173,7 +1191,7 @@ def build_auxiliary_sheet_scorecards(
         )
     local_verdict = "FAIL" if errors else ("PASS" if scorecards else "NOT_APPLICABLE")
     return {
-        "schema": "scaffold.drawing_sheet_scorecards/2",
+        "schema": "scaffold.drawing_sheet_scorecards/2" if legacy else "scaffold.drawing_sheet_scorecards/3",
         "contract": {
             "minimum_score": MINIMUM_SCORE,
             "minimum_category_percent": MINIMUM_CATEGORY_PERCENT,
@@ -1196,6 +1214,12 @@ def build_auxiliary_sheet_scorecards(
         "failure_details": [
             {"layout_name": row["layout_name"], "dxf_file": row["dxf_file"],
              "source_status": row["source_status"], "hard_failures": row["hard_failures"],
+             **({} if legacy else {
+                 "source_gap_codes": row["source_gap_codes"],
+                 "semantic_presence_score": row["semantic_presence_score"], "required_score": MINIMUM_SCORE,
+                 "failed_categories": {name: {"percent": item["percent"], "minimum": MINIMUM_CATEGORY_PERCENT}
+                                       for name, item in row["category_scores"].items() if not item["pass"]},
+             }),
              "failed_criteria": [criterion for criterion in row["criteria"] if not criterion["pass"]]}
             for row in scorecards if row["local_verdict"] != "PASS"
         ],
@@ -1215,3 +1239,22 @@ def build_auxiliary_sheet_scorecards(
             ]
         ),
     }
+
+
+def semantic_failure_reasons(scorecards: dict[str, Any]) -> list[str]:
+    """Keep the summary, then identify the evidence behind each failed sheet."""
+    reasons = list(scorecards.get("errors", []))
+    if scorecards.get("schema") != "scaffold.drawing_sheet_scorecards/3":
+        return reasons
+    for row in scorecards["failure_details"]:
+        issues = [f"score={row['semantic_presence_score']} (minimum {row['required_score']})"]
+        if row["failed_criteria"]:
+            issues.append("criteria=" + ", ".join(item["name"] for item in row["failed_criteria"]))
+        for name, category in sorted(row["failed_categories"].items()):
+            issues.append(f"{name}={category['percent']}% (minimum {category['minimum']}%)")
+        if row["hard_failures"]:
+            issues.append("hard failures=" + ", ".join(row["hard_failures"]))
+        if row["source_gap_codes"]:
+            issues.append("source gaps=" + ", ".join(row["source_gap_codes"]))
+        reasons.append(f"{row['dxf_file']} [{row['layout_name']}]: " + " | ".join(issues))
+    return reasons

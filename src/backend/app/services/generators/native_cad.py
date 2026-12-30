@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from app.services.generators.cad_archive_integrity import build_archive_inventory
+from app.services.generators.cad_package_support import CAD_README_MEMBER, cad_readme
 
 logger = logging.getLogger("scaffold.generators.native_cad")
 MODEL_PATH = "proofs/drawing_set_model.json"
@@ -31,6 +32,8 @@ def finalize_cad_inventory(bundle: dict[str, bytes], manifest: dict[str, Any]) -
         bundle.update(_native_companions(bundle))
     elif os.getenv("SCAFFOLD_NATIVE_DWG") == "cadcraft":
         bundle.update(_cadcraft_companions(bundle))
+    if CAD_README_MEMBER in bundle:
+        bundle[CAD_README_MEMBER] = cad_readme(has_dwg=any(name.lower().endswith(".dwg") for name in bundle))
     manifest["archive_integrity"] = build_archive_inventory(bundle)
     bundle["manifest.json"] = json.dumps(manifest, indent=2).encode("utf-8")
 

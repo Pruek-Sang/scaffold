@@ -50,6 +50,7 @@ STRUCTURAL_V2_SOURCE_COLLECTIONS = (
     ("footings", "civil_v2_footing", "id"),
     ("columns", "civil_v2_ground_column", "column_id"),
     ("beams", "civil_v2_beam", "beam_id"),
+    ("ring_beams", "roof_ring_beam", "beam_id"),
 )
 
 
@@ -202,6 +203,31 @@ def build_drawing_set_model(
     )
 
 
+def _roof_ring_sources(ancillary: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Use the same designed, millimetre-based members as the section cuts."""
+    rows = []
+    seen: set[str] = set()
+    for ring in (ancillary.get("roof_structure_v2") or {}).get("ring_beams") or ():
+        code = str(ring.get("code") or "").strip()
+        # ring.beam_id, when present, refers to the floor beam below the ring.
+        if not code or code in seen:
+            raise ValueError("Missing or duplicate roof ring beam code")
+        seen.add(code)
+        x1, y1 = map(float, ring["start_mm"])
+        x2, y2 = map(float, ring["end_mm"])
+        width, depth = (float(ring["design"][key]) for key in ("width_mm", "depth_mm"))
+        top = float(ring["top_mm"])
+        if (not all(math.isfinite(v) for v in (x1, y1, x2, y2, width, depth, top))
+                or width <= 0 or depth <= 0 or (x1, y1) == (x2, y2)):
+            raise ValueError(f"Invalid roof ring beam geometry for {code}")
+        rows.append({
+            "beam_id": f"roof_structure_v2:{code}", "code": code,
+            "start_x_mm": x1, "start_y_mm": y1, "end_x_mm": x2, "end_y_mm": y2,
+            "width_mm": width, "depth_mm": depth, "top_z_mm": top,
+        })
+    return rows
+
+
 def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
     """Project frozen Civil V2 framing into the drawing model's millimetre basis."""
     from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
@@ -223,7 +249,9 @@ def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
         designs = {(r["beam_id"], r["beam_code"], r["floor_number"]) for r in civil["beam_designs"]}
         if issued != designs:
             raise ValueError("Beam detail and frozen framing identity mismatch")
+    rings = _roof_ring_sources(ancillary)
     return {
+        **({"ring_beams": rings} if rings else {}),
         **({"rc_details": pages} if pages else {}),
         "coordinate_basis": "frozen_architecture_model",
         "ground_floor": ground,
@@ -1898,6 +1926,8 @@ def _build_source_map(
     civil_v2 = composition.get("structural_v2")
     if isinstance(civil_v2, dict):
         for collection_name, entity_type, id_key in STRUCTURAL_V2_SOURCE_COLLECTIONS:
+            if collection_name == "ring_beams" and collection_name not in civil_v2:
+                continue
             for index, entity in enumerate(civil_v2[collection_name]):
                 path = f"dxf_composition.structural_v2.{collection_name}[{index}]"
                 entries.append(_source_entry(

@@ -115,7 +115,10 @@ def print_opening_marks(
             tag.dxf.height = height
             tag.dxf.rotation = angle
             tag.dxf.layer = entity.dxf.layer
-            tag.set_placement(centre, align=TextEntityAlignment.MIDDLE_CENTER)
+            # CADCraft reopens ATTRIB with baseline alignment. Offset in the
+            # text's local down direction to keep the measured centre in both formats.
+            baseline = centre + (s * height / 2, -c * height / 2, 0.)
+            tag.set_placement(baseline, align=TextEntityAlignment.CENTER)
             placed.append(shape)
             break
         else:

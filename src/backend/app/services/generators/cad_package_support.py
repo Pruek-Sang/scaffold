@@ -34,8 +34,7 @@ CAD_README_MEMBER = "README-CAD.txt"
 CAD_README = (
     "PRELIMINARY / NOT FOR CONSTRUCTION\n\n"
     "ไฟล์ในชุดนี้\n"
-    "- ไฟล์แบบต้นฉบับคือไฟล์นามสกุล .dxf\n"
-    "- ถ้ามีโฟลเดอร์ native ไฟล์ .dwg ในนั้นคือสำเนาที่แปลงจาก DXF ชื่อเดียวกัน และ trace.json บอกผลของแต่ละไฟล์\n"
+    "{drawings_th}"
     "- ถ้าไม่มี .dwg ของแบบที่ต้องการ ให้เปิดไฟล์ DXF ในโปรแกรม CAD แล้วใช้ Save As เลือกชนิด DWG\n"
     "- SCAFFOLD.dws เป็นไฟล์มาตรฐานเลเยอร์และตัวอักษร ไม่ใช่แบบบ้าน\n"
     "- บ้านที่ออกแบบระบบเหล่านี้ไว้จะมีไฟล์เพิ่ม: P-SITE.dxf ท่อนอกบ้านและบ่อ, E-NETWORK-F1.dxf จุดและสายสื่อสารแยกชั้น,\n"
@@ -51,8 +50,7 @@ CAD_README = (
     "- ป้ายที่มีเส้นนำ สายไฟ ท่อ ระยะ และช่องเปิดในผนัง ไม่เลื่อนตาม Block ต้องแก้เอง\n"
     "- รหัสของแต่ละชิ้นอยู่ใน Properties ของ Block ช่อง TAG\n"
     "- การแก้ในไฟล์ CAD ไม่ย้อนกลับไปที่โมเดล IFC หรือ BOQ ถ้าต้องการให้ทุกเอกสารตรงกัน ให้แก้ในเว็บแล้วสร้างเอกสารใหม่\n\n"
-    "The source drawings are the .dxf files. When there is a native folder, each .dwg in it is a copy converted from\n"
-    "the DXF of the same name, and trace.json gives the result for each file. If a .dwg is missing, open the DXF in a\n"
+    "{drawings_en} If a .dwg is missing, open the DXF in a\n"
     "CAD program and use Save As. SCAFFOLD.dws is the layer and text standards file, not a drawing of the house.\n"
     "P-SITE, E-NETWORK and M-COOLING hold the site pipes, the network and the air conditioning when the house has\n"
     "them. Their lines carry real levels, so a measured length is the length in the BOQ.\n\n"
@@ -61,6 +59,18 @@ CAD_README = (
     "file and use their own; plan callouts and room names keep their width or line breaks. Door, window and column marks move with their blocks. Leader labels,\n"
     "wires, pipes, dimensions and wall openings do not. CAD edits do not return to the model, the IFC or the BOQ.\n"
 )
+
+
+def cad_readme(*, has_dwg: bool) -> bytes:
+    """Describe only the files actually delivered, including partial conversions."""
+    thai = "- ไฟล์แบบคือไฟล์นามสกุล .dxf ชุดนี้ไม่มีไฟล์ .dwg\n"
+    english = "The drawings are the .dxf files. This package has no .dwg file."
+    if has_dwg:
+        thai = ("- ไฟล์แบบต้นฉบับคือไฟล์นามสกุล .dxf\n"
+                "- ไฟล์ .dwg ในโฟลเดอร์ native แปลงจาก DXF ชื่อเดียวกัน ดูผลรายไฟล์ใน trace.json\n")
+        english = ("The source drawings are the .dxf files. The native folder contains converted .dwg copies. "
+                   "See trace.json for the result of each conversion.")
+    return CAD_README.format(drawings_th=thai, drawings_en=english).encode("utf-8-sig")
 
 
 def load_cad_support_assets() -> tuple[dict[str, bytes], dict[str, Any]]:

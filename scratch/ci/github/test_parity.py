@@ -107,6 +107,22 @@ def test_complete_revision_downloads_all_files_with_at_most_one_generation(monke
 
 
 @pytest.mark.asyncio
+async def test_failed_export_names_the_run_and_affected_document_without_retry():
+    run, batch = str(uuid4()), str(uuid4())
+
+    async def get(path):
+        if "/batches/" in path:
+            return dict(batch_id=batch, status="processing", failed_codes=["FLR-PLAN-DXF", "private detail"])
+        return [dict(batch_id=batch)]
+
+    with pytest.raises(ValueError) as problem:
+        await issued_exports(run, ["FLR-PLAN-DXF", "A-11"], get=get, start=pytest.fail, pause=pytest.fail)
+    message = str(problem.value)
+    assert run in message and batch in message and "FLR-PLAN-DXF" in message
+    assert "private detail" not in message and "A-11" not in message
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("fault", ["partial", "duplicate", "other", "failed", "expired", "timeout", "mixed", "size"])
 async def test_bad_issued_batch_never_falls_back_to_regeneration(fault):
     run, batch = str(uuid4()), str(uuid4())

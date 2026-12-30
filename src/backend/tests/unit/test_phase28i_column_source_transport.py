@@ -320,6 +320,76 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
     assert any("Civil V2 columns member" in error for error in readback_errors())
 
 
+def test_designed_roof_beams_have_a_separate_visible_plan_and_survive_dxf_readback(tmp_path):
+    from types import SimpleNamespace
+
+    from app.services.generators.cad_quality import _drawing_source_target_errors
+    from app.services.generators.cad_truth_gate import _verify_structural_footings, _xdata_mapping
+    from app.services.generators.discipline_dxf_package import _draw_structural_v2
+    from app.services.generators.drawing_set_model import _structural_v2_source
+    from tests.unit.test_roof_support_register import _houses
+
+    for name, spec in _houses():
+        ancillary = spec["architecture_geometry"]["ancillary_geometry"]
+        rings = ancillary["roof_structure_v2"]["ring_beams"]
+        data = SimpleNamespace(spec_json=spec, calc_results={})
+        source = _structural_v2_source(data)
+        expected = {f"roof_structure_v2:{r['code']}": r for r in rings}
+        assert expected and len(expected) == len(rings)
+        assert len(source["beams"]) == len(ancillary["beams_v2"])
+        assert {r["beam_id"] for r in source["ring_beams"]} == set(expected)
+        composition = {"structural_v2": source, "source_status": "preliminary", "floors": []}
+        entries = _build_source_map(composition, {})["entries"]
+        assert {r["entity_id"] for r in entries if r["entity_type"] == "roof_ring_beam"} == set(expected)
+        assert not _drawing_source_target_errors({"composition": composition}, entries)
+        contract = _structural_contract(composition, {"warnings": []})
+        document = ezdxf.new("R2018")
+        document.appids.new(APPID_SCAFFOLD)
+        for sheet in contract.sheets[1:]:
+            _draw_structural_v2(document, document.modelspace(), sheet=sheet, source=source)
+        path = tmp_path / f"{name}.dxf"
+        document.saveas(path)
+        document = ezdxf.readfile(path)
+        assert not document.audit().errors
+        outlines = document.modelspace().query('LWPOLYLINE[layer=="S-BEAM-ROOF"]')
+        labels = [e for e in document.modelspace().query('TEXT[layer=="S-ANNO-ROOF"]')
+                  if "beam_id" in _xdata_mapping(e)]
+        assert len(labels) == len(outlines) == len(rings)
+        for item in outlines:
+            tags = _xdata_mapping(item)
+            ring = expected[tags["beam_id"]]
+            assert tags["cad_sheet_id"] == "S-110"
+            assert float(tags["top_z_mm"]) == ring["top_mm"]
+            assert float(tags["depth_mm"]) == ring["design"]["depth_mm"]
+            a, b, c, d = item.get_points("xy")
+            for p, q, end in ((a, d, "start_mm"), (b, c, "end_mm")):
+                assert math.dist(p, q) == pytest.approx(ring["design"]["width_mm"])
+                assert tuple((i + j) / 2 for i, j in zip(p, q, strict=True)) == pytest.approx(ring[end])
+
+        def errors():
+            failed = []
+            _verify_structural_footings(document=document, file_name=contract.file_name,
+                composition=composition, building_rotation_deg=0, tolerance_mm=0.1, checks=[], errors=failed)
+            return failed
+
+        assert not errors()
+        original = labels[0].dxf.text
+        labels[0].dxf.text = "RB-WRONG"
+        assert any("ring_beams member" in e for e in errors())
+        labels[0].dxf.text = original
+        outlines[0].translate(10, 0, 0)
+        assert any("ring_beams member" in e for e in errors())
+
+        rings.append(rings[0])
+        with pytest.raises(ValueError, match="duplicate roof ring"):
+            _structural_v2_source(data)
+        del ancillary["roof_structure_v2"]
+        legacy = _structural_v2_source(data)
+        assert "ring_beams" not in legacy
+        assert all(s.sheet_id != "S-110" for s in _structural_contract(
+            {"structural_v2": legacy}, {"warnings": []}).sheets)
+
+
 def test_retained_actual_wrong_footing_package_is_rejected_by_structural_truth():
     from app.services.generators.cad_truth_gate import verify_cad_package_truth
     path = FIXTURE.parent / "phase28i_floor_plate_api_expanded_20261106.zip"

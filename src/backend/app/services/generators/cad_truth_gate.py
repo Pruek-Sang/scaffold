@@ -1431,15 +1431,24 @@ def _verify_civil_v2_column_and_beam_outlines(
     for collection, layer, marker, id_key in (
         ("columns", "S-COLS", "STRUCTURAL_COLUMN_SOURCE", "column_id"),
         ("beams", "S-BEAM", "STRUCTURAL_BEAM_SOURCE", "beam_id"),
+        ("ring_beams", "S-BEAM-ROOF", "STRUCTURAL_RING_SOURCE", "beam_id"),
     ):
         actual: dict[str, list[Any]] = {}
+        labels: dict[str, list[Any]] = {}
+        roof = collection == "ring_beams"
         for entity in document.modelspace():
-            if marker in _xdata_markers(entity):
+            markers = _xdata_markers(entity)
+            if marker in markers:
                 actual.setdefault(_xdata_mapping(entity).get(id_key, ""), []).append(entity)
+            if roof and "STRUCTURAL_RING_LABEL" in markers:
+                labels.setdefault(_xdata_mapping(entity).get(id_key, ""), []).append(entity)
+        if roof and collection not in source and not actual and not labels:
+            continue
         rows = _rows(source.get(collection))
         identities = [str(row[id_key]) for row in rows]
         _record_check(checks, errors, name=f"{file_name}:civil_v2_{collection}_identities",
-                      passed=set(actual) == set(identities) and len(set(identities)) == len(identities),
+                      passed=(set(actual) == set(identities) and len(set(identities)) == len(identities)
+                              and (not roof or set(labels) == set(identities))),
                       error=f"{file_name}: Civil V2 {collection} identities differ from the frozen source",
                       evidence={"source_count": len(identities), "rendered_count": len(actual)})
         for row, identity in zip(rows, identities, strict=True):
@@ -1453,13 +1462,24 @@ def _verify_civil_v2_column_and_beam_outlines(
                 floor = row.get("floor_number", source["ground_floor"])
                 is_upper = floor != source["ground_floor"]
                 expected_layer = f"{layer}-F{floor}" if is_upper else layer
-                expected_sheet = f"S-{100 + floor:03d}" if is_upper else "S-101"
+                expected_sheet = "S-110" if roof else f"S-{100 + floor:03d}" if is_upper else "S-101"
                 tags = _xdata_mapping(ref)
                 valid = (entity is not None and entity.dxftype() == "LWPOLYLINE"
                          and entity.closed and not entity.has_arc
                          and ref.dxf.layer == entity.dxf.layer == expected_layer
                          and tags.get("cad_sheet_id") == expected_sheet
                          and (not is_upper or tags.get("floor_number") == str(floor)))
+                if valid and roof:
+                    captions = labels.get(identity, [])
+                    label = captions[0] if len(captions) == 1 else None
+                    valid = (label is not None and label.dxftype() == "TEXT"
+                             and label.dxf.text == row["code"] == tags.get("beam_code")
+                             and tags.get("top_z_mm") == str(row["top_z_mm"])
+                             and tags.get("depth_mm") == str(row["depth_mm"])
+                             and label.dxf.layer == "S-ANNO-ROOF"
+                             and _xdata_mapping(label).get("cad_sheet_id") == expected_sheet
+                             and label.dxf.height > 0 and not _annotation_ink_hidden(document, label)
+                             and not _annotation_ink_hidden(document, ref))
                 if valid and ref.dxftype() == "INSERT":
                     valid = (ref.mcount == 1 and not _annotation_ink_hidden(document, ref)
                              and not _annotation_ink_hidden(document, entity))
@@ -1481,7 +1501,8 @@ def _verify_civil_v2_column_and_beam_outlines(
                         error = max(min(math.dist(target, point) for point in xy) for target in expected)
             _record_check(checks, errors, name=f"{file_name}:civil_v2_{collection}:{identity}",
                           passed=valid and error is not None and error <= tolerance_mm,
-                          error=f"{file_name}: Civil V2 {collection} member {identity} differs from its outline",
+                          error=f"{file_name}: Civil V2 {collection} member {identity} differs from its outline"
+                                + (" or roof label" if roof else ""),
                           evidence={"maximum_corner_error_mm": error, "entities": len(entities)})
 
 
@@ -3003,12 +3024,51 @@ def _verify_elevation_joinery(
     unframed = []
     expected_count = 0
     known = set(apertures)
+    from app.services.generators.terrace_projection import visible_arcs
+
+    circles = [row for row in entities if "ELEVATION_CIRCULAR_INFILL" in _xdata_markers(row)
+               and _xdata_mapping(row).get("direction") == direction]
+    if any(_xdata_mapping(row).get("opening_id") not in known for row in circles):
+        issues.append("circular insert exists on unrelated facade/source")
     if any(_xdata_mapping(entity).get("opening_id") not in known for entity in actual):
         issues.append("joinery exists on unrelated facade/source")
     for identity, (floor_id, wall_id, corners) in apertures.items():
         opening = openings[identity]
         profile = (opening.get("properties") or {}).get("assembly_profile")
         rows = [entity for entity in actual if _xdata_mapping(entity).get("opening_id") == identity]
+        inserts = [row for row in circles if _xdata_mapping(row).get("opening_id") == identity]
+        if opening.get("opening_subtype") == "fixed_circular_infill" and ground is not None:
+            left, bottom = corners[0]
+            right, top = corners[2]
+            cx, cy = (left + right) / 2, (bottom + top) / 2
+            host = visible_regions[wall_id] if visible_regions is not None else shape_box(left, bottom, right, top)
+            outer = min(right - left, top - bottom) / 2
+            radii = {"outer": outer}
+            if isinstance(profile, Mapping) and isinstance(profile.get("frame_face_mm"), (float, int)):
+                radii["inner"] = outer - profile["frame_face_mm"]
+            for edge, radius in radii.items():
+                if radius <= 0:
+                    issues.append(f"{identity}: invalid circular frame dimension")
+                    continue
+                for start, end in visible_arcs(cx, cy, radius, host):
+                    expected_count += 1
+                    kind = "CIRCLE" if (start, end) == (0., 360.) else "ARC"
+                    match = next((row for row in inserts
+                        if row.dxftype() == kind and _xdata_mapping(row).get("edge") == edge
+                        and _xdata_mapping(row).get("wall_id") == wall_id
+                        and _xdata_mapping(row).get("floor_id") == floor_id
+                        and math.dist(tuple(row.dxf.center), (cx + ground.dxf.start.x, cy + ground.dxf.start.y, 0.)) <= tolerance_mm
+                        and math.dist(tuple(row.dxf.extrusion), (0., 0., 1.)) <= 1e-9
+                        and abs(row.dxf.radius - radius) <= tolerance_mm
+                        and (kind == "CIRCLE" or (abs(row.dxf.start_angle - start) < 1e-6
+                                                  and abs(row.dxf.end_angle - end) < 1e-6))
+                        and not _annotation_ink_hidden(ground.doc, row) and _section_entity_is_plotted(ground.doc, row)), None)
+                    if match is None:
+                        issues.append(f"{identity}: missing or displaced circular {edge} {kind}")
+                    else:
+                        inserts.remove(match)
+        if inserts:
+            issues.append(f"{identity}: unexpected circular insert")
         if profile is None:
             if identity in validated_unframed_ids:
                 unframed.append(identity)
@@ -3047,19 +3107,23 @@ def _verify_elevation_joinery(
             x0, y0, x1, y1 = bounds
             parts.append((marker, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]))
 
-        rectangle("ELEVATION_FRAME_INNER", (left + frame, bottom + frame, right - frame, top - frame))
+        circular = opening.get("opening_subtype") == "fixed_circular_infill"
+        if not circular:
+            rectangle("ELEVATION_FRAME_INNER", (left + frame, bottom + frame, right - frame, top - frame))
         for index in range(count):
             x0 = left + frame + index * (width + mullion) + sash
             x1 = x0 + width - 2 * sash
             y0, y1 = bottom + frame + sash, top - frame - sash
-            rectangle("ELEVATION_PANE" if profile["glazed"] else "ELEVATION_LEAF", (x0, y0, x1, y1))
+            if not circular:
+                rectangle("ELEVATION_PANE" if profile["glazed"] else "ELEVATION_LEAF", (x0, y0, x1, y1))
             if profile["glazed"]:
                 for fraction in (.3, .6):
                     ax, ay = x0 + (x1 - x0) * fraction, y0 + (y1 - y0) * .3
                     length = min(min(x1 - x0, y1 - y0) * .4, x1 - ax, y1 - ay)
                     expected.append(("ELEVATION_GLAZING", [(ax, ay), (ax + length, ay + length)]))
-        rectangle("ELEVATION_RECESS_TONE", (left, bottom, left + frame / 2, top))
-        rectangle("ELEVATION_RECESS_TONE", (left + frame / 2, top - frame / 2, right, top))
+        if not circular:
+            rectangle("ELEVATION_RECESS_TONE", (left, bottom, left + frame / 2, top))
+            rectangle("ELEVATION_RECESS_TONE", (left + frame / 2, top - frame / 2, right, top))
         if visible_regions is not None:
             clipped_expected: list[tuple[str, list[tuple[float, float]]]] = []
             for marker, points in expected:
@@ -3143,7 +3207,7 @@ def _verify_elevation_joinery(
         evidence={"policy": "scaffold.elevation_joinery_truth/1", "issues": issues,
                   "source_profile_gaps": missing, "expected_primitives": expected_count,
                   "source_unframed_openings": sorted(unframed),
-                  "actual_primitives": len(actual), "detail_completeness": "NEEDS_EVIDENCE" if missing else "SOURCE_DETAIL_CHECKED"})
+                  "actual_primitives": len(actual) + len(circles), "detail_completeness": "NEEDS_EVIDENCE" if missing else "SOURCE_DETAIL_CHECKED"})
 
 
 def _verify_elevation_roof(
@@ -6298,7 +6362,7 @@ def _verify_rcp_room_annotations(
                          for entity in _plan_symbol_parts(ref)
                          if ((entity.dxftype() in {"CIRCLE", "INSERT"}
                                and _xdata_markers(entity) & {"RCP_LIGHT", "RCP_SWITCH"})
-                              or (architecture and entity.dxf.layer.startswith("A-DOOR")
+                              or ((architecture or power_plan) and entity.dxf.layer.startswith("A-DOOR")
                                   and entity.dxftype() in {"LINE", "LWPOLYLINE", "ARC"})
                               or (power_plan and entity.dxftype() == "INSERT"
                                   and _xdata_mapping(entity).get("device_id")))]
@@ -7326,7 +7390,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                                           max(p[0] for p in points) - ground_x,
                                           max(p[1] for p in points) - ground_y))
                 if not markers & {"ELEVATION_WALL", "ELEVATION_WALL_HEAD", "ELEVATION_SLAB", "ELEVATION_OPENING", "ELEVATION_FRAME_INNER",
-                                  "ELEVATION_PANE", "ELEVATION_LEAF"}:
+                                  "ELEVATION_PANE", "ELEVATION_LEAF", "ELEVATION_TERRACE_GUARD"}:
                     continue
                 if not isinstance(entity, LWPolyline):
                     check(f"{prefix}:source_contour_entity", False,
@@ -7474,6 +7538,26 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                 def paper_point(point: Sequence[float], origin_xy: tuple[float, float] = origin,
                                 scale_factor: float = factor) -> tuple[float, float]:
                     return origin_xy[0] + point[0] * scale_factor, origin_xy[1] - point[1] * scale_factor
+
+                round_frames = [row for row in entities if "ELEVATION_CIRCULAR_INFILL" in _xdata_markers(row)
+                                and row.dxftype() == "CIRCLE"]
+                if round_frames:
+                    curves = [path["rect"] for path in model_drawings
+                              if path.get("color") is not None and len(path["items"]) == 4
+                              and all(item[0] == "c" for item in path["items"])]
+                    missing_round = []
+                    for row in round_frames:
+                        center = row.dxf.center
+                        x, y = paper_point((center.x - ground_x, center.y - ground_y))
+                        r = row.dxf.radius * factor
+                        bounds = (x - r, y - r, x + r, y + r)
+                        matches = [rect for rect in curves if max(abs(a - b) for a, b in zip(rect, bounds)) <= factor]
+                        if len(matches) != 1:
+                            missing_round.append(row.dxf.handle)
+                        else:
+                            curves.remove(matches[0])
+                    check(f"{prefix}:round_frame_geometry", not missing_round,
+                          {"expected": len(round_frames), "missing_or_duplicate": missing_round})
 
                 def segment_matches(actual: Any, target: Any, scale_factor: float = factor) -> bool:
                     return any(all(math.dist(tuple(a), paper_point(b)) / scale_factor <= 1
