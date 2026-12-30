@@ -43,6 +43,7 @@ from app.services.generators.pdf_design_system import (
     INK_PRIMARY,
     SLATE_HEADER,
     adaptive_sheet_viewport_mm,
+    draw_dated_issue_footer,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_notes,
     draw_go_eng_panel_table,
@@ -1535,6 +1536,7 @@ class RoofPlanGenerator(BaseGenerator):
                             note_size * printable_width / widest)
             c.showPage()
             self._draw_sheet_background(c, page_size)
+            draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
             c.setFillColor(INK_PRIMARY)
             c.setFont(_font(bold=True), typo.section_heading)
             c.drawString(12 * mm, page_h - 18 * mm, "A7 ROOF SOURCE NOTES - CONTINUATION")
@@ -1561,6 +1563,7 @@ class RoofPlanGenerator(BaseGenerator):
                 if column == 2:
                     c.showPage()
                     self._draw_sheet_background(c, page_size)
+                    draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
                     c.setFillColor(INK_PRIMARY)
                     c.setFont(_font(bold=True), typo.section_heading)
                     c.drawString(12 * mm, page_h - 18 * mm, "A7 RAINWATER SCHEDULE / PRELIMINARY")

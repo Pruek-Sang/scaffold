@@ -690,6 +690,13 @@ def _assert_hydraulic_overview(raw, plane):
     assert verify_pdf_drainage(raw, plane)["scale"] == 50
     mm = 72 / 25.4
     with fitz.open(stream=raw, filetype="pdf") as document:
+        for sheet in document:
+            fields = [span for block in sheet.get_text("dict")["blocks"] for line in block.get("lines", [])
+                      for span in line["spans"] if "ผู้เขียน" in span["text"]]
+            assert len(fields) == 1 and sheet.rect.contains(fitz.Rect(fields[0]["bbox"]))
+            assert all(key + " ____" in fields[0]["text"]
+                       for key in ("รุ่น", "ผู้เขียน", "ผู้ตรวจ", "ผู้รับรอง", "เลขใบอนุญาต"))
+            assert "NOT FOR CONSTRUCTION" in sheet.get_text()
         page = document[0]
         assert (page.rect.width / mm, page.rect.height / mm) == pytest.approx((420, 297), abs=.01)
         bars = sorted(
