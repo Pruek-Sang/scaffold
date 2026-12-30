@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from uuid import uuid4
 
 import ezdxf
@@ -13,6 +14,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.house_locator import (
+    LocatorTarget,
     build_house_locator_context,
     draw_chrome_house_locator,
     draw_house_locator,
@@ -264,8 +266,6 @@ async def test_a11_opening_generator_attaches_house_locator_receipts():
 
 
 def test_a_note_for_the_whole_house_is_printed_in_full() -> None:
-    from reportlab.lib.pagesizes import A3, landscape
-
     note = "มาตรฐานงอเหล็ก ระยะฝัง และระยะทาบ ใช้กับโครงสร้าง ค.ส.ล. ทั้งหลัง"
     buffer = io.BytesIO()
     c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
@@ -275,3 +275,23 @@ def test_a_note_for_the_whole_house_is_printed_in_full() -> None:
     assert receipt["mode"] == "standard_scope"
     with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
         assert "".join(note.split()) in "".join(doc[0].get_text().split())
+
+
+def test_the_strip_prints_whole_codes_and_counts_the_rest():
+    """A code cut in the middle can be read as another one, so the strip never shortens a name."""
+    codes = [f"L01-LAV-{n:02d}" for n in range(1, 9)]
+    ctx = build_house_locator_context(*_sample_spec_and_calc())
+    targets = [LocatorTarget(code=code, kind="point", floor_number=1, points_m=((0.5 * n, 1.0),))
+               for n, code in enumerate(codes, start=1)]
+    for box in ((20, 20, 160, 110), (20, 20, 120, 32), (20, 20, 90, 30)):
+        buf = io.BytesIO()
+        c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
+        rec = draw_house_locator(c, box, ctx, sheet_no="T-1", floor_number=1, explicit_targets=targets)
+        c.save()
+        assert rec["highlighted_count"] == len(codes)
+        with pymupdf.open(stream=buf.getvalue(), filetype="pdf") as doc:
+            text = " ".join(doc[0].get_text().split())
+        assert "…" not in text
+        printed = re.findall(r"L01-[A-Z0-9-]*", text)
+        assert set(printed) <= set(codes), text
+        assert f"+{len(codes) - len(printed)}" in text or f"{len(codes)} จุด" in text, text

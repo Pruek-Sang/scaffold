@@ -657,23 +657,26 @@ def draw_house_locator(
     size = 7.0
     c.setFont(bold, size)
 
-    def fitted(text: str) -> str:
-        if stringWidth(text, bold, size) <= txt_w:
-            return text
-        while len(text) > 1 and stringWidth(text + "…", bold, size) > txt_w:
-            text = text[:-1]
-        return text + "…"
+    def fitted(names: Sequence[str]) -> str:
+        """Whole names only, then how many more the plan marks. A cut code could be read as another one."""
+        for count in range(len(names), 0, -1):
+            rest = len(names) - count
+            text = ", ".join(names[:count]) + (f" +{rest}" if rest else "")
+            if stringWidth(text, bold, size) <= txt_w:
+                return text
+        return f"{len(names)} จุด" if len(names) > 1 else ""
 
     bays = _bays(context, resolved)
     place = f"แกน {bays}" if bays else ""
-    label = ", ".join(shown_labels) if shown_labels else ("" if resolved else "ทั้งชั้น")
+    names = shown_labels or ([] if resolved else ["ทั้งชั้น"])
     if compact_band:
         # Two lines beside the plan: what is marked, then where it stands.
-        c.drawString(txt_x, by + 12.0, fitted(label or place))
-        if label and place:
-            c.drawString(txt_x, by + 3.5, fitted(place))
+        c.drawString(txt_x, by + 12.0, fitted(names or [place]))
+        if names and place:
+            c.drawString(txt_x, by + 3.5, fitted([place]))
     else:
-        c.drawString(bx + 3.5, by + 3.2, fitted(" · ".join(x for x in (label, place) if x)))
+        # The place goes first: it is one item, and the names after it may be counted instead.
+        c.drawString(bx + 3.5, by + 3.2, fitted([x for x in (place, *names) if x]))
     c.restoreState()
 
     return {
