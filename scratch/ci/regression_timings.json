@@ -22,6 +22,7 @@
         "tests/unit/test_entry_stairs.py::test_risers_add_up_to_the_height_between_ground_and_platform[0.0]",
         "tests/unit/test_entry_stairs.py::test_risers_add_up_to_the_height_between_ground_and_platform[90.0]",
         "tests/unit/test_entry_stairs.py::test_a_level_entry_has_no_steps_and_no_sheet",
+        "tests/unit/test_companion_assumption_and_ref29.py::test_x2_opens_the_files_that_were_issued_and_leaves_out_the_missing_ones",
         "tests/unit/test_entry_stairs.py::test_every_stair_part_of_the_model_has_one_code",
         "tests/unit/test_entry_stairs.py::test_the_entry_sheet_prints_each_level_and_size",
         "tests/unit/test_house_locator.py::test_a_note_for_the_whole_house_is_printed_in_full",
@@ -1550,7 +1551,8 @@
         "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec5-None-central_bkk-reference_region-pile_cap]",
         "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[None-None-central_bkk-reference_region-pile_cap]",
         "tests/unit/civil/test_framing_register.py::test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow[gable]",
-        "tests/unit/civil/test_framing_register.py::test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow[piles]"
+        "tests/unit/civil/test_framing_register.py::test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow[piles]",
+        "tests/unit/test_engineering_adjudication_and_storm_boq.py::test_a_pass_needs_the_value_in_the_file_that_was_opened"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
