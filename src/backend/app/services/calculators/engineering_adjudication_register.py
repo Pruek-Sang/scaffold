@@ -741,6 +741,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
                     f"{t}: {s0.get('width_mm', '-')}×{s0.get('depth_mm', '-')} mm "
                     f"{s0.get('bar_count', '-')}-DB{s0.get('bar_diameter_mm', '-')}{_share([s.get('utilization') for s in segs])}{blk}"
                 )
+            else:
+                found.append(f"{t} ไม่พบใน Run นี้")
         return " · ".join(found) if found else f"รอผล Run ของแบบ {house_tag} (Run นี้ไม่พบเสารหัส {', '.join(targets)})"
 
     def fmt_beams(targets: tuple[str, ...], house_tag: str) -> str:
@@ -750,12 +752,21 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         for t in targets:
             if t in beam_by_code:
                 b = beam_by_code[t]
-                w = round(1000 * float(b.get("width_m", 0.2)))
-                d = round(1000 * float(b.get("depth_m", 0.4)))
+                if not all(_is_number(b.get(key)) for key in ("width_m", "depth_m", "top_bar_count",
+                                                                  "bottom_bar_count", "main_bar_diameter_mm")):
+                    found.append(f"{t} ขาดข้อมูลหน้าตัดหรือเหล็กเสริม")
+                    continue
+                w = round(1000 * float(b["width_m"]))
+                d = round(1000 * float(b["depth_m"]))
                 found.append(f"{t}: {w}×{d} mm บน {b.get('top_bar_count')}/ล่าง {b.get('bottom_bar_count')}-DB{b.get('main_bar_diameter_mm')}{_share(_beam_uses(b).values())}")
             elif t in rb_by_code:
                 d_rb = rb_by_code[t].get("design") or {}
+                if not all(d_rb.get(k) for k in ("width_mm", "depth_mm", "callout")):
+                    found.append(f"{t} ขาดข้อมูลหน้าตัดหรือเหล็กเสริม")
+                    continue
                 found.append(f"{t}: {d_rb.get('width_mm')}×{d_rb.get('depth_mm')} mm ({d_rb.get('callout')}){_share([d_rb.get('ratio')])}")
+            else:
+                found.append(f"{t} ไม่พบใน Run นี้")
         return " · ".join(found) if found else f"รอผล Run ของแบบ {house_tag} (Run นี้ไม่พบคาน {', '.join(targets)})"
 
     def fmt_bars(targets: tuple[str, ...], house_tag: str) -> str:
@@ -766,6 +777,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
             if segs := sorted(col_by_base.get(t) or (), key=lambda s: int(s.get("floor_number") or 0)):
                 found.append(f"{t}: " + " / ".join(
                     f"ชั้น {s.get('floor_number')} {s.get('bar_count')}-DB{s.get('bar_diameter_mm')}" for s in segs))
+            else:
+                found.append(f"{t} ไม่พบใน Run นี้")
         return " · ".join(found) if found else f"Run นี้ไม่พบเสารหัส {', '.join(targets)}"
 
     near = [(use, f"{code} {name}") for code, b in beam_by_code.items() if code == str(b.get("beam_code"))
@@ -829,6 +842,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
             elif _is_number(rb.get("bottom_mm")):
                 clear_txt = f"ท้องคาน {rb['bottom_mm']/1000:+.3f} m"
             rb_clear.append(f"{code} ({clear_txt})")
+        elif rb_clear or rb_by_code:
+            rb_clear.append(f"{code} ไม่พบใน Run นี้")
     try:
         supports_reg = roof_supports(spec) if geom.get("floors") else None
     except ValueError:
@@ -853,7 +868,23 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         c for c in circuits
         if isinstance(c, Mapping) and str(c.get("load_type") or c.get("type") or "").lower() in {"receptacle", "socket", "general_power"}
     ]
-    max_sock_va = max((float(c.get("connected_load_va") or c.get("total_load_w") or 0.0) for c in socket_ckts), default=0.0)
+    # Connected VA is not a demand in W. Report the smallest arithmetic margin, never a usable spare load.
+    voltage = elec.get("voltage_ln")
+    loaded = [float(c["connected_load_va"]) for c in socket_ckts if _is_number(c.get("connected_load_va"))]
+    socket_text = f"เต้ารับ {len(socket_ckts)} วงจร"
+    if loaded:
+        socket_text += f" · โหลดต่อวงจรสูงสุด {max(loaded):g} VA"
+    margins = []
+    for c in socket_ckts:
+        if (voltage is None or not _is_number(voltage) or voltage <= 0 or c.get("poles") != 1
+                or not _is_number(c.get("connected_load_va")) or not _is_number(c.get("breaker_a"))):
+            continue
+        margins.append((voltage * c["breaker_a"] - c["connected_load_va"], str(c.get("circuit_id") or "-")))
+    if margins and len(margins) == len(socket_ckts):
+        diff, code = min(margins)
+        socket_text += f" · {code} พิกัดลบโหลดต่ำสุด {diff:g} VA ห้ามใช้อนุมัติเพิ่มโหลด"
+    else:
+        socket_text += " · ข้อมูลเทียบพิกัดรายวงจรไม่ครบ"
     ext_count, ext_labels, has_coord_devices = _count_exterior_receptacles(spec, elec if isinstance(elec, Mapping) else {})
     if not has_coord_devices:
         ext_ref_txt = "ยังไม่มีพิกัดเต้ารับใน Run นี้ · รอวิศวกรระบุชนิดกันน้ำสำหรับเต้ารับภายนอก"
@@ -993,7 +1024,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF39",
             "owner": "วิศวกรไฟฟ้า",
-            "reference": f"วงจรเต้ารับ {len(socket_ckts)} วงจร · โหลดสูงสุดต่อวงจร {max_sock_va:.0f} VA (ไม่ปรับขนาดสายจากภาพตัวอย่าง)",
+            "reference": socket_text,
             "scope": "ทวนกรณีใช้อุปกรณ์ไฟฟ้ากำลังสูงพร้อมกันในครัวและห้องอเนกประสงค์ เทียบพิกัดเบรกเกอร์และสายใน SLD",
             "sheets_status": "SLD, LOAD-SCHEDULE, E4 · Engineering HOLD",
         },

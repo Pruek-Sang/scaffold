@@ -156,6 +156,9 @@ def test_decision_references_match_the_house_and_cross_wall_section(monkeypatch:
         "design": {"code": "L1", "section_mm": [100, 150]}, "post": {"code": "P1", "section_mm": [100, 150]}}},
         {"number": "D102", "wall_mm": 150, "lintel": {"design": {"code": "L5", "section_mm": [150, 400]}}}]
     monkeypatch.setattr(register, "opening_details", lambda _: rows)
+    electrical = data.calc_results["electrical"]
+    electrical["voltage_ln"] = 230
+    electrical["circuits"][0].update(connected_load_va=1260, poles=1, breaker_a=6)
     for arch, excluded in (("SC-1F-MUJI", {1, 2, 6, 7, 9, 10, 13}), ("SC-2F-HIP", {3, 4, 5})):
         geom["pilot_layout"] = {"archetype_id": arch}
         refs = {p["id"]: p["reference"] for p in build_engineer_adjudication_packets(data)}
@@ -164,6 +167,9 @@ def test_decision_references_match_the_house_and_cross_wall_section(monkeypatch:
         assert "L1 100 / ผนัง 150 มม. ต่าง +50 มม." in refs["REF27"]
         assert "ยังไม่ระบุขนาดสายเมน" in refs["REF30-08"]
         assert ("D102" in refs["REF30-04"]) == ("MUJI" in arch)
+        assert "C-03" in refs["REF39"] and "120 VA" in refs["REF39"]
+        if "HIP" in arch:
+            assert "RB-07 ไม่พบใน Run นี้" in refs["REF30-02"]
         assert ("50 A" in refs["REF30-07"]) == ("HIP" in arch)
 
 
