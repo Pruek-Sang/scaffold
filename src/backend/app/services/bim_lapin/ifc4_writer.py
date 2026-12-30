@@ -1002,6 +1002,31 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             f"{description},$,#{p_pl},#{p_shape},$,.{pile_enum}.,$)"
         )
         storey_elements[ground_sid].append(p_ent)
+        if pile_enum == "DRIVEN":
+            # The square solid only locates the pile. No flange/web dimensions
+            # are available for a physical section or a concrete takeoff.
+            assumed_type = pl.get("assumed_pile_type")
+            labels = {
+                "PileType": assumed_type or "UNSPECIFIED",
+                "TypeStatus": "ASSUMED" if assumed_type else "UNCONFIRMED",
+                "GeometryRole": "ENVELOPE_ONLY",
+                "SectionStatus": "HOLD",
+            }
+            props = [
+                b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCLABEL({_step_str(value)}),$)")
+                for key, value in labels.items()
+            ]
+            props.extend(
+                b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCLENGTHMEASURE({float(pl['diameter_m']):.6f}),$)")
+                for key in ("EnvelopeWidth", "EnvelopeDepth")
+            )
+            refs = ",".join(f"#{prop}" for prop in props)
+            key = "pile-envelope:" + pl["id"]
+            ps = b.add(
+                f"IFCPROPERTYSET('{b.guid(key)}',#{owner},'SCAFFOLD_PileEnvelope',"
+                f"'Outer envelope only. Verify section with engineer and manufacturer.',({refs}))"
+            )
+            b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{p_ent}),#{ps})")
 
     # ── Roof assemblies and their individual covering plates ──
     roof_plates_by_group: dict[tuple[str, str, str, str], list[int]] = {}

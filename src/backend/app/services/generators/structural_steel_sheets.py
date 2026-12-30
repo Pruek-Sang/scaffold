@@ -148,6 +148,32 @@ def column_sections(lines: list[Row]) -> list[Row]:
     return [{**dict(zip(names, key, strict=True)), **row} for key, row in groups.items()]
 
 
+def _between_beam_faces(beam: Row, members: dict[str, Row]) -> float | None:
+    """Measure a secondary span between its two named, perpendicular bearing beams."""
+    supports = beam.get("supports") or ()
+    if len(supports) != 2 or any(s.get("kind") != "beam" for s in supports):
+        return None
+    along, across = ("x", "y") if beam["axis"] == "X" else ("y", "x")
+    ends = [float(beam[f"{end}_{along}_m"]) for end in ("start", "end")]
+    widths = []
+    for end, point, support in zip(("start", "end"), ends, supports, strict=True):
+        other = members.get(str(support.get("beam_id")))
+        if not other or other["axis"] == beam["axis"] or other["floor_number"] != beam["floor_number"]:
+            return None
+        station = float(beam[f"{end}_{across}_m"])
+        extent = sorted(float(other[f"{side}_{across}_m"]) for side in ("start", "end"))
+        if not extent[0] - 0.0005 <= station <= extent[1] + 0.0005:
+            return None
+        if any(abs(float(other[f"{side}_{along}_m"]) - point) > 0.0005 for side in ("start", "end")):
+            return None
+        width = float(other.get("width_m") or 0)
+        if not math.isfinite(width) or width <= 0:
+            return None
+        widths.append(width)
+    clear = abs(ends[1] - ends[0]) - sum(widths) / 2
+    return round(clear, 6) if clear > 0 else None
+
+
 def beam_lines(geometry: Row, bundle: Row) -> list[Row]:
     """Beams that follow each other on one axis, with the bars and end shapes of the bar schedule."""
     ancillary = geometry["ancillary_geometry"]
@@ -157,7 +183,8 @@ def beam_lines(geometry: Row, bundle: Row) -> list[Row]:
     designs = {str(b["beam_id"]): b for b in bundle["beam_designs"]}
     grid_of = {str(c["stack_id"]): str((c.get("properties") or {}).get("grid_ref") or c["column_label"])
                for c in ancillary["columns_v2"]}
-    codes = {str(b["id"]): str(b["beam_code"]) for b in ancillary["beams_v2"]}
+    members = {str(b["id"]): b for b in ancillary["beams_v2"]}
+    codes = {key: str(b["beam_code"]) for key, b in members.items()}
     axes = _axes(geometry)
     groups: dict[tuple[int, str, float, float], list[Row]] = {}
     for beam in ancillary["beams_v2"]:
@@ -178,12 +205,18 @@ def beam_lines(geometry: Row, bundle: Row) -> list[Row]:
                          str(support["code"]))
         if flipped:
             names, ends = names[::-1], ends[::-1]
+        # Frozen BBS lengths remain a design record. Show the measured clear
+        # span separately when the supporting section grew after layout.
+        recorded = float(beam["clear_length_m"])
+        measured = _between_beam_faces(beam, members)
+        differs = measured is not None and abs(measured - recorded) > 0.0005
         groups.setdefault(key, []).append({
             "code": code, "lo": lo, "hi": hi, "supports": names, "ends": ends, "main": main,
             "link": next(r for r in bars if "Beam Stirrup" in r["element"]),
             "extra": next((r for r in bars if "Top Extra" in r["element"]), None),
             "width_mm": 1000 * float(beam["width_m"]), "depth_mm": 1000 * float(beam["depth_m"]),
-            "clear_m": float(beam["clear_length_m"]), "top": design.get("top_bar_count"),
+            "clear_m": measured if differs else recorded, "top": design.get("top_bar_count"),
+            **({"recorded_clear_m": recorded} if differs else {}),
             "bottom": design.get("bottom_bar_count"), "detail": design.get("detail") or {},
             "zones": design.get("stirrup_zones_mm") or [design.get("stirrup_pitch_mm")] * 3,
             "passed": design.get("passed") is True,
@@ -831,21 +864,25 @@ def _beam_span(c: pdf_canvas.Canvas, span: Row, start: float, wide: float, low: 
         for n, pitch in enumerate(zones):
             a = start + wide * (0, 0.25, 0.75)[n]
             part = wide * (0.25, 0.5, 0.25)[n]
-            count = max(2, round(1000 * span["clear_m"] * (0.25, 0.5, 0.25)[n] / pitch))
+            bar_span = span.get("recorded_clear_m", span["clear_m"])
+            count = max(2, round(1000 * bar_span * (0.25, 0.5, 0.25)[n] / pitch))
             for k in range(count):
                 at = a + part * (k + 0.5) / count
                 if start + 2.6 * mm < at < start + wide - 2.6 * mm:
                     _bar(c, [(at, low + 1.2 * mm), (at, high - 1.2 * mm)], LINK, 0.35)
     spacing = f"@{zones[0]}" if len(set(zones)) == 1 else "@" + "/".join(str(z) for z in zones)
     link, main = span["link"], span["main"]
-    texts = [f"{span['code']} {span['width_mm']:g}×{span['depth_mm']:g}", f"สุทธิ {span['clear_m']:.2f} ม."]
+    texts = [f"{span['code']} {span['width_mm']:g}×{span['depth_mm']:g}", f"สุทธิ {span['clear_m']:.3f} ม."]
     if span["top"] is None or span["bottom"] is None:
         texts.append("เหล็กรอวิศวกร")
     else:
         texts += [f"บน {span['top']} ล่าง {span['bottom']}-DB{main['size_mm']}", f"RB{link['size_mm']}{spacing}"]
     if span["extra"]:
         texts.append(f"เสริมบน {span['detail']['top_extra_per_end']} ทุกปลาย {span['detail']['cutoff']}")
-    texts.append(f"ตัด {main['length_m']:.3f} ม.")
+    if "recorded_clear_m" in span:
+        texts.append(f"HOLD ช่วงเดิม {span['recorded_clear_m']:.3f} ม.")
+    else:
+        texts.append(f"ตัด {main['length_m']:.3f} ม.")
     if not span["passed"]:
         texts.append("ยังไม่ผ่าน ห้ามใช้")
     _lines(c, start + 3.4 * mm, low - 4 * mm - size * 0.4, wide - 6 * mm, texts, size)
@@ -864,7 +901,8 @@ def _beam_table(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
     for line, span in sheet["rows"]:
         ends, extra = span["ends"] or [None, None], span["extra"]
         main, link = span["main"], span["link"]
-        rows.append([span["code"], line["grid"] or f"{line['station_m']:.3f}", " ถึง ".join(span["supports"]), f"{span['clear_m']:.3f}",
+        mark = "*" if "recorded_clear_m" in span else ""
+        rows.append([span["code"], line["grid"] or f"{line['station_m']:.3f}", " ถึง ".join(span["supports"]), f"{span['clear_m']:.3f}{mark}",
                      f"{main['qty']}-DB{main['size_mm']}", _end(ends[0]), _end(ends[1]), f"{main['length_m']:.3f}",
                      f"{extra['qty']}-DB{extra['size_mm']} {extra['length_m']:.3f}" if extra else "-",
                      f"{link['qty']}-RB{link['size_mm']} {link['length_m']:.3f}", f"{main['no']} / {link['no']}"])
@@ -878,6 +916,8 @@ def _beam_table(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
     if sheet["confined"]:
         warning.append("ระยะงอที่เสาริมคิดโดยมีปลอกเสาผ่านจุดต่อ ห่างไม่เกิน 8 เท่าของเหล็กคาน ห้ามเว้นปลอกในจุดต่อ "
                        "เหล็กแถวในงออยู่หลังแถวนอก วิศวกรต้องยืนยัน")
+    if any("recorded_clear_m" in span for _, span in sheet["rows"]):
+        warning.append("* HOLD ช่วงสุทธิวัดถึงผิวคานรับ ต่างจากช่วงเดิมใน S-08 และ BBS ห้ามตัดเหล็กจนกว่าวิศวกรจะทวน")
     _notes(c, zone, after, typo, [
         *warning, "เหล็กบนและล่างใช้ความยาวตัดเดียวกันตามรายการเหล็ก ปลายงอฉากรวมขามาตรฐานตามแผ่น S-17-01",
         "ปลายเลยศูนย์จุดรับคือครึ่งหนึ่งของระยะทาบ ให้ทาบกับเหล็กช่วงถัดไป วิศวกรต้องยืนยันตำแหน่งทาบ " + REVIEW])

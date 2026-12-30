@@ -27,10 +27,12 @@ from typing import TYPE_CHECKING, Any
 
 from app.services.calculators.civil_v2.pile_type import pile_type
 from app.services.calculators.opening_detail import POST, opening_details
+from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.calculators.roof_support_register import roof_supports
 from app.services.calculators.roof_uplift_review import canopy_uplift_rows
 from app.services.calculators.sway_review import WIND_DRIFT_REVIEW, lateral_verdict, lateral_verdict_text
 from app.services.electrical_clearance_review import conduit_meets, meet_counts, water_axes
+from app.services.electrical_route_review import routed_circuits
 
 if TYPE_CHECKING:
     from app.services.generators.base import GeneratorInput
@@ -57,7 +59,13 @@ _PDF_DATUM_RE = re.compile(
     r"(?:GROUND(?:\s+LEVEL)?|GL|ดินร่าง|ระดับดิน(?:เดิม|ถม|รอบบ้าน)?)\s*[:=]?\s*([+-]?\d+\.\d{2,3})",
     re.IGNORECASE,
 )
-_IFC_PILE_RE = re.compile(r"#\d+\s*=\s*IFCPILE\([^;]*,\.(DRIVEN|BORED|JETGROUTING|COHESION|FRICTION|SUPPORT|USERDEFINED|NOTDEFINED)\.,", re.IGNORECASE)
+# A STEP string may contain escaped quotes and semicolons, including the
+# illustrative-length notice on the exported pile.
+_IFC_PILE_RE = re.compile(
+    r"#\d+\s*=\s*IFCPILE\((?:'[^']*'|[^';])*,\s*"
+    r"\.(DRIVEN|BORED|JETGROUTING|COHESION|FRICTION|SUPPORT|USERDEFINED|NOTDEFINED)\.\s*,",
+    re.IGNORECASE,
+)
 _IFC_RECT_RE = re.compile(r"IFCRECTANGLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)", re.IGNORECASE)
 _IFC_CIRCLE_RE = re.compile(r"IFCCIRCLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)", re.IGNORECASE)
 
@@ -254,17 +262,18 @@ def _check_ref17_33(input_data: GeneratorInput) -> dict[str, str]:
     elec = (input_data.calc_results or {}).get("electrical") or {}
     geom = (input_data.spec_json or {}).get("architecture_geometry") or {}
     anc = geom.get("ancillary_geometry") or {}
-    rb_count = len(((anc.get("roof_structure_v2") or {}).get("ring_beams")) or ())
+    routes = routed_circuits(dict(elec)) if isinstance(elec, Mapping) else []
+    rb_count = len(roof_beam_bodies(geom)) if routes else 0
     beam_count = len(anc.get("beams_v2") or ())
-    if not isinstance(elec, Mapping) or not elec.get("branch_routes"):
+    if not routes or not rb_count or not beam_count or not all(c["branch_route"].get("segments") for c in routes):
         return {
             "ref": "REF17/33",
             "doc_a": "E4 (แนวท่อร้อยสายย่อย)",
-            "val_a": "ไม่มีเส้นทางท่อ 3 มิติใน Run นี้",
+            "val_a": f"แนวท่อ 3 มิติ {len(routes)} วงจร",
             "doc_b": "C4 / A7 (คานพื้นและคาน RB)",
-            "val_b": f"คานพื้น {beam_count} / คาน RB {rb_count} ช่วง",
+            "val_b": f"คานพื้น {beam_count} / คานหลังคา {rb_count} ช่วง" if routes else "ยังไม่ได้ตรวจคาน",
             "outcome": "NOT_CHECKED",
-            "reason": "ยังไม่มีข้อมูล branch_routes สำหรับตรวจการตัดคานพื้นและคาน RB",
+            "reason": "ข้อมูลแนวท่อหรือรูปทรงคานไม่ครบสำหรับตรวจการตัดคานพื้นและคาน RB",
         }
     water = water_axes(input_data)
     meets = conduit_meets(dict(elec), dict(geom), water)
@@ -373,9 +382,7 @@ def _check_ref20(
     })
     count_mismatch = ifc_count != total_piles
     shape_conflict = (has_circle_pile and "I-22" in types) or ("I-22" in types and not rect_sizes_mm)
-    ifc_desc = f"{'/'.join(distinct_enums)} {ifc_count} ต้น" + (
-        f" ({rect_sizes_mm[0]:g}×{rect_sizes_mm[0]:g} mm)" if rect_sizes_mm else ""
-    )
+    ifc_desc = f"{'/'.join(distinct_enums)} {ifc_count} ต้น"
     if count_mismatch or shape_conflict:
         return {
             "ref": "REF20",
@@ -392,8 +399,10 @@ def _check_ref20(
         "val_a": f"{types} · {total_piles} ต้น",
         "doc_b": "BIM-MODEL (IfcPile)",
         "val_b": ifc_desc,
-        "outcome": "PASS",
-        "reason": "อ่าน BIM-MODEL.ifc จริงแล้ว จำนวนและหน้าตัดสี่เหลี่ยมตรงกับ I-22 ใน C4/STR-CALC (รอวิศวกรยืนยันความยาวจากผลเจาะดิน)",
+        # A square profile anywhere in the file cannot verify the physical
+        # section of any particular pile, even if the size and count agree.
+        "outcome": "NOT_CHECKED",
+        "reason": "จำนวนเข็มตรงกัน กรอบนอกใน IFC ไม่ยืนยันหน้าตัดจริง รอวิศวกรยืนยันชนิด หน้าตัด ความยาวและกำลังเข็ม · HOLD",
     }
 
 
