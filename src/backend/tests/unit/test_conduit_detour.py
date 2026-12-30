@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from copy import deepcopy
 from itertools import pairwise
 from typing import Any
@@ -55,7 +56,7 @@ def _flip(path: Any) -> list[tuple[int, ...]]:
     return [(WIDTH - x, y, z) for x, y, z in path]
 
 
-def _gap(path: Any, box: tuple[int, ...]) -> int:
+def _gap(path: Iterable[tuple[int, ...]], box: tuple[int, ...]) -> int:
     """The largest axis distance between each leg and the box, at its smallest leg."""
     return min(max(max(box[i] - max(p[i], q[i]), min(p[i], q[i]) - box[i + 3]) for i in range(3))
                for p, q in pairwise(path))
@@ -210,7 +211,7 @@ def test_the_frozen_ceilings_cover_the_room_once_at_the_final_levels(mirrored: b
     assert unknown["ceilings"] == [] and unknown["rooms_without_ceiling_rows"] == [finishes[0]["room_id"]]
 
 
-FLOORS = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
+FLOORS: list[dict[str, Any]] = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
           {"id": "b", "floor_number": 2, "level_z_m": 3.2, "slab_thickness_m": 0.15}]
 
 
@@ -383,6 +384,22 @@ def test_the_last_storey_runs_over_the_beams_under_the_roof(mirrored: bool) -> N
     after = _route({**electrical, "branch_run_levels": levels}, frozen)
     verify_branch_routes(after, geometry)
     assert conduit_meets(after, geometry, water) == []
+
+    # X2 must inspect the same per-circuit paths as E4, including older runs with a real collision.
+    from types import SimpleNamespace
+
+    from app.services.calculators.engineering_adjudication_register import _check_ref17_33
+
+    def report(elec, model=geometry):
+        return _check_ref17_33(SimpleNamespace(
+            calc_results={"electrical": elec}, spec_json={"architecture_geometry": model}))
+
+    collision = report(before)
+    assert collision["outcome"] == "FAIL" and "RB 1" in collision["val_a"]
+    clear = report(after)
+    assert clear["outcome"] == "PASS" and "RB 0" in clear["val_a"]
+    assert report({"branch_routes": True})["outcome"] == "NOT_CHECKED"
+    assert report(after, {})["outcome"] == "NOT_CHECKED"
 
 
 def test_a_damaged_record_is_refused() -> None:

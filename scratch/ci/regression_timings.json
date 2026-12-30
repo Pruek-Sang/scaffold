@@ -153,6 +153,7 @@
         "tests/unit/bim_lapin/test_viewer_scene.py::test_the_3d_package_is_built_off_the_event_loop",
         "tests/unit/bim_lapin/test_viewer_scene.py::test_plan_view_sends_systems_and_structure_without_surfaces_or_snapshot",
         "tests/unit/bim_lapin/test_viewer_scene.py::test_viewer_sends_structure_and_quantities_without_prices_or_double_counting",
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_viewer_names_each_stair_part_with_the_code_on_the_drawings",
         "tests/unit/test_bounded_relayout.py::test_relayout_does_not_accept_displaced_solver_result_or_timeout",
         "tests/unit/test_bounded_relayout.py::test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints",
         "tests/unit/test_bounded_relayout.py::test_house_model_proposal_validation_complete_incomplete_wrong_unit_and_conflict",
@@ -469,6 +470,8 @@
       "additions": [
         "tests/api/test_brief_state_contract.py::test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks[12-20]",
         "tests/api/test_brief_state_contract.py::test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks[20-30]",
+        "tests/unit/test_elevation_materials.py::test_a_terrace_guard_shows_its_frame_and_leaves_its_glass_clear",
+        "tests/unit/test_phase28i_semantic_failure_reasons.py::test_fascia_boq_context_requires_matching_review_and_preserves_the_drawing_failure",
         "tests/unit/test_structural_basis_register.py::test_partial_seismic_drift_prints_an_unchecked_result[missing-seismic_drift_mm]",
         "tests/unit/test_structural_basis_register.py::test_partial_seismic_drift_prints_an_unchecked_result[missing-seismic_drift_limit_mm]",
         "tests/unit/test_structural_basis_register.py::test_partial_seismic_drift_prints_an_unchecked_result[None-seismic_drift_mm]",
@@ -1540,7 +1543,14 @@
         "tests/unit/test_sanitary_suction.py::test_sw03_goes_around_a_kitchen_corner_and_keeps_both_connections",
         "tests/unit/test_sanitary_suction.py::test_suction_reaches_pump_at_level_from_tank_skin_and_is_measured[drawn]",
         "tests/unit/test_sanitary_suction.py::test_suction_reaches_pump_at_level_from_tank_skin_and_is_measured[mirrored]",
-        "tests/unit/test_sanitary_suction.py::test_suction_never_falls_back_to_a_diagonal_when_the_router_rejects_all_paths"
+        "tests/unit/test_sanitary_suction.py::test_suction_never_falls_back_to_a_diagonal_when_the_router_rejects_all_paths",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec0-None-north-province-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec1-central_bkk-north-province-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec2-south-central_bkk-province-pile_cap]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec3-south-south-requested_region-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec4-None-east-requested_region-isolated]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec5-None-central_bkk-reference_region-pile_cap]",
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[None-None-central_bkk-reference_region-pile_cap]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

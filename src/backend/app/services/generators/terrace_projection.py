@@ -75,7 +75,8 @@ def terrace_parts(spec: dict[str, Any]) -> list[TerracePart]:
             ux, uy = part["run_dir_xy"]
             width = part["width_m"]
             length, height = part["profile_sz_m"][2]
-            footprint = Polygon([(1000 * (x + u * ux - v * uy), 1000 * (y + u * uy + v * ux))
+            # guard_parts starts at the left edge. Extrude toward the right, as in IFC.
+            footprint = Polygon([(1000 * (x + u * ux + v * uy), 1000 * (y + u * uy - v * ux))
                                  for u, v in ((0, 0), (length, 0), (length, width), (0, width))])
             result.append(TerracePart(guard["code"], str(guard["source_id"]), str(guard["floor_id"]),
                                       part["style"], footprint, 1000 * z, 1000 * (z + height)))

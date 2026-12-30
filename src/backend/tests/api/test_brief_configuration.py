@@ -2728,8 +2728,11 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert not [r["ref"] for r in budget["scope_resolution"] if r["budget_state"] == "UNPRICED"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
+    # The foundation decides which bar sizes are bought, so the sizes are named and the other rows are counted.
+    steel = {ref.partition(".rebar.")[2] for ref, row in lines.items() if row["group"] == "measured" and ".rebar." in ref}
+    assert {"SR24.9", "SD40.12", "SD40.16"} <= steel <= {"SR24.9", *(f"SD40.{size}" for size in (12, 16, 20, 25))}
     assert sum(row["group"] == "measured" for row in lines.values()) == (
-        len(held) + (67 if case.startswith("hip") else 42))
+        len(held) + (63 if case.startswith("hip") else 39) + len(steel))
     # Each fan row carries the shop price of the model that its circuit names.
     fans = [r for r in lines.values() if r["code"] == "ELEC-VENT-FAN"]
     assert sorted(r["quantity"] for r in fans) == ([2, 2] if case.startswith("hip") else [3])

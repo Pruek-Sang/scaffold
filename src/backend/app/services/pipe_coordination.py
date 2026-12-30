@@ -119,7 +119,7 @@ def _buried_legs(pipe: Row, ground: float | None) -> list[bool]:
         return [False] * len(legs)
     system, key = pipe.get("system"), pipe.get("id")
     start_node, end_node = pipe.get("from"), pipe.get("to")
-    is_drain = system == "drain"
+    is_drain = system in ("drain", "storm")
     is_sw01 = system == "supply" and (key == "SW-01" or (start_node == "CW-01" and end_node == "WM-01"))
     is_sw02 = system == "supply" and (key == "SW-02" or (start_node == "WM-01" and end_node == "WT-01"))
     riser_idx: int | None = None
@@ -235,7 +235,7 @@ def pipe_rows(pipes: list[Row], spec: Row, register: Row, site: Row | None) -> l
                     ):
                         notes.append("คลุมน้อยกว่าค่าระบุ")
             actual = values["slope"]
-            if actual is not None and pipe["system"] in ("soil", "waste", "drain"):
+            if actual is not None and pipe["system"] in ("soil", "waste", "drain", "storm"):
                 if actual <= 0:
                     notes.append("ตรวจทิศทาง/ความลาด")
                 # Compare elevations with a 1 mm allowance for rounded endpoints.

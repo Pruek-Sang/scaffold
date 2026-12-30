@@ -683,11 +683,11 @@ def _issue_footer(c: Canvas, page_w: float, inset: float, font: str, size: float
     c.drawRightString(page_w - inset, baseline, fields)
 
 
-def draw_dated_issue_footer(c: Canvas, page_w: float, inset: float, audit_tag: str) -> None:
+def draw_dated_issue_footer(c: Canvas, page_w: float, inset: float, audit_tag: str, size: float = 7.5) -> None:
     """Date the custom A2 and A6 frames using the same source clock as the other sheets."""
     date = render_source_time().strftime("%d %b %Y").upper()
     ref = f"{short_audit_ref(audit_tag)} · {render_source_date_label()} {date}"
-    _issue_footer(c, page_w, inset, get_pdf_font_name(), 7.5, ref, 5.5 * mm)
+    _issue_footer(c, page_w, inset, get_pdf_font_name(), size, ref, 5.5 * mm)
 
 
 def draw_ingetrazo_sheet_frame(

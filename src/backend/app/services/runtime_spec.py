@@ -318,6 +318,41 @@ def _bind_soil_bearing(spec: dict[str, Any], civil: dict[str, Any]) -> None:
         civil.pop("soil_bearing_kpa", None)
 
 
+DRAFT_SOIL_RULE = "scaffold.draft_soil/1"
+
+
+def draft_soil_basis(spec: Any, region_code: str | None = None) -> dict[str, Any]:
+    """The region whose draft soil a new run uses, whatever price book it has.
+
+    The province of the site decides. A region chosen for the prices counts only while the Brief names no province.
+    """
+    from app.services.calculators.province_basis import named_province, province_region
+
+    spec = spec if isinstance(spec, dict) else {}
+    chosen = _get_nested(spec, ("program", "region_code"))
+    region_code = region_code or (chosen or {}).get("value")
+    province = named_province(spec.get("site"))
+    if province is not None:
+        return {"rule": DRAFT_SOIL_RULE, "province": province, "region_code": province_region(province), "source": "province"}
+    return {"rule": DRAFT_SOIL_RULE, "province": None, "region_code": region_code or "central_bkk",
+            "source": "requested_region" if region_code else "reference_region"}
+
+
+def apply_draft_soil(house_spec: dict[str, Any], basis: dict[str, Any]) -> str | None:
+    """Apply the frozen soil region of a run and say where the value comes from."""
+    from app.services.calculators.estimate_reference import preliminary_basis
+
+    if basis.get("rule") != DRAFT_SOIL_RULE:
+        raise ValueError("Unknown draft soil rule")
+    note = apply_regional_soil(house_spec, preliminary_basis(basis["region_code"], "full_rcbo_din_rail"))
+    if note is None:
+        return None
+    place = {"province": f"ค่าดินตามภาคของจังหวัด{basis['province']}",
+             "requested_region": "Brief ไม่ระบุจังหวัด ค่าดินใช้ภาคที่เลือกตอนสั่งคำนวณ"}.get(
+                 basis["source"], "Brief ไม่ระบุจังหวัด ค่าดินใช้ภาคอ้างอิง")
+    return f"{place}: {note} ยังไม่มีผลเจาะสำรวจดิน"
+
+
 def apply_regional_soil(house_spec: dict[str, Any], choice: dict[str, Any]) -> str | None:
     """Set draft assumptions only when the project supplies no bearing value."""
     from app.services.calculators.estimate_reference import preliminary_basis

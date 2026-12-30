@@ -180,6 +180,8 @@ ROOM_AREA_FONT_SIZE_PT = 10.5
 ROOM_CAPTION_CLEARANCE_PT = 1.5
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
 ROOM_CAPTION_TOUCH_GAP_PT = 0.05
+# With the clearance of both labels this leaves a little more than one letter height between them.
+ROOM_MARK_SIDE_GAP_PT = 9.0
 SCALE_BAR_FONT_SIZE_PT = 10.5
 TITLE_BLOCK_ROW_COUNT = 6
 TITLE_BLOCK_FONT_SIZES_PT = (12.0, 11.0, 11.0, 11.0, 11.0, 10.5)
@@ -304,6 +306,12 @@ def _caption_center(
         if room_outline.covers(caption) and not occupied.query(caption, predicate="intersects").size:
             return x, y
     return None
+
+
+def _apart_on_line(shape: BaseGeometry) -> BaseGeometry:
+    """Widen a horizontal label by about one character, so that its neighbour never reads as the same number."""
+    x0, y0, x1, y1 = shape.bounds
+    return box(x0 - ROOM_MARK_SIDE_GAP_PT, y0, x1 + ROOM_MARK_SIDE_GAP_PT, y1) if x1 - x0 > y1 - y0 else shape
 
 
 def _clear_position(
@@ -950,6 +958,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         register = (((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {})
         room_references = {}
         wet_marks = set()
+        level_marks: list[BaseGeometry] = []
         for room in floor_layout.rooms:
             room_key = str(room.room_id)
             room_marks = sorted(wall_tags.get(room_key, set()))
@@ -984,6 +993,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             )
             if room_marks:
                 printed = {label.text for label in captions[start:]}
+                level_marks.extend(_apart_on_line(label.footprint()) for label in captions[start:] if label.text in room_marks)
                 room_references[room_key] = [mark for mark in room_marks if mark not in printed]
         text_obstacles: list[BaseGeometry] = [label.footprint() for label in captions]
         label_obstacles.extend(text_obstacles)
@@ -1053,7 +1063,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             [*text_obstacles, *grid_bubbles], label_obstacles, annotation_frame,
         )
         dimensions = self._room_dimensions(
-            dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, label_obstacles, annotation_frame,
+            dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, [*label_obstacles, *level_marks],
+            annotation_frame,
         )
         # A moved number needs a visible witness to the exact edge it measures.
         # Draw below the text backings so the leader never strikes the digits.
@@ -1368,7 +1379,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         ) if room_outline.is_valid else None
         # Supplement, never displace or shrink, the measured name and area.
         if room_marks and labels:
-            taken = [*door_clearances, *wall_ink, *walk_labels, *dim_obstacles, *furniture_ink,
+            taken = [*door_clearances, *wall_ink, *walk_labels, *map(_apart_on_line, dim_obstacles), *furniture_ink,
                      *(label.footprint() for label in labels)]
             for mark in room_marks:
                 block = _caption_block([(mark, _pdf_font_name(), ROOM_AREA_FONT_SIZE_PT)])

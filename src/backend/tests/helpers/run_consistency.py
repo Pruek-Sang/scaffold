@@ -907,8 +907,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             cleanouts = {row["id"] for row in parts["cleanouts"]}
             assert cleanouts == {n["id"] for n in works["nodes"] if n["kind"] == "cleanout"} and cleanouts
             for item in (*works["nodes"], *works["pipes"]):
-                assert item["id"] in outside_book and (item["id"] in site_plan or item["id"] in cleanouts)
-            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"] if node["id"] not in cleanouts)
+                assert item["id"] in outside_book
+                assert item["system"] == "storm" or item["id"] in site_plan or item["id"] in cleanouts
+            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"]
+                       if node["id"] not in cleanouts and node["system"] != "storm")
+            # Every rain pit of the roof falls to the frontage in a system of its own.
+            storm = works["storm"]
+            assert not storm.get("missing") and storm["receiver"] == "UNDECIDED", storm
+            rain_nodes = {n["id"]: n for n in works["nodes"] if n["system"] == "storm"}
+            rain_pipes = [p for p in works["pipes"] if p["system"] == "storm"]
+            assert {n["pit_id"] for n in rain_nodes.values() if n["kind"] == "rain_inlet"} == {
+                part["source_id"] for part in scene["roof_details"] if part["kind"] == "rain_pit"}
+            assert all(p["from"] in rain_nodes and p["to"] in rain_nodes and p["points"][0][2] > p["points"][-1][2]
+                       for p in rain_pipes)
+            assert {p["from"] for p in rain_pipes} == {k for k, n in rain_nodes.items() if n["kind"] != "storm_outfall"}
+            assert all(row["flow_lpm"] <= row["capacity_lpm"] for row in storm["lines"])
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                rain_page, = [text for page in plan if "SITE STORM DRAINAGE" in (
+                    text := " ".join(page.get_text().split()))]
+            assert all(item["id"] in rain_page for item in (*rain_nodes.values(), *rain_pipes))
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 parts_page, = [text for page in plan if "SITE PARTS AND CLEANOUTS" in (
                     text := " ".join(page.get_text().split())) and "บายพาส ท่ออากาศ และข้อต่ออ่อน" in text]
@@ -1459,6 +1476,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4, PR5
 
         listed, open_lines = Decimal(0), 0
+        # When every row has a comparable rate, the forms carry the estimate in their editable columns.
+        estimate = review["boq_budget"] if (review.get("boq_budget") or {}).get("pricing_summary") else None
+        if estimate:
+            assert estimate["status"] == "PROVISIONAL" and not estimate["unmatched"], estimate["unmatched"]
         provisional = {r["ref"]: r for r in (review.get("boq_budget") or {}).get("items", [])
                        if r["group"] == "measured"}
         connected = set()
@@ -1479,8 +1500,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for row in book[PR4].values:
                 if type(row[0]) is not int:
                     continue
-                if row[8] == PRICE_PENDING_LABEL:
-                    assert row[4] is None and row[6] is None, (code, row[1])
+                if row[8] == PRICE_PENDING_LABEL or (estimate and len(row) > 12 and row[12] in provisional):
+                    if estimate:
+                        assert type(row[8]) in (int, float), (code, row[1], "an estimated row reads as pending")
+                        assert (row[4], row[6]) == tuple(provisional[row[12]][k] for k in ("material_thb", "labor_thb"))
+                        parts = [Decimal(str(row[k])) for k in (5, 7)]
+                        assert Decimal(str(row[8])) == sum(parts), (code, row[1])
+                        assert all(part == (Decimal(str(row[2])) * Decimal(str(row[k]))).quantize(
+                            Decimal(".01"), rounding="ROUND_HALF_UP") for part, k in zip(parts, (4, 6))), (code, row[1])
+                    else:
+                        assert row[4] is None and row[6] is None, (code, row[1])
                     if provisional:
                         assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
                         item = provisional[row[12]]
@@ -1514,11 +1543,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         page = Decimal(str(review["subtotal_thb"]))
         with _pdf(files["OWNER-SUMMARY"]) as pdf:
             text = " ".join(" ".join(part.get_text().split()) for part in pdf)
-        assert page == listed == Decimal(str(house)) == Decimal(str(boq["grand_total_thb"]))
-        assert f"{page:,.2f}" in text
+        assert page == Decimal(str(boq["grand_total_thb"]))
         matched = [row for row in review["pending"] if row.get("regional_reference")]
         no_rate = [row for row in review["pending"] if not row.get("regional_reference")]
-        assert f"REF {len(matched)}/{open_lines}" in text and f"OPEN {len(no_rate)}" in text
+        if estimate:
+            # The five forms hold the project rates and the measured estimates. The house sheet adds the other work.
+            assert listed == page + sum(Decimal(str(r["total_price_thb"])) for r in provisional.values())
+            assert Decimal(str(house)) == page + Decimal(str(estimate["subtotal_thb"]))
+            assert f"{estimate['budget_total_thb']:,.2f}" in text and "PROVISIONAL" in text
+            assert f"{len(review['prices']) + len(estimate['items'])} รายการ" in text
+            assert "รอราคา" not in text, "The summary shows a complete estimate and still names pending prices"
+        else:
+            assert page == listed == Decimal(str(house))
+            assert f"{page:,.2f}" in text
+            assert f"REF {len(matched)}/{open_lines}" in text and f"OPEN {len(no_rate)}" in text
         if review.get("preliminary_estimate"):
             matched.extend(row for row in review["scope"] if row.get("regional_reference"))
         workbook = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)
@@ -1592,8 +1630,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                    lambda m: m[0][:8].upper(), original, flags=re.I)
                     assert basis == material_label(short)
                     basis = original
-                assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
-                    "name", "unit", "project_state", "budget_state", "basis"))
+                assert (unit, state, decision, basis) == tuple(line[k] for k in (
+                    "unit", "project_state", "budget_state", "basis"))
+                # A complete estimate assumes the bathroom door type. Its printed name says so.
+                assert name == (line["name"].replace("รอยืนยันชนิด ", "สมมติชนิด ") if estimate else line["name"])
                 assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
                 if quantity is None:
                     assert line["quantity"] is None
@@ -1755,12 +1795,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                  if r["group"] not in {"measured", "tank", "device", "equipment", "unbilled"}
                  and not r["ref"].startswith("valves.")} | {r["ref"] for r in budget["covered"]})
         rates_sheet = workbook["ราคากลาง 6 ภาค"]
-        start = text.index(f"OPEN {len(no_rate)}")
+        start = 0 if estimate else text.index(f"OPEN {len(no_rate)}")
         for col, region in enumerate(("central_bkk", "north", "northeast", "east", "west", "south"), 7):
             amount = sum(Decimal(str(r["regional_reference"]["totals"][region])) for r in matched)
             assert Decimal(str(rates_sheet.cell(7 + len(matched), col).value)) == amount, region
+            if estimate:
+                continue  # The regional comparison stays in the workbook once every row has a rate.
             start = text.index(f"{amount:,.2f}", start) + len(f"{amount:,.2f}")
-        for row in no_rate:
+        for row in [] if estimate else no_rate:
             if circuit := re.search(r"C-\d+", row["name"]):
                 assert circuit[0] in text
         return f"{page} THB on the page, in Excel and in the PDF, {open_lines} open lines"
@@ -1912,9 +1954,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["OWNER-SUMMARY"]) as pdf:
             text = " ".join(" ".join(page.get_text().split()) for page in pdf)
             assert public["version"] in pdf.metadata["keywords"] and review["edition"] in pdf.metadata["keywords"]
-        assert public["version"] not in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
-        assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
-        assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
+        assert public["version"] not in text.replace(" ", "")
+        assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"]))
+        complete = bool((review.get("boq_budget") or {}).get("pricing_summary"))
+        named = text
+        if complete:
+            # The summary shows one estimate. The models and sources behind it are in the register it names.
+            assert "ASSUMPTION-REGISTER" in text
+            with _pdf(files["ASSUMPTION-REGISTER"]) as pdf:
+                named = " ".join(" ".join(page.get_text().split()) for page in pdf)
+        else:
+            assert f"{review['priced_total_thb']:,.2f}" in text and f"{steel:,.2f}" in text
+        assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in named
         sanitary = calculations["sanitary"]
         duty = sanitary["pump_basis"]["duty"]
         held, = [r for r in review["pending"] if by_id.get(r["ref"], {}).get("kind") == "pump"]
@@ -1922,13 +1973,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         compact = "".join(text.split())
         for expected in (
             f"กำลังปั๊มคำนวณ ณ จุดออกแบบ: {sanitary['pump_power_w']:.0f} W",
-            f"ปั๊มรุ่นประมาณการ {duty['code']} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W",
-            held["reason"],
+            *(() if complete else (
+                f"ปั๊มรุ่นประมาณการ {duty['code']} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W",
+                held["reason"],
+            )),
         ):
             assert "".join(expected.split()) in compact, (case, expected)
         assert "รอรุ่นปั๊ม" not in compact
         if case.startswith("hip"):
-            assert "RMUTT-PU" in text
+            assert "RMUTT-PU" in named
         return f"{len(rates)} rates via {public['origin']}, {len(matches)}/{len(links)} candidates only"
 
     if case.startswith(("hip", "muji")):
@@ -3009,7 +3062,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         soil = v2["profile"]["soil"]
         qa = soil["allowable_bearing_kpa"]
         if case.startswith(("hip", "muji")):
-            assert qa == 80 and soil["basis"] == "gross"
+            # These Briefs name no province and have no soil report. The price book must not matter.
+            assert run["input_snapshot"]["draft_soil_basis"]["region_code"] == "central_bkk"
+            assert qa == 50 and soil["basis"] == "gross"
             assert soil["source_status"] == "profile_assumed" and soil["soil_test_required"] is True
             with _pdf(files["OWNER-SUMMARY"]) as summary:
                 stated = " ".join(" ".join(p.get_text().split()) for p in summary)
@@ -3037,31 +3092,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     check("FOUNDATION-PRESSURE", foundation_pressures)
 
     def pile_foundations_fit():
-        """The test web puts these houses on Bangkok soil and piles. Size those caps from the loads of this run."""
-        from app.services.calculators.civil_v2.pile_cap import design_pile_cap_aci318
-        from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
-        from app.services.calculators.estimate_reference import preliminary_basis
+        """These houses stand on the draft soil of Bangkok, so every support is a pile cap that carries its load."""
         from app.services.calculators.structural_document import foundation_failures
-        from app.services.runtime_spec import apply_regional_soil
 
         v2 = calculations["civil"]["civil_v2"]
-        spec = {}
-        apply_regional_soil(spec, preliminary_basis("central_bkk", "full_rcbo_din_rail"))
-        profile = resolve_civil_v2_profile(spec)
-        assert (profile["soil"]["allowable_bearing_kpa"], profile["framing_policy"]["foundation_mode"]) == (50, "pile_cap")
-        ground = min(c["floor_number"] for c in v2["framing"]["columns"]) if v2["framing"].get("columns") else 1
-        sections = {c["column_label"]: c for c in geometry["ancillary_geometry"]["columns_v2"] if c["floor_number"] == ground}
-        caps = []
-        for pad in v2["foundations"]:
-            assert pad["foundation_type"] == "isolated", pad["footing_code"]
-            post, column = pad["pedestals"][0], sections[pad["column_label"]]
-            caps.append(design_pile_cap_aci318(
-                cap_code=pad["footing_code"], column_label=pad["column_label"], grid_ref=pad["grid_ref"],
-                x_m=pad["center_x_m"], y_m=pad["center_y_m"], col_c1_m=column["section_width_m"],
-                col_c2_m=column["section_depth_m"], service_p_kn=pad["service_p_kn"], service_mx_knm=0, service_my_knm=0,
-                factored_pu_kn=pad["factored_pu_kn"], factored_mux_knm=0, factored_muy_knm=0, profile=profile,
-                cover_height_m=post["height_m"], pedestal_m=post["side_m"]))
-        assert foundation_failures({"foundations": caps}) == {}
+        caps = v2["foundations"]
+        assert caps and {row["foundation_type"] for row in caps} == {"pile_cap"}
+        assert foundation_failures(v2) == {}
         assert all(row["passed"] and max(row["pile_reactions_service_kn"]) <= row["pile_safe_load_kn"] for row in caps)
         most = max(caps, key=lambda row: row["pile_utilization"])
         return (f"{sum(row['pile_count'] for row in caps)} piles, highest use {most['pile_utilization']:.3f} "

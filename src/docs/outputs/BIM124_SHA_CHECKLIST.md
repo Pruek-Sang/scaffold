@@ -2,7 +2,7 @@
 
 PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 
-18 scoped Local checks passed out of 46. REF05 withdrawn. 27 open. Frozen runs and original archives remain unchanged.
+28 scoped Local checks passed out of 46. REF05 withdrawn. 17 open. Frozen runs and original archives remain unchanged.
 
 - [x] Board · 47/53 previously complete · Q01–06, Q09, Q11–22, Q24–39, Q41–45, Q47–53.
 - [x] `05d88321` Opening marks and native CAD inventory · 20/20
@@ -32,26 +32,37 @@ PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 - [x] 0d6d2ee7 · REF07 · 48 pile centres, 20 caps, 13 grids and 13 dimension labels reconciled in two supplemental S-101 DXFs and C4 against IFC and CAD. 47 tests passed.
 - [x] 5c27ca85 · REF14 · HIP counter corner overlap 25 by 25 mm to zero on IFC/PDF trial. 14 focused tests. Finished levels and construction clearances pending.
 - [x] d1afa2e1 · REF25 · kitchen outlets checked against E4, IFC and BOQ. Blocked points 7 to 0 out of 16. Assumed minimum grouped pitch 200 mm pending engineer confirmation.
-- [ ] `e05eb16f` CAD acceptance · MUJI 166/167 and HIP 260/261. Roof, elevations, sections and the original issued system sheets need evidence.
-- [ ] Q07 · 60 pairs, 20 missing V2 runs. Q08 · 8 HIP and 7 MUJI sheets need review, including source checks.
-- [ ] Q10 · physical touch and GPU. Q23 · both orientations and owner review. Q46 · 22 outstanding.
+- [x] c639827c · REF19 · 10/10 tests, 28/28 HIP terrace parts, GR-04 section at 0–30 mm consistent with IFC. SHA-256 prefix 3dd3e2682b4c4610.
+- [x] REF38 · W110 radii 600 and 560 mm checked in CADCraft and reconciled with A2, W03 and IFC. SHA-256 prefix 8042972172ffed7c.
+- [x] REF46 · MUJI 8 braces, 16 ends and 17 piles on 11 caps. Anchorage and pile length remain under review. SHA-256 prefix 077a3b23e1e48e43.
+- [x] Q07 · 4/4 local swap and restore cases, HIP and MUJI on both sides. Verified 12 plans. No SHA in the simulated briefs. Receipt SHA-256 prefix 28324f050eb4f1ab.
+- [x] 724fd428 · DocumentsPage 157/157. A-11 trial used assumed ground 0.00 m and floor +0.50 m.
+- [x] ced69e15 · 24/24 guard, IFC and adjudication tests. Pile envelope replay matched 48/48 counts and locations.
+- [x] 03097e86 · A3 portrait and landscape title clearance 2/2 with both languages retained.
+- [x] D08 · CADCraft readback of all 15 flagged sheets, 111/111 source markers accounted for. ZIPs still require evidence. SHA-256 prefix 7d7b8813577525a9.
+- [x] 03097e86 · 42/42 wet room, mechanical and locator tests including all 10 former failures. SHA-256 prefix 34702a07412c40b6.
+- [x] 4308c074 · historical HIP fixture isolated from current comparable pricing. Local trial 1/1 with 23 original unpriced breakers verified in exports. No rate changes.
+
+Receipts from multiple snapshots. Historical fixes 03097e86 and 4308c074 are excluded from this branch to preserve Claude’s work on layout and price fixtures. Earlier full hashes are in [122888c5](https://github.com/Pruek-Sang/scaffold/blob/122888c5/src/docs/outputs/BIM124_SHA_CHECKLIST.md).
+
+- [x] fcef2403 · REF09 · C4 and BBS checked for 45 spans. Two HIP spans are 25 mm shorter than the frozen design. Hold cutting lengths. SHA-256 prefix 1e3243a85c10fa94.
+- [x] 972f2171 · REF12 · Separate Claude local trial only. 9 pits, 15 pipes and 4 outlets. Survey and discharge approval pending. SHA-256 prefix 100016bec7969997.
+- [x] 5912f759 · REF17 · HIP, 23 circuits and 750 segments. E4 and X2 agree for 30 floor and 14 roof beams. SHA-256 prefix e08cb6121f78d13f.
+- [x] 122888c5 · REF26 · 7 MUJI and 14 HIP solar panels reserved, no panel charge. A7 agrees with the owner summary. SHA-256 prefix a16bc6905921496e.
+- [x] 122888c5 · REF29 · 27 ceiling entries including 9 humid rooms matched E3 and provisional BOQ rates. SHA-256 prefix 1e166e5eaa1ba299.
+- [x] 122888c5 · REF32 · 6 supplemental CAD pairs across both houses checked. Original issued archives unchanged. SHA-256 prefix 7afabb3a25eef0d5.
+- [x] 5912f759 · REF33 · MUJI, 13 circuits and 241 segments. E4 and X2 agree. Two isolated house runs and 64 tests passed. SHA-256 prefix 11a31eb1740df906.
+- [x] b4fe22a2 · 51/51 focused tests on the combined worker. JUnit SHA-256 prefix 855b7dc71bf7afd3.
+- [x] Q23 · 68/68 pairs checked including left-hand replay. Receipt SHA-256 prefix 7a6357e52dbf6145.
+- [x] Q10 · Chrome on GTX 1050, 12 fixtures and 8 read-only V2 runs, 52 layer captures. Receipt SHA-256 prefix 5b01eab03a955989.
+- [x] REF23 diagnostics · 8/8 focused tests. BOQ context for 18 frozen fascia warnings on 13 sheets across two prior ZIPs. All 15 flagged sheets remain on hold. Readback SHA-256 prefix c3c979fbd72f9893.
+
+Open checks
+
+- [ ] REF02, REF06, REF08, REF10, REF11, REF16, REF20, REF23, REF24, REF27, REF30, REF31, REF34, REF35, REF39, REF40, REF44.
+- [ ] REF20 · Assumed pile envelopes are labelled. Physical section, length and capacity require confirmation.
+- [ ] Q07 · 20 of 60 pairs need matching V2 cases. Q08 · 15 flagged sheets and complete issued archives.
+- [ ] Q10 · physical touch and live site. Q23 · owner review and web verification. Q46 · 22 rows.
 - [ ] Q40 last · all systems across 13 house types. Keep the 37 stair and 3D cases separate.
 
-Local evidence SHA-256 (REF15/28, REF18, REF04, REF13, REF21/41/43, REF22, REF36, REF37/45, REF42, CAD tests, REF07, REF14, REF25 and A-11 trial)
-
-- `7f5f675d3131d24a771078bb0f55c4ff7034734901ceaec802fff2ffa766eda6`
-- `26d12bb557693f433b5e7f35a10a4e91e48d2ddcdf76cadb4bfc706616e1413e`
-- `d1d179362151fcbebcda5eb9c3afda4033acc1fa9d0603fd5257d6bac4d299cb`
-- `273888e7bef13d61be40f7ff5517dcaf0b66d9b273ab859004692ec2e3835c63`
-- `477f19ae70516850cfbc209e12d67d55dab5d641db27f370c6ced42674c6e8db`
-- `17e6fed05c53a71150868bc8ca5fe460b0903bc4c2f7738f73eb4998bcf3bfd4`
-- `f5c457aad27fc20b432d91b68fb4199c618823976a49130532177908a2cc54bb`
-- `9740726887642bde18de562b181c6a295e39d728c093b1ddab507f8566d1a770`
-- `7fef729ccdd040aa1ec9720f27acf71bcabe0c9858cca376ee64bd9c462199a8`
-- `80dc1cc9134c8691774d0d38d3bcd04d35523a0e12225b830995bbc9a0a7fcdb`
-- `849abc863b0cb788d7806c67bf52fc6c6796c13ae9d8fb02f2e24253263a020d`
-- `01abcb65e61932b028501430f2b7798bb3e5487f022f2899c6a003c2758338d1`
-- `820e9ade9058d05d30dd59c66722c92e79d2d0c96982fe07afb3d430d8b0f83a`
-- `b836c832cf2770ca15c6429a4c22f793d0f4a996782f78cdd029f089f92965cc`
-
-Main `a6bc3ff5` · [CI passed](https://github.com/Pruek-Sang/scaffold/actions/runs/52714223855). The integration and 3D fix remain on separate worker branches. Engineering and web acceptance are open.
+Main [298f3f3b](https://github.com/Pruek-Sang/scaffold/actions/runs/52762065930) includes #280. This worker also includes the restore fix. Web acceptance and engineering approval remain open.

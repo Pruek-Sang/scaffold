@@ -448,3 +448,26 @@ async def test_floor_marks_use_the_frozen_level_and_typed_walls_only():
                     if room["id"] == living["id"])
         assert any(rect.contains(hit) for hit in page.search_for("W150"))
         assert any(rect.contains(hit) for hit in page.search_for("SL +3.000"))
+
+
+def test_level_mark_beside_a_dimension_reads_as_a_separate_number():
+    from app.services.generators import floor_plan_pdf_generator as plan
+
+    font = plan._pdf_font_name()
+    number = plan._PlanLabel("3750 mm", font, plan.ROOM_AREA_FONT_SIZE_PT, 300, 400)
+    room = box(150, number.footprint().bounds[1], 450, number.footprint().bounds[3])
+    block = plan._caption_block([("SL +0.500", font, plan.ROOM_AREA_FONT_SIZE_PT)])
+
+    def lines(obstacle):
+        x, y = plan._clear_position((260, 403), block, room, [obstacle])
+        content = BytesIO()
+        canvas = Canvas(content)
+        replace(block[0], x=x, y=400).draw(canvas)
+        number.draw(canvas)
+        canvas.save()
+        with pymupdf.open(stream=content.getvalue(), filetype="pdf") as pdf:
+            return sorted("".join(span["text"] for span in line["spans"]).strip()
+                          for part in pdf[0].get_text("dict")["blocks"] for line in part.get("lines", ()))
+
+    assert lines(number.footprint()) != ["3750 mm", "SL +0.500"]
+    assert lines(plan._apart_on_line(number.footprint())) == ["3750 mm", "SL +0.500"]

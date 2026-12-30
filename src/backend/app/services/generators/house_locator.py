@@ -454,6 +454,11 @@ def draw_house_locator(
         # Horizontal split band for top header strips: left = vector mini-plan, right = badge + IDs
         # A detail for the whole house has no position, so its note takes the full card.
         map_w = 0.0 if standard_scope_note else min(bw * 0.44, max(28.0, bh * 1.85))
+        # The heading and the north mark share one line. In a narrow card the map gives up the width they need.
+        heading = c.stringWidth(f"KEY PLAN{floor_lbl}", bold, 7.0) + c.stringWidth("N", bold, 7.0) + 14.0
+        map_w = min(map_w, bw - heading)
+        if map_w < 0:
+            raise ValueError(f"The key plan heading of sheet {sheet_no} does not fit its card")
         c.setStrokeColor(colors.HexColor("#CBD5E1"))
         c.setLineWidth(0.5)
         c.line(bx + map_w, by, bx + map_w, by + bh)

@@ -3584,7 +3584,9 @@ class DXFGenerator(BaseGenerator):
                 }
                 else CadGateResult.fail(
                     "semantic_presence",
-                    *semantic_failure_reasons(scorecard_data),
+                    *semantic_failure_reasons(
+                        scorecard_data, gap_review=gap_review, design_run_id=str(design_run_id),
+                    ),
                     score=semantic_score,
                     evidence_refs=(scorecard_path,),
                 )

@@ -43,7 +43,9 @@ from tests.unit.bim_lapin.ifc4_geometry_auditor import (
 
 def _load_committed_fixture() -> dict[str, Any]:
     fixture = Path(__file__).parents[2] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
-    return json.loads(fixture.read_text(encoding="utf-8"))
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
 
 
 def test_same_label_roof_planes_have_distinct_assemblies_on_their_source_storeys() -> None:
@@ -323,7 +325,53 @@ def test_lapin_3d_pile_cap_emits_ifcpile_on_soft_soil() -> None:
     assert ".BORED." in ifc
     assert ".DRIVEN." in ifc
     assert "Illustrative pile length" in ifc
+    driven = [p for p in scene["piles"] if p["shape"] == "square"]
+    assert all(p["assumed_pile_type"] == "I-22" for p in driven)
+    assert not any("assumed_pile_type" in p for p in scene["piles"] if p["shape"] == "circular")
+    entities = parse_ifc4_step(ifc)
+    attached = {}
+    for kind, args in entities.values():
+        if kind != "IFCRELDEFINESBYPROPERTIES":
+            continue
+        element, pset = map(int, re.findall(r"#(\d+)", args)[-2:])
+        if entities[element][0] != "IFCPILE":
+            continue
+        assert "SCAFFOLD_PileEnvelope" in entities[pset][1]
+        match = re.search(r"'(pile-[^']+)'", entities[element][1])
+        assert match is not None, entities[element]
+        name = match[1]
+        assert name not in attached
+        attached[name] = {
+            entities[int(ref)][1] for ref in re.findall(r"#(\d+)", entities[pset][1])[1:]
+        }
+    assert set(attached) == {p["id"] for p in driven}
+    assert all(props == {
+        "'PileType',$,IFCLABEL('I-22'),$",
+        "'TypeStatus',$,IFCLABEL('ASSUMED'),$",
+        "'GeometryRole',$,IFCLABEL('ENVELOPE_ONLY'),$",
+        "'SectionStatus',$,IFCLABEL('HOLD'),$",
+        "'EnvelopeWidth',$,IFCLENGTHMEASURE(0.220000),$",
+        "'EnvelopeDepth',$,IFCLENGTHMEASURE(0.220000),$",
+    } for props in attached.values())
+    assert render_ifc4_step(scene) == ifc
     audit_scene_3d_invariants(scene, ifc)
+
+    # Neither an unregistered size nor the legacy geometry fallback defines a pile type.
+    for row in v2["civil_v2"]["foundations"]:
+        row["pile_diameter_mm"] = 250
+    for idx, row in enumerate(fnds_v2):
+        if idx % 2:
+            row["pile_diameter_mm"] = 250
+    fnds_v2[1].pop("pile_diameter_mm")
+    unknown = compile_bim_3d_scene(
+        design_run_id=geom["design_run_id"], project_name="Unknown pile section", project_code="BKK-PILE",
+        spec_id=geom["spec_id"], input_snapshot={"architecture_geometry": v2["updated_geometry"]},
+        civil_calc={"civil_v2": v2["civil_v2"]},
+    )
+    unknown_ifc = render_ifc4_step(unknown)
+    assert "'PileType',$,IFCLABEL('I-22')" not in unknown_ifc
+    assert unknown_ifc.count("'TypeStatus',$,IFCLABEL('UNCONFIRMED')") == len(driven)
+    assert unknown_ifc.count("'SectionStatus',$,IFCLABEL('HOLD')") == len(driven)
 
 
 def test_lapin_3d_real_east_snapshot_if_present() -> None:

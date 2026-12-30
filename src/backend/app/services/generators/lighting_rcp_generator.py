@@ -1500,7 +1500,7 @@ class LightingRCPGenerator(BaseGenerator):
             nonlocal y
             c.showPage()
             self._draw_sheet_background(c, page_size)
-            draw_dated_issue_footer(c, width, left, audit_tag)
+            draw_dated_issue_footer(c, width, left, audit_tag, _paper_font_size(font, BODY_TEXT_MM))
             y = height - left - 10.0 * k * mm
             c.setFillColor(INK_PRIMARY)
             c.setFont(bold, head_size)
@@ -2425,7 +2425,7 @@ class LightingRCPGenerator(BaseGenerator):
         drawing_scale: int | None = None,
     ) -> None:
         page_w, _page_h = page_size
-        draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
+        draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag, _paper_font_size(_font(), BODY_TEXT_MM))
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
         tb_h = TITLE_BLOCK_HEIGHT_MM * mm
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w

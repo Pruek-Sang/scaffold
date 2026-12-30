@@ -14,16 +14,19 @@ from reportlab.pdfgen import canvas
 
 from app.services.brief_configuration import FIELDS, _valid
 from app.services.calculators.pipe_accessories import WYE_EDITION, takeoff
-from app.services.calculators.public_price_reference import equipment_price_snapshot, site_parts_price_snapshot
+from app.services.calculators.public_price_reference import equipment_price_snapshot, site_parts_price_snapshot, unbilled_price_snapshot
 from app.services.calculators.sanitary import household_tank_minimum, septic_tank_size
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.pipe_line_sheet import valve_rows
 from app.services.generators.site_parts_sheet import draw_site_parts_sheet, part_notes, site_parts_book
+from app.services.generators.site_storm_sheet import draw_storm_sheet, has_storm_sheet
 from app.services.generators.site_works_sheet import (
     draw_site_profiles, draw_site_system_views, draw_site_works_sheet, site_works_sheet,
 )
+from app.services.generators.unbilled_work import unbilled_work
 from app.services.sanitary_site_parts import _bypass, _under_house, checked_parts, frozen_choice, part_lines
 from app.services.sanitary_site_works import _Site, design_site_works, drafted_site_works, feed_head
+from app.services.site_storm_drainage import PRICE_NOTE, capacity_lpm, storm_lines
 from app.services.soakaway import design_rate
 from tests.unit.test_sanitary_site_works import _samples, _source
 
@@ -340,8 +343,8 @@ def test_the_brief_answers_are_frozen_once():
     assert _valid("catalog.groundwater_depth_m", 2.5) and not _valid("catalog.groundwater_depth_m", -1)
     fields = {"catalog.public_drain": {"value": "none"}, "catalog.groundwater_depth_m": {"value": 2.5},
               "catalog.soakaway_house_gap_m": {"value": None}}
-    assert frozen_choice({"fields": fields}) == {**CHOICE, "public_drain": "none", "groundwater_depth_m": 2.5}
-    assert frozen_choice(None) == CHOICE
+    assert frozen_choice({"fields": fields}) == {**CHOICE, "storm": 1, "public_drain": "none", "groundwater_depth_m": 2.5}
+    assert frozen_choice(None) == {**CHOICE, "storm": 1}
 
 
 @pytest.mark.parametrize("size", [A3, landscape(A3)])
@@ -387,3 +390,167 @@ def test_the_sheets_and_the_book_list_every_part(hand, choice, size):
         row["tag"] for row in parts["traps"]}
     outside = {row[0]: row for row in book["ระบบนอกบ้านรอตรวจ"].values}
     assert outside["SV-01"][1] == "ท่ออากาศ" and outside["SW-05"][6] == _pipe(works, "SW-05")["length_m"]
+
+
+PITS = {"RAIN-PIT-A": (-0.4, 5.5), "RAIN-PIT-B": (-0.4, 0.5), "RAIN-PIT-C": (1.0, -0.6), "RAIN-PIT-D": (8.2, 5.0)}
+
+
+def _storm_works(hand, flows=None, pits=PITS, **choice):
+    """The test house with rain pits on the ground. The flows are test inputs."""
+    source, _ = _works(hand)
+    rows, house, panel, model, sanitary, electrical = source
+    house = deepcopy(house)
+    house["roof_details"] = [
+        {"id": f"R1:{key}", "source_id": key, "kind": "rain_pit", "direction_xy": [1.0, 0.0], "width_m": 0.3,
+         "origin_m": [(8 - x if hand == "mirrored" else x) - 0.15, y + 0.15, 0.0],
+         "profile_sz_m": [[0, -0.5], [0.3, -0.5], [0.3, -0.1], [0, -0.1]]} for key, (x, y) in pits.items()]
+    source = rows, house, panel, model, sanitary, electrical
+    flows = {key: 50.0 for key in pits} if flows is None else flows
+    return source, design_site_works(*source, {**CHOICE, "storm": 1, **choice}, flows)
+
+
+@pytest.fixture(scope="module", params=["drawn", "mirrored"])
+def rained(request):
+    source, works = _storm_works(request.param)
+    assert not works["storm"].get("missing"), works["storm"]
+    return source, works
+
+
+def _storm(works, key="pipes"):
+    return [row for row in works[key] if row["system"] == "storm"]
+
+
+def test_every_rain_pit_falls_to_an_open_end_at_the_frontage(rained):
+    _, works = rained
+    nodes = {n["id"]: n for n in _storm(works, "nodes")}
+    pipes = {p["from"]: p for p in _storm(works)}
+    assert len(pipes) == len(_storm(works))  # One way out of each pit and chamber
+    assert {n["pit_id"] for n in nodes.values() if n["kind"] == "rain_inlet"} == PITS.keys()
+    ends = set()
+    for key, node in nodes.items():
+        if node["kind"] == "storm_outfall":
+            continue
+        seen = set()
+        while key in pipes:
+            assert key not in seen
+            seen.add(key)
+            pipe = pipes[key]
+            (x0, y0, z0), (x1, y1, z1) = pipe["points"][0], pipe["points"][-1]
+            assert z0 - z1 == pytest.approx(math.dist((x0, y0), (x1, y1)) / 100, abs=0.002)
+            assert z0 <= nodes[key]["level_m"] + 0.002 and z1 >= nodes[pipe["to"]]["level_m"] - 0.002
+            key = pipe["to"]
+        assert nodes[key]["kind"] == "storm_outfall"
+        ends.add(key)
+    assert ends == {row["outfall"] for row in works["storm"]["lines"]} and len(ends) == 2
+    for key in ends:
+        assert nodes[key]["y_m"] == pytest.approx(-4.0) and nodes[key]["basis"] == "undecided"
+    assert works["storm"]["receiver"] == "UNDECIDED"
+    assert sum(row["flow_lpm"] for row in works["storm"]["lines"]) == 200
+
+
+def test_rain_never_joins_the_drains_and_passes_below_the_water(rained):
+    _, works = rained
+    system = {n["id"]: n["system"] for n in works["nodes"]}
+    assert all(system[p[end]] == "storm" for p in _storm(works) for end in ("from", "to"))
+    assert not any(system[p[end]] == "storm" for p in works["pipes"] if p["system"] != "storm" for end in ("from", "to"))
+    water = [p for p in works["pipes"] if p["system"] == "supply"]
+    for rain in _storm(works):
+        for x, y, z in _samples(rain["points"]):
+            for pipe in water:
+                for px, py, pz in _samples(pipe["points"]):
+                    if pz < 0 and math.dist((x, y), (px, py)) < 0.25:
+                        assert pz - z >= 0.29, (rain["id"], pipe["id"])
+
+
+def test_the_issued_pipes_stay_when_rain_is_added(rained):
+    source, works = rained
+    before = design_site_works(*source, CHOICE)
+    assert "storm" not in before and not _storm(before)
+    for key in ("nodes", "pipes"):
+        assert [row for row in works[key] if row["system"] != "storm"] == before[key]
+    dry = design_site_works(*_works()[0], {**CHOICE, "storm": 1}, {})
+    assert "storm" not in dry and not _storm(dry)
+
+
+@pytest.mark.parametrize(("flows", "word"), [
+    pytest.param({}, "ไม่มีอัตราน้ำฝน", id="no-flow"),
+    pytest.param({key: 200.0 for key in PITS}, "เกินท่อ", id="too-much"),
+])
+def test_missing_or_excess_rain_states_the_reason(flows, word):
+    _, works = _storm_works("drawn", flows)
+    assert works["status"] == "DRAFTED" and not _storm(works) and not _storm(works, "nodes")
+    assert word in works["storm"]["missing"] and not has_storm_sheet(works)
+    assert any(word in line for line in storm_lines(works))
+
+
+def test_the_rain_pipe_capacity_follows_manning():
+    # Full bore, n = 0.011 or the value of the roof draft: V = R^(2/3) S^(1/2) / n
+    from app.services.calculators.roof_draft_design import BASIS
+
+    radius = 0.1 / 4
+    flow = math.pi * 0.05**2 * radius ** (2 / 3) * 0.01**0.5 / BASIS["pvc_manning_n"] * 60_000
+    assert capacity_lpm() == pytest.approx(flow, abs=0.1)
+
+
+@pytest.mark.parametrize("size", [pytest.param(landscape(A3), id="landscape"), pytest.param(A3, id="portrait")])
+def test_the_rain_sheet_lists_every_level_and_the_water_sheet_stays_clear(rained, size):
+    (rows, house, _, model, *_), works = rained
+    walls = [{"floor_id": "F1", "start_x_m": w["start_m"][0], "start_y_m": w["start_m"][1],
+              "end_x_m": w["end_m"][0], "end_y_m": w["end_m"][1]} for w in house["walls"]]
+    source = SimpleNamespace(project_name="Test", project_code="T-1", spec_json={"architecture_geometry": {
+        "floors": [{"id": "F1", "floor_number": 1, "level_z_m": 0.5}], "walls": walls,
+        "ancillary_geometry": {"site_boundary_vertices": rows}}})
+    generator, header, buffer = PipeLayoutGenerator(), {"audit_tag": "audit"}, io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=size)
+    draw_storm_sheet(generator, c, *size, source, works, header, True, sheet_number=4)
+    c.showPage()
+    draw_site_works_sheet(generator, c, *size, source, works, header, True, sheet_number=5)
+    c.showPage()
+    draw_site_system_views(generator, c, *size, source, works, model.segments, header, True, sheet_number=6)
+    c.save()
+    with fitz.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+        rain, water, views = (" ".join(sheet.get_text().split()) for sheet in pdf)
+    assert "…" not in rain and "น้ำฝน" in views
+    for node in _storm(works, "nodes"):
+        assert rain.count(node["id"]) >= 2 and f"{node['level_m']:+.3f}" in rain and node["id"] not in water
+    for pipe in _storm(works):
+        assert pipe["id"] in rain and f"{pipe['length_m']:.3f}" in rain and pipe["id"] not in water
+    book = openpyxl.Workbook()
+    site_works_sheet(book, works)
+    listed = {row[0]: row for row in book["ระบบนอกบ้านรอตรวจ"].values}
+    for pipe in _storm(works):
+        assert listed[pipe["id"]][1] == "น้ำฝน" and listed[pipe["id"]][6] == pipe["length_m"]
+    assert PRICE_NOTE in {row[0] for row in book["ระบบนอกบ้านรอตรวจ"].values}
+
+
+def _priced_scope(works):
+    register = {"model_hash": "m", "site_works": {**works, "model_hash": "m"}}
+    spec = {"unbilled_price_reference": unbilled_price_snapshot(3),
+            "architecture_geometry": {"floors": [], "walls": [], "openings": [], "ancillary_geometry": {"roof_planes": [
+                {"properties": {"drainage_hydraulics": {"conveyance": {"receiver_points": [{"id": k} for k in PITS]}}}}]}}}
+    data = SimpleNamespace(spec_json=spec, calc_results={"sanitary": {"route_measurements": register}},
+                           boq_items=[], dxf_composition=None)
+    return data, {row["ref"]: row for row in unbilled_work(data)}
+
+
+def test_the_price_list_measures_each_rain_pipe_and_chamber_once(rained):
+    _, works = rained
+    data, scope = _priced_scope(works)
+    pipes, chambers = _storm(works), [n for n in works["nodes"] if n["kind"] == "storm_chamber"]
+    row = scope["unbilled.site_storm"]
+    assert row["source_ids"] == sorted(p["id"] for p in pipes)
+    assert row["quantity"] == pytest.approx(sum(p["length_m"] for p in pipes), abs=0.001)
+    drains = scope["unbilled.site_drain"]["source_ids"]
+    assert drains and not set(drains) & set(row["source_ids"])
+    # The roof counts the inlets, and each one is an inlet of the drawn lines.
+    inlets = {n["pit_id"] for n in works["nodes"] if n["kind"] == "rain_inlet"}
+    assert set(scope["unbilled.rain_inlet"]["source_ids"]) == inlets and scope["unbilled.rain_inlet"]["quantity"] == len(inlets)
+    row = scope["unbilled.site_storm_chamber"]
+    assert row["source_ids"] == sorted(n["id"] for n in chambers) and row["quantity"] == len(chambers)
+    side = data.spec_json["unbilled_price_reference"]["rates"]["unbilled.site_storm_chamber"]["side_m"]
+    assert chambers and {n["side_m"] for n in chambers} == {side}
+    assert row["status"] == "UNPRICED"  # The budget puts the comparable rate on it.
+    other = deepcopy(works)
+    next(n for n in other["nodes"] if n["kind"] == "storm_chamber")["side_m"] = 0.6
+    changed = _priced_scope(other)[1]["unbilled.site_storm_chamber"]
+    assert changed["status"] != row["status"] or changed["reason"] != row["reason"]

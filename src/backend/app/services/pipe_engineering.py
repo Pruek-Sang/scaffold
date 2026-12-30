@@ -40,7 +40,7 @@ def pipe_design_rows(legs: list[Row], fixtures: list[Row], owners: dict[str, str
     for leg in legs:
         run = math.dist(leg["start"][:2], leg["end"][:2])
         buried = leg["road"] != "–"
-        gravity = leg["system"] in ("drain", "soil", "waste")
+        gravity = leg["system"] in ("drain", "soil", "waste", "storm")
         if not run or not (buried or gravity) or leg["material"] not in (None, "PVC"):
             continue
         # Incoming water has no material in the frozen works, so PVC 13.5 is proposed for it.
