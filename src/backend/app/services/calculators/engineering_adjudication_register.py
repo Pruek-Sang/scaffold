@@ -100,18 +100,24 @@ def _archetype_code(spec_json: Mapping[str, Any]) -> str:
     return str(pilot.get("archetype_id") or "")
 
 
-def _pdf_pages(raw: bytes | str | None) -> list[str] | None:
-    """The words of every page, or None when the file was not issued or cannot be read."""
-    if raw is None:
-        return None
-    if isinstance(raw, str):
-        return [raw]
-    if not raw.startswith(b"%PDF"):
+_RUN_IN_SUBJECT = re.compile(r"\brun[- ]([0-9a-f-]{36})(?![\w-])", re.I)
+_RUN_IN_IFC = re.compile(r"IFCPROPERTYSINGLEVALUE\('DesignRunId',\$,IFCTEXT\('([^']*)'\)", re.I)
+
+
+def _pdf_pages(raw: bytes | str | None, run_id: str) -> list[str] | None:
+    """Read only project PDFs that identify this Run in their export metadata."""
+    if not isinstance(raw, bytes) or not raw.startswith(b"%PDF"):
         return None
     import pymupdf
 
-    with pymupdf.open(stream=raw, filetype="pdf") as doc:
-        return [" ".join(page.get_text().split()) for page in doc]
+    try:
+        with pymupdf.open(stream=raw, filetype="pdf") as doc:
+            subject = (doc.metadata or {}).get("subject") or ""
+            if doc.needs_pass or set(_RUN_IN_SUBJECT.findall(subject.lower())) != {run_id}:
+                return None
+            return [" ".join(page.get_text().split()) for page in doc]
+    except (pymupdf.FileDataError, RuntimeError, ValueError):
+        return None
 
 
 def _page_list(numbers: list[int]) -> str:
@@ -137,6 +143,9 @@ def _with_pages(check: dict[str, str], side: str, spots: Iterable[Spot], pages: 
         text = pages.get(code)
         if text is None:
             placed.append(f"{code} {UNREAD}")
+            if check["outcome"] == "PASS":
+                check["outcome"] = "NOT_CHECKED"
+                check["reason"] = f"ไม่มี {code} ที่อ่านได้และยืนยันว่าเป็น Run นี้ · HOLD"
             continue
         found = [n for n, page in enumerate(text, 1)
                  if all(re.search(rf"(?<![\w.])(?<!\w-){re.escape(word)}(?![\w]|[.-]\w)", page) for word in words)]
@@ -260,7 +269,7 @@ def _check_ref02(
     artifacts = rendered_artifacts or {}
     levels, where = {}, {}
     for code in ("A6", "X3"):
-        pages = _pdf_pages(artifacts.get(code))
+        pages = _pdf_pages(artifacts.get(code), str(input_data.design_run_id))
         by_page = {n: found for n, page in enumerate(pages or (), 1) if (found := _extract_ground_levels_m(page))}
         levels[code] = sorted({z for found in by_page.values() for z in found})
         where[code] = f"{code} หน้า {_page_list(list(by_page))}" if by_page else f"{code} {UNREAD if pages is None else NOT_PRINTED}"
@@ -275,7 +284,7 @@ def _check_ref02(
             "doc_b": f"ผังบริเวณ · {where['X3']}",
             "val_b": val_b,
             "outcome": "NOT_CHECKED",
-            "reason": "ยังไม่ได้อ่านระดับดินที่พิมพ์จริงครบทั้ง A6 และ X3 จึงไม่สรุปว่าผ่าน (NOT CHECKED)",
+            "reason": "อ่านระดับดินจาก A6 และ X3 ของ Run นี้ได้ไม่ครบ ตรวจไฟล์และรหัส Run · HOLD",
         }
     agrees = set(a6_levels) == set(x3_levels)
     return {
@@ -393,6 +402,16 @@ def _check_ref20(
         }
 
     ifc_text = raw_ifc.decode("utf-8", errors="replace") if isinstance(raw_ifc, bytes) else str(raw_ifc)
+    if {key.lower() for key in _RUN_IN_IFC.findall(ifc_text)} != {str(input_data.design_run_id)}:
+        return {
+            "ref": "REF20",
+            "doc_a": "ตารางฐานราก",
+            "val_a": f"{types} · {total_piles} ต้น",
+            "doc_b": "BIM-MODEL (IfcPile)",
+            "val_b": "ตรวจรหัส Run ไม่ผ่าน",
+            "outcome": "NOT_CHECKED",
+            "reason": "ไม่มี DesignRunId หรือรหัสไม่ตรงกับ Run นี้ · HOLD",
+        }
     ifc_enums = [m.group(1).upper() for m in _IFC_PILE_RE.finditer(ifc_text)]
     if not ifc_enums:
         return {
@@ -613,7 +632,8 @@ def build_cross_file_reconciliation(
     """Run REF24 cross-file comparisons on the active Run and on the files that it issued."""
     checks = _compare(input_data, rendered_artifacts)
     places = _printed_places(input_data)
-    pages = {code: _pdf_pages((rendered_artifacts or {}).get(code)) for code in COMPARED_DOCUMENTS if code != "BIM-MODEL"}
+    pages = {code: _pdf_pages((rendered_artifacts or {}).get(code), str(input_data.design_run_id))
+             for code in COMPARED_DOCUMENTS if code not in {"BIM-MODEL", "A6", "X3"}}
     for check in checks:
         if check["outcome"] != "NOT_APPLICABLE":
             for side, spots in places.get(check["ref"], {}).items():

@@ -24,9 +24,10 @@ from app.services.price_review import verify_budget
 from tests.unit.test_phase28i_estimate_review import sample
 
 
-def _make_pdf_with_text(text: str) -> bytes:
+def _make_pdf_with_text(text: str, subject: str) -> bytes:
     buf = io.BytesIO()
     c = pdf_canvas.Canvas(buf)
+    c.setSubject(subject)
     c.drawString(40, 750, text)
     c.save()
     return buf.getvalue()
@@ -134,12 +135,15 @@ def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
     assert sum(1 for k in packets if k.startswith("REF30-")) == 13
 
     # 3. With real BIM-MODEL IFC text and matching/mismatching A6 & X3 PDFs:
+    subject = f"SCAFFOLD-RUN:TEST:v1:run-{inp.design_run_id}:exp-{uuid4()}"
+    run_prop = f"#1=IFCPROPERTYSINGLEVALUE('DesignRunId',$,IFCTEXT('{inp.design_run_id}'),$);"
     ifc_driven_4 = "\n".join([
+        run_prop,
         "#50=IFCRECTANGLEPROFILEDEF(.AREA.,$,#12,0.22,0.22);",
         *(f"#{100+i}=IFCPILE('guid{i}',#1,'P{i}',$,$,#20,#51,$,.DRIVEN.,$);" for i in range(4)),
     ])
-    a6_ok = _make_pdf_with_text("SECTION A-A  GROUND LEVEL +0.000")
-    x3_ok = _make_pdf_with_text("SITE PLAN  GROUND LEVEL +0.000")
+    a6_ok = _make_pdf_with_text("SECTION A-A  GROUND LEVEL +0.000", subject)
+    x3_ok = _make_pdf_with_text("SITE PLAN  GROUND LEVEL +0.000", subject)
     checks_ok = {
         c["ref"]: c
         for c in build_cross_file_reconciliation(
@@ -156,9 +160,24 @@ def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
     assert noted["REF20"]["val_b"] == "DRIVEN 4 ต้น"
     assert checks_ok["REF02"]["outcome"] == "PASS"
 
+    # Two houses can share a level. Check the full export identity before comparing values.
+    for invalid in (
+        _make_pdf_with_text("GROUND LEVEL +0.000", f"Design run {uuid4()}"),
+        _make_pdf_with_text("GROUND LEVEL +0.000", "untagged"),
+        _make_pdf_with_text("GROUND LEVEL +0.000", f"{subject} run-{uuid4()}"),
+        b"%PDF-broken",
+    ):
+        wrong = build_cross_file_reconciliation(inp, {"A6": invalid, "X3": x3_ok})
+        assert next(c for c in wrong if c["ref"] == "REF02")["outcome"] == "NOT_CHECKED"
+    for invalid_ifc in (ifc_driven_4.replace(run_prop, ""), ifc_driven_4 + run_prop.replace(
+        str(inp.design_run_id), str(uuid4())
+    )):
+        wrong = build_cross_file_reconciliation(inp, {"BIM-MODEL": invalid_ifc})
+        assert "DesignRunId" in next(c for c in wrong if c["ref"] == "REF20")["reason"]
+
     # Mismatched A6 (-0.150) vs X3 (+0.000) and BORED round IFC pile -> FAIL!
-    a6_bad = _make_pdf_with_text("SECTION A-A  GROUND LEVEL -0.150")
-    ifc_bored = "#50=IFCCIRCLEPROFILEDEF(.AREA.,$,#12,0.11);\n#100=IFCPILE('g1',#1,'P1',$,$,#20,#51,$,.BORED.,$);"
+    a6_bad = _make_pdf_with_text("SECTION A-A  GROUND LEVEL -0.150", subject)
+    ifc_bored = run_prop + "\n#50=IFCCIRCLEPROFILEDEF(.AREA.,$,#12,0.11);\n#100=IFCPILE('g1',#1,'P1',$,$,#20,#51,$,.BORED.,$);"
     checks_bad = {
         c["ref"]: c
         for c in build_cross_file_reconciliation(
@@ -172,12 +191,12 @@ def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
     assert "A6 ยังไม่ได้เปิดไฟล์" in checks["REF02"]["doc_a"] and "C4 ยังไม่ได้เปิดไฟล์" in checks["REF20"]["doc_a"]
     assert "A6 หน้า 1" in checks_ok["REF02"]["doc_a"] and "X3 หน้า 1" in checks_ok["REF02"]["doc_b"]
     assert "#100" in checks_ok["REF20"]["doc_b"] and "ไม่มีเลขหน้า" in checks_ok["REF20"]["doc_b"]
-    c4 = _make_pdf_with_text("FOUNDATION SCHEDULE PC10  PC1  4x I-22 PILES")
+    c4 = _make_pdf_with_text("FOUNDATION SCHEDULE PC10  PC1  4x I-22 PILES", subject)
     opened = {c["ref"]: c for c in build_cross_file_reconciliation(inp, rendered_artifacts={"C4": c4, "STR-CALC": x3_ok})}
     assert "C4 หน้า 1" in opened["REF20"]["doc_a"] and "STR-CALC ไม่พบค่าในไฟล์" in opened["REF20"]["doc_a"]
     assert opened["REF02"]["outcome"] == "NOT_CHECKED"
     # A page that prints only PC10 does not show PC1.
-    c4 = _make_pdf_with_text("FOUNDATION SCHEDULE PC10")
+    c4 = _make_pdf_with_text("FOUNDATION SCHEDULE PC10", subject)
     opened = {c["ref"]: c for c in build_cross_file_reconciliation(inp, rendered_artifacts={"C4": c4})}
     assert "C4 ไม่พบค่าในไฟล์" in opened["REF20"]["doc_a"]
 
@@ -188,7 +207,7 @@ def test_a_pass_needs_the_value_in_the_file_that_was_opened():
     spots = [("PUMP-CALC", ("SW-01",))]
     for pages, outcome, place in (
         (["cover", "SW-01 25", "SW-01 25", "SW-010"], "PASS", "PUMP-CALC หน้า 2-3"),
-        (["cover"], "NOT_CHECKED", "PUMP-CALC ไม่พบค่าในไฟล์"), (None, "PASS", "PUMP-CALC ยังไม่ได้เปิดไฟล์"),
+        (["cover"], "NOT_CHECKED", "PUMP-CALC ไม่พบค่าในไฟล์"), (None, "NOT_CHECKED", "PUMP-CALC ยังไม่ได้เปิดไฟล์"),
     ):
         check = {"ref": "REF28", "doc_a": "ข้อ 5", "outcome": "PASS", "reason": ""}
         _with_pages(check, "doc_a", spots, {"PUMP-CALC": pages})
