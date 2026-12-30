@@ -213,7 +213,7 @@ def with_utility_outlets(
             for gap in (DEVICE_GAP_M, 0.30, 0.25, 0.225, pitch):
                 if gap < pitch:
                     continue
-                picked = []
+                picked: list[tuple[tuple[float, float], dict[str, Any]]] = []
                 for p, h in clear:
                     if not picked or math.dist(p, picked[-1][0]) + 1e-9 >= gap:
                         picked.append((p, h))
