@@ -2139,7 +2139,8 @@ class LightingRCPGenerator(BaseGenerator):
                 for names, group in ((light_tag_by_id, light_devices), (switch_tag_by_id, switch_devices))
                 for device in group
                 for point in [_to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)]
-                if names[str(device.id)] not in planned_tags
+                # A light outside the front door has no place in the room. Its tag is placed beside it later.
+                if names[str(device.id)] not in planned_tags and not (_is_light(device) and device.mounting == "wall")
                 and (room_left <= point[0] <= room_right and room_bottom <= point[1] <= room_top
                     if device.properties.get("stair_shaft_id") else str(device.room_id or "") == str(rid))
             ]

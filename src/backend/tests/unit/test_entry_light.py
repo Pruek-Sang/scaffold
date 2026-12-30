@@ -1,8 +1,12 @@
 """The front door that no room covers gets one wall light, its own switch and an eave board."""
 from __future__ import annotations
 
+import asyncio
 import copy
+import io
+import math
 import uuid
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -113,6 +117,9 @@ def test_one_light_and_one_switch_of_its_own(own_circuit: bool) -> None:
     assert switch.properties["controlled_device_ids"] == [str(light.id)] and switch.id not in old
     assert light.circuit_key == switch.circuit_key == row["circuit_id"]
     assert len({d.label for d in after.placements}) == len(after.placements)
+    # Two switch symbols closer than this leave no way out for their tags on E3.
+    assert all(math.dist((switch.x_m, switch.y_m), (d.x_m, d.y_m)) >= 0.4 - 1e-9
+               for d in after.placements if d.room_id == "living" and d.id not in (switch.id, light.id))
     switches = [{"label": d.label, "x_m": d.x_m, "y_m": d.y_m, "room_id": d.room_id, "properties": d.properties,
                  "host_wall_segment_id": d.properties.get("host_wall_segment_id"),
                  "mounting_height_m": d.properties.get("mounting_height_m")}
@@ -122,3 +129,32 @@ def test_one_light_and_one_switch_of_its_own(own_circuit: bool) -> None:
     assert not switch_door_problems(switches, source["walls"], source["openings"], lights)
     with pytest.raises(ValueError, match="ELECTRICAL_ENTRY_LIGHT_SOURCE_CONFLICT"):
         build(changed, None)
+
+
+def test_the_lighting_plan_tags_the_light_outside_without_searching_the_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pypdf import PdfReader
+
+    from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+    from tests.unit.test_lighting_rcp_source_parity import _two_floor_input
+
+    source = _two_floor_input()
+    assert source.dxf_composition is not None
+    lamp, switch = source.dxf_composition.devices[:2]
+    outside = replace(lamp, id=uuid.UUID(int=91), x_mm=2_000.0, y_mm=-165.0, mounting="wall", label="L-ENTRY")
+    own = replace(switch, id=uuid.UUID(int=92), x_mm=1_600.0, y_mm=100.0, label="SW-ENTRY",
+                  properties={"controlled_device_ids": [str(outside.id)], "door_clear_control_paths": {
+                      str(outside.id): [[1_600.0, 100.0, 0.25], [2_000.0, -165.0, 0.0]]}})
+    source.dxf_composition.devices += [outside, own]
+    asked: list[str] = []
+    plan = LightingRCPGenerator._plan_room_caption
+
+    def recorded(self: Any, *args: Any, **kwargs: Any) -> Any:
+        asked.extend(text for text, point, _ in kwargs["tags"])
+        return plan(self, *args, **kwargs)
+
+    monkeypatch.setattr(LightingRCPGenerator, "_plan_room_caption", recorded)
+    result = asyncio.run(LightingRCPGenerator().generate(source))
+    page = PdfReader(io.BytesIO(result.content)).pages[0].extract_text()
+    assert str(outside.id) in result.metadata["pages"][0]["device_ids"]
+    # Two lights and two switches stand on the first floor. Only the light outside is left out of the room.
+    assert len(asked) == 3 + 2 and "Entrance wall" in page and "L-ENTRY" in page

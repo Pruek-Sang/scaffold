@@ -19,8 +19,6 @@ if TYPE_CHECKING:
 
 # A preliminary placement profile, not a certified installation clearance.
 _PRELIMINARY_SWITCH_SEPARATION_M = 0.4
-# The entrance switch may stand beside the room switch. Their symbols still stay apart on the plan.
-_GANGED_SWITCH_M = 0.24
 # Wall devices sit 165 mm or more from the axis, so a nearer leaf stands in front of them.
 _OPEN_LEAF_COVER_MM = 300.
 # A 70 mm switch plate with 60 mm left on each side for the door and window frames.
@@ -789,7 +787,7 @@ def _indoor_counts(circuit: dict[str, Any]) -> dict[str, int]:
 
 def _entry_pair(
     design_run_id: uuid.UUID, circuit: dict[str, Any], entrance: dict[str, Any], source_model_hash: str,
-    options: Sequence[tuple[tuple[float, float], dict[str, Any]]], occupied: Sequence[tuple[tuple[float, float], float]],
+    options: Sequence[tuple[tuple[float, float], dict[str, Any]]], occupied: Sequence[tuple[float, float]],
     polygon: Sequence[tuple[float, float]], sweeps: Sequence[BaseGeometry], issues: list[str],
 ) -> list[ElectricalPlacementDraft]:
     """The wall light outside the front door and its own switch inside, near the same door."""
@@ -829,12 +827,12 @@ def _entry_pair(
 
     host: dict[str, Any] = {"host_wall_status": "needs_data"}
     free = [row for row in options if all(
-        math.dist(row[0], other) >= gap for other, gap in occupied)]
+        math.dist(row[0], other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
     if free:
         point, host = min(free, key=rank)
     else:
         spots = _interior_candidates(polygon, count=1)
-        point = max(spots, key=lambda spot: (min((math.dist(spot, other) for other, _ in occupied), default=0.), spot))
+        point = max(spots, key=lambda spot: (min((math.dist(spot, other) for other in occupied), default=0.), spot))
         issues.append(f"{key}:{room_id}:ENTRY_SWITCH_WALL_HOST_NEEDS_REVIEW")
     number = 2 if room_id in indoor else 1
     switch = ElectricalPlacementDraft(
@@ -1510,8 +1508,7 @@ def build_electrical_placement_model(
                 door_clearance_mm=125., latch=entry_latches.get(entry_room), reserved_host=service_panel_placement,
                 door_sweeps=sweeps_by_room.get(entry_room, ()),
             ),
-            [((d.x_m, d.y_m), _GANGED_SWITCH_M if d.device_type == "switch" else _PRELIMINARY_SWITCH_SEPARATION_M)
-             for d in placements if d.room_id == entry_room],
+            [(d.x_m, d.y_m) for d in placements if d.room_id == entry_room],
             _room_polygon(room_by_id[entry_room]), sweeps_by_room.get(entry_room, ()), issues,
         ))
 
