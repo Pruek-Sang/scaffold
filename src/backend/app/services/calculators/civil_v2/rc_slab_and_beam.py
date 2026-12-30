@@ -9,6 +9,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .rc_detailing import edge_hook_cover_mm, edge_hook_side_mm
+
+# A larger edge column is better than more depth than this. Beside a column that the plan holds back, a beam may use more.
+HOOK_EXTRA_DEPTH_M = (0.10, 0.20)
 PHI_FLEXURE = 0.90
 PHI_SHEAR = 0.75
 BETA1_C240 = 0.85
@@ -333,11 +337,34 @@ def _point_effects(span_m: float, loads: list[tuple[float, float]]) -> tuple[flo
     return max(moment, peak), max(ends), curve
 
 
-def design_rc_beam(
+def design_rc_beam(beam: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+    """Design a rectangular RC floor beam or grade beam per ACI 318-19 / Thai Reg. 2566.
+
+    ``hook_room`` is the side of the narrowest edge column that holds a hook of this beam, and whether that column
+    cannot grow. Bars whose hooks fit there are used while the beam stays near the depth of the free design. A beam
+    over a room keeps the depth that its headroom already had, so the column grows instead.
+    """
+    free = _design_rc_beam(beam, profile)
+    if not beam.get("hook_room") or not free["passed"]:
+        return free
+    side_mm, stuck = beam["hook_room"]
+    held = _design_rc_beam(beam, profile, float(side_mm))
+    deepest = (beam.get("headroom") or {}).get("hook_depth_max_m", free["depth_m"] + HOOK_EXTRA_DEPTH_M[stuck])
+    return held if held["passed"] and held["depth_m"] <= deepest + 1e-9 else free
+
+
+def beam_hook_side_mm(design: dict[str, Any], profile: dict[str, Any]) -> int:
+    """Least side of an edge column for the hooks of the chosen bars."""
+    dia = int(design["main_bar_diameter_mm"])
+    return edge_hook_side_mm(dia, max(design["top_bar_count"], design["bottom_bar_count"]), profile["materials"],
+                             edge_hook_cover_mm(dia, profile["covers_mm"], int(design["floor_number"]) == 1))
+
+
+def _design_rc_beam(
     beam: dict[str, Any],
     profile: dict[str, Any],
+    hook_room_mm: float | None = None,
 ) -> dict[str, Any]:
-    """Design a rectangular RC floor beam or grade beam per ACI 318-19 / Thai Reg. 2566."""
     mat = profile["materials"]
     fc_mpa = float(mat["fc_mpa"])
     fy_mpa = float(mat["fy_main_mpa"])
@@ -413,6 +440,9 @@ def design_rc_beam(
             if width_mm - 2.0 * (cover_mm + link_dia) < 2.0 * bar_dia + clear_bar:
                 continue
             for n_bars in (2, 3, 4, 6):
+                if hook_room_mm is not None and edge_hook_side_mm(
+                        bar_dia, n_bars, mat, edge_hook_cover_mm(bar_dia, profile["covers_mm"], fl_num == 1)) > hook_room_mm:
+                    continue
                 top_bars = max(2, n_bars // 2)
                 if sway:
                     enough = [c for c in (2, 3, 4, 6) if top_bars <= c <= n_bars and end_strength(h_mm, bar_dia, c) >= sway["end_knm"]]
@@ -427,7 +457,7 @@ def design_rc_beam(
                     continue
                 as_prov = n_bars * _rebar_area_mm2(bar_dia)
                 as_min = max(0.25 * math.sqrt(fc_mpa), 1.4) * width_mm * d_mm / fy_mpa
-                if as_prov < as_min:
+                if as_prov < as_min and hook_room_mm is None:
                     continue
                 a_mm = as_prov * fy_mpa / (0.85 * fc_mpa * width_mm)
                 c_mm = a_mm / BETA1_C240
@@ -441,6 +471,10 @@ def design_rc_beam(
                 peak = swing if swing >= 2 * gravity else gravity + swing ** 2 / (4 * gravity)
                 peak += float(sway.get("mid_knm", 0.0))
                 if sway and phi_mn < peak:
+                    continue
+                # ACI 318-19 9.6.1.3: a third more than the analysis needs replaces the minimum steel. Two thin bars
+                # that hook inside a slender edge column often carry a lightly loaded beam this way.
+                if as_prov < as_min and phi_mn < 4 / 3 * max(mu_knm, peak if sway else 0.0):
                     continue
                 vu_sway = 0.75 * vu_kn + float(sway.get("shear_kn", 0.0))
                 # มยผ. 1301/1302-61 clause 5.2.7.3.2, closest links over twice the depth from each support.

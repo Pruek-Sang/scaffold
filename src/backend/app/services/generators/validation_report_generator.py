@@ -407,7 +407,8 @@ class ValidationReportGenerator(BaseGenerator):
             story.append(CondPageBreak(HEADING_ROOM))
             story.append(Paragraph("3.2 เทียบค่าข้ามไฟล์ (Cross-File Comparison)", styles["h1"]))
             story.append(build_fullwidth_table(
-                CROSS_FILE_HEADERS, cross_file_table_rows(build_cross_file_reconciliation(input_data)),
+                CROSS_FILE_HEADERS, cross_file_table_rows(
+                    build_cross_file_reconciliation(input_data, input_data.issued_files)),
                 col_ratios=[13, 16, 18, 15, 16, 22], alignments=["LEFT"] * 6, styles=styles,
             ))
             story.append(Spacer(1, 5 * mm))

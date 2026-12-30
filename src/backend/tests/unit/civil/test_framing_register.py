@@ -438,3 +438,66 @@ async def test_validation_report_lists_comparisons_and_engineer_decisions() -> N
         text = " ".join("".join(page.get_text() for page in document).split())
         assert covered_words(document) == []
     assert "3.2" in text and "3.3" in text and all(ref in text for ref in (*checks, "REF27", "REF44"))
+
+
+@pytest.mark.parametrize("house", ["gable", "piles"])
+def test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow(house: str) -> None:
+    from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+    from app.services.calculators.civil_v2.rc_detailing import confined_hook_mm, short_hooks
+    from app.services.generators.structural_basis_register import pending_rows
+    from tests.unit.civil.test_civil_v2_benchmarks import (
+        _asymmetric_one_storey_gable_with_canopy, _synthetic_two_storey_house,
+    )
+
+    geometry = _asymmetric_one_storey_gable_with_canopy() if house == "gable" else _synthetic_two_storey_house()
+    civil = {"soil_bearing_kpa": 80.0} if house == "gable" else {
+        "soil_bearing_kpa": 50.0, "foundation_mode": "pile_cap", "pile_capacity_kn": 80.0}
+    old = run_civil_v2_pipeline(spec={"civil": civil}, architecture_geometry=geometry)["civil_v2"]
+    assert "edge_hook_rule" not in old["profile"]["framing_policy"]  # A Run from before the rule keeps its numbers.
+    result = run_civil_v2_pipeline(
+        spec={"civil": {**civil, "edge_hook_rule": "scaffold.edge_hook/1"}}, architecture_geometry=geometry)
+    bundle = result["civil_v2"]
+    material, beams = bundle["profile"]["materials"], {b["beam_code"]: b for b in bundle["beam_designs"]}
+    # 390 x 1.25 x 0.824 / (23 x 4.851) x db^1.5, and never under 150 mm.
+    assert [confined_hook_mm(dia, material) for dia in (12, 16, 20)] == [150, 240, 330]
+
+    columns = {(str(c["stack_id"]), int(c["floor_number"])): c for c in bundle["column_designs"]}
+    frame = {b["beam_code"]: b for b in result["updated_geometry"]["ancillary_geometry"]["beams_v2"]}
+    checked, short = 0, set()
+    for row in bundle["rebar_takeoff"]["rebar_rows"]:
+        if not row.get("ends"):
+            continue
+        beam, design = frame[row["member_id"]], beams[row["member_id"]]
+        for stack, end in zip(beam["support_stack_ids"], row["ends"], strict=True):
+            if end["kind"] != "hook":
+                continue
+            column = columns[str(stack), max(1, int(beam["floor_number"]) - 1)]
+            side = column["width_mm" if beam["axis"] == "X" else "depth_mm"]
+            dia, face = row["size_mm"], max(design["top_bar_count"], design["bottom_bar_count"])
+            inner = side - 40 - 9 - (math.ceil(face / 2) - 1) * (dia + 25)
+            assert (end["inner_row_mm"], end["required_mm"]) == (inner, confined_hook_mm(dia, material))
+            # Ties through the joint: no more than eight bar diameters apart, with 0.4 of the hooked steel.
+            assert column["tie_spacing_mm"] <= 8 * dia
+            legs = 2 * math.pi * 4.5 ** 2 * (math.floor((min(1000 * design["depth_m"], 15 * dia + 50)) / column["tie_spacing_mm"]) + 1)
+            assert legs >= 0.4 * face * math.pi * dia ** 2 / 4, (row["member_id"], legs)
+            checked += 1
+            if inner < end["required_mm"]:
+                short.add(row["member_id"])
+                assert any(c.get("hook_side_blocked_mm") for c in bundle["column_designs"] if c["stack_id"] == column["stack_id"])
+    # A span between two columns ends at the faces of the sections that the rule chose.
+    for beam in frame.values():
+        if all(beam["support_stack_ids"]):
+            way = "width_mm" if beam["axis"] == "X" else "depth_mm"
+            held = [columns[str(s), max(1, int(beam["floor_number"]) - 1)][way] / 2000 for s in beam["support_stack_ids"]]
+            centre = math.dist((beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"]))
+            assert beam["clear_length_m"] == pytest.approx(centre - sum(held), abs=0.002), beam["beam_code"]
+    assert checked and short == {r["code"] for r in short_hooks(bundle)}
+    assert len(short) <= (0 if house == "gable" else 3) and len(short_hooks(old)) > 10
+    assert all(r["passed"] for key in ("beam_designs", "column_designs", "foundations") for r in bundle[key])
+    # The grade beam hooks reach into the pedestal, so its ties are as close as those of the column.
+    ground = {c["column_label"]: c["tie_spacing_mm"] for c in bundle["column_designs"] if c["floor_number"] == 1}
+    assert all(p["tie_spacing_mm"] == min(150, ground[p["column_label"]]) for f in bundle["foundations"] for p in f["pedestals"])
+    titles = [r[0] for r in pending_rows(bundle)]
+    assert "ปลอกในจุดต่อที่เสาริม" in titles and ("ปลายงอเหล็กคานในจุดรับ" in titles) is bool(short)
+    with pytest.raises(ValueError, match="edge hook rule"):
+        run_civil_v2_pipeline(spec={"civil": {"edge_hook_rule": "other"}}, architecture_geometry=geometry)

@@ -18,7 +18,7 @@ from shapely.geometry import box
 from app.services.calculators.civil_v2.framing_register import column_lines
 from app.services.calculators.civil_v2.pile_type import pile_outline, pile_type
 from app.services.calculators.civil_v2.rc_detailing import (
-    detailing_schedule, hook_development_mm, hook_extension_m, short_hooks, tension_lap_mm,
+    confined_hook_mm, detailing_schedule, hook_development_mm, hook_extension_m, hook_tie_pitch_mm, short_hooks, tension_lap_mm,
 )
 from app.services.calculators.civil_v2.rebar_takeoff import bar_kg_per_m
 from app.services.calculators.roof_structure import KEY as ROOF_KEY, ring_bars
@@ -284,6 +284,7 @@ def steel_sheets(geometry: Row, bundle: Row, floors: list[Row], lines: list[Row]
     """Sheets that follow the framing plans and the column schedule."""
     cover = float(bundle["profile"]["covers_mm"]["footing_earth"])
     footings, axes = footing_rows(geometry, bundle), _axes(geometry)
+    hook_rule = "edge_hook_rule" in bundle["profile"]["framing_policy"]
     piles = [(pile, item) for item in footings for pile in item["piles"]]
     grids = geometry["ancillary_geometry"].get("structural_grids_v2") or []
     columns = floors[0]["columns"]
@@ -303,7 +304,8 @@ def steel_sheets(geometry: Row, bundle: Row, floors: list[Row], lines: list[Row]
         sheets.append({"id": f"S-09-{n:02d}", "kind": "beam_lines", "lines": group})
     every = [(line, span) for line in spans for span in line["spans"]]
     for n, chunk in enumerate(_chunks(every, TABLE_ROWS), start=1):
-        sheets.append({"id": f"S-09-T{n}", "kind": "beam_table", "rows": chunk, "short": short_hooks(bundle)})
+        sheets.append({"id": f"S-09-T{n}", "kind": "beam_table", "rows": chunk, "short": short_hooks(bundle),
+                       "confined": hook_rule})
     for floor in floors:
         if floor["panels"]:
             sheets.append({"id": f"S-10-F{floor['number']}", "kind": "slab_bars", "floor": floor,
@@ -328,7 +330,7 @@ def steel_sheets(geometry: Row, bundle: Row, floors: list[Row], lines: list[Row]
             sheets.append({"id": f"S-18-{n:02d}", "kind": "ring_sections", "sections": chunk,
                            "cover": float(rings[0]["design"]["cover_mm"])})
         for n, chunk in enumerate(_chunks(rings, TABLE_ROWS), start=1):
-            sheets.append({"id": f"S-18-T{n}", "kind": "ring_table", "rows": chunk, "every": rings,
+            sheets.append({"id": f"S-18-T{n}", "kind": "ring_table", "rows": chunk, "every": rings, "confined": hook_rule,
                            "gable_kg": gable_steel_kg(geometry), "material": material})
     return sheets
 
@@ -918,6 +920,9 @@ def _beam_table(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
     here = {row["size_mm"]: row["required_mm"] for _, span in sheet["rows"] if (row := short.get(span["code"]))}
     warning = ["ปลายงอฉากที่ฝังสั้นกว่า " + " ".join(f"DB{dia} {need} มม." for dia, need in sorted(here.items()))
                + " ยังไม่พอตาม ACI 318-19 หมวด 25 วิศวกรต้องแก้จุดรับหรือเหล็กก่อนใช้"] if here else []
+    if sheet["confined"]:
+        warning.append("ระยะงอที่เสาริมคิดโดยมีปลอกเสาผ่านจุดต่อ ห่างไม่เกิน 8 เท่าของเหล็กคาน ห้ามเว้นปลอกในจุดต่อ "
+                       "เหล็กแถวในงออยู่หลังแถวนอก วิศวกรต้องยืนยัน")
     if any("recorded_clear_m" in span for _, span in sheet["rows"]):
         warning.append("* HOLD ช่วงสุทธิวัดถึงผิวคานรับ ต่างจากช่วงเดิมใน S-08 และ BBS ห้ามตัดเหล็กจนกว่าวิศวกรจะทวน")
     _notes(c, zone, after, typo, [
@@ -1057,10 +1062,12 @@ def _joints(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
         span, end = found
         rule = (f"เลยศูนย์เสา {end['embedment_m']:.3f} ม. จากแต่ละด้าน" if inner
                 else f"ฝังจากหน้าเสา {end['embedment_m']:.3f} ม. แล้วงอฉาก 12 เท่าของเหล็ก ระยะที่คำนวณ "
-                f"{hook_development_mm(span['main']['size_mm'], sheet['material']) / 1000:.3f} ม.")
+                f"{end.get('required_mm', hook_development_mm(span['main']['size_mm'], sheet['material'])) / 1000:.3f} ม.")
         low = _lines(c, cx + 3 * mm, cy + ch - size - 4, cw - 6 * mm, [
             title, f"ตัวอย่าง {span['code']} บน {span['top']} ล่าง {span['bottom']}-DB{span['main']['size_mm']}", rule,
-            "ปลอกเสาในรอยต่อคงระยะเดิมตลอดความลึกคาน วิศวกรต้องตรวจแรงเฉือนในรอยต่อ"], size)
+            "ปลอกเสาในรอยต่อคงระยะเดิมตลอดความลึกคาน วิศวกรต้องตรวจแรงเฉือนในรอยต่อ",
+            *([f"ปลอกในจุดต่อห่างไม่เกิน {hook_tie_pitch_mm(span['main']['size_mm'])} มม. ระยะงอนี้จึงใช้ได้"]
+              if end.get("confined_by_ties") else [])], size)
         _joint(c, (cx + 8 * mm, cy + 4 * mm, cw - 16 * mm, low - cy - 5 * mm), inner)
     panel, material = sheet["slab"], sheet["material"]
     for card, inner in zip(cards[2:], (False, True), strict=True):
@@ -1189,7 +1196,8 @@ def _ring_table(c: pdf_canvas.Canvas, sheet: Row, chrome: Any) -> None:
                    ["คาน", "เสาหัวท้าย", "สุทธิ (ม.)", "เหล็กบน+ล่าง", "ฝัง (มม.)", "ตัด (ม.)", "ปลอก", "ปลอกยาว (ม.)", "กก."],
                    rows, [.07, .23, .09, .11, .08, .09, .15, .10, .08])
     total, gable = math.fsum(r["kg"] for r in sheet["every"]), sheet["gable_kg"]
-    needs = {int(r["design"]["bar_mm"]): hook_development_mm(r["design"]["bar_mm"], sheet["material"]) for r in sheet["every"]}
+    length = confined_hook_mm if sheet["confined"] else hook_development_mm
+    needs = {int(r["design"]["bar_mm"]): length(r["design"]["bar_mm"], sheet["material"]) for r in sheet["every"]}
     tight = [r for r in sheet["every"] if r["embed_mm"] < needs[int(r["design"]["bar_mm"])]]
     need = {int(r["design"]["bar_mm"]): needs[int(r["design"]["bar_mm"])] for r in tight}
     _notes(c, zone, after, typo, [

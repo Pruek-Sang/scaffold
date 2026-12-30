@@ -441,7 +441,9 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
         rings.append({"code": f"RB-{number:02d}", "beam_id": str(beam["id"]) if beam else None,
                       "floor_beam": str(beam["beam_code"]) if beam else None, "column_ids": list(pair),
                       "columns": [one["code"], two["code"]], "start_mm": start, "end_mm": end,
-                      "length_mm": math.dist(start, end), "half_mm": (one[side] + two[side]) / 4, "points": [], "walls": []})
+                      "length_mm": math.dist(start, end), "half_mm": (one[side] + two[side]) / 4, "points": [], "walls": [],
+                      # The bars hook inside the narrower column, not inside the mean of two different ones.
+                      **({"least_side_mm": min(one[side], two[side])} if one[side] != two[side] else {})})
     rings.sort(key=lambda r: r["code"])
     if not rings:
         return None
@@ -857,7 +859,7 @@ def ring_bars(ring: Row, material: Row) -> Row:
     """Cut length and count of the bars and links of one ring beam, hooked in the columns at both ends."""
     design = ring["design"]
     dia, cover = int(design["bar_mm"]), float(design["cover_mm"])
-    embed = min(2 * ring["half_mm"] - cover, float(hook_development_mm(dia, material)))
+    embed = min(ring.get("least_side_mm", 2 * ring["half_mm"]) - cover, float(hook_development_mm(dia, material)))
     main = ring["clear_mm"] / 1000 + 2 * (embed / 1000 + hook_extension_m(dia))
     around = 2 * (design["width_mm"] + design["depth_mm"] - 4 * cover) / 1000 + 0.15
     return {"main_m": round(main, 3), "main_count": 2 * int(design["bars_each_face"]), "link_m": round(around, 3),

@@ -168,6 +168,32 @@ def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
     assert checks_bad["REF02"]["outcome"] == "FAIL"
     assert checks_bad["REF20"]["outcome"] == "FAIL"
 
+    # 4. Each side names its file, and the page that prints the value once the file was opened.
+    assert "A6 ยังไม่ได้เปิดไฟล์" in checks["REF02"]["doc_a"] and "C4 ยังไม่ได้เปิดไฟล์" in checks["REF20"]["doc_a"]
+    assert "A6 หน้า 1" in checks_ok["REF02"]["doc_a"] and "X3 หน้า 1" in checks_ok["REF02"]["doc_b"]
+    assert "#100" in checks_ok["REF20"]["doc_b"] and "ไม่มีเลขหน้า" in checks_ok["REF20"]["doc_b"]
+    c4 = _make_pdf_with_text("FOUNDATION SCHEDULE PC10  PC1  4x I-22 PILES")
+    opened = {c["ref"]: c for c in build_cross_file_reconciliation(inp, rendered_artifacts={"C4": c4, "STR-CALC": x3_ok})}
+    assert "C4 หน้า 1" in opened["REF20"]["doc_a"] and "STR-CALC ไม่พบค่าในไฟล์" in opened["REF20"]["doc_a"]
+    assert opened["REF02"]["outcome"] == "NOT_CHECKED"
+    # A page that prints only PC10 does not show PC1.
+    c4 = _make_pdf_with_text("FOUNDATION SCHEDULE PC10")
+    opened = {c["ref"]: c for c in build_cross_file_reconciliation(inp, rendered_artifacts={"C4": c4})}
+    assert "C4 ไม่พบค่าในไฟล์" in opened["REF20"]["doc_a"]
+
+
+def test_a_pass_needs_the_value_in_the_file_that_was_opened():
+    from app.services.calculators.engineering_adjudication_register import _with_pages
+
+    spots = [("PUMP-CALC", ("SW-01",))]
+    for pages, outcome, place in (
+        (["cover", "SW-01 25", "SW-01 25", "SW-010"], "PASS", "PUMP-CALC หน้า 2-3"),
+        (["cover"], "NOT_CHECKED", "PUMP-CALC ไม่พบค่าในไฟล์"), (None, "PASS", "PUMP-CALC ยังไม่ได้เปิดไฟล์"),
+    ):
+        check = {"ref": "REF28", "doc_a": "ข้อ 5", "outcome": "PASS", "reason": ""}
+        _with_pages(check, "doc_a", spots, {"PUMP-CALC": pages})
+        assert (check["outcome"], check["doc_a"]) == (outcome, f"ข้อ 5 · {place}")
+
 
 @pytest.mark.asyncio
 async def test_a5_rebar_schedule_keeps_main_sheet_parity_and_separates_rb_tab():

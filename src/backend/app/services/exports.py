@@ -47,6 +47,7 @@ from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
 from app.models.layout_draft import LayoutDraft
 from app.models.run_results import BOQItem, CalcResult, DesignRun
+from app.services.calculators.engineering_adjudication_register import COMPARED_DOCUMENTS
 from app.services.spec_version import verified_spec_version
 from app.services.worker_lease import WORKER_LEASE, renewed
 from app.services.generators import (
@@ -2016,7 +2017,6 @@ def _document_order() -> list[str]:
         "LOAD-SCHEDULE",
         "FIXTURE-SCHEDULE",
         "PUMP-CALC",
-        "X2",
         "X3",
         "SLD",
         "FLR-PLAN-PDF",
@@ -2031,6 +2031,7 @@ def _document_order() -> list[str]:
         "A-24",
         "ASSUMPTION-REGISTER",
         "BIM-MODEL",
+        "X2",  # It opens the files above and compares them.
         "FLR-PLAN-DXF",
     )
     codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
@@ -2043,8 +2044,12 @@ def _document_order() -> list[str]:
 
 
 def _work_order(pending: Iterable[str]) -> list[str]:
-    """Waiting documents in the order that the batch asked for. The index of all of them comes last."""
-    return sorted((str(code) for code in pending if code in DOCUMENT_GENERATORS), key=lambda code: code == "A-00")
+    """Waiting documents in the order that the batch asked for. X2 follows the files it compares. The index comes last."""
+    codes = sorted((str(code) for code in pending if code in DOCUMENT_GENERATORS), key=lambda code: code == "A-00")
+    if "X2" in codes and (sources := [code for code in codes if code in COMPARED_DOCUMENTS]):
+        codes.remove("X2")
+        codes.insert(codes.index(sources[-1]) + 1, "X2")
+    return codes
 
 
 def _return_memory() -> None:
@@ -2339,6 +2344,29 @@ class ExportService:
             (code, issued[code].file_path.rsplit("/", 1)[-1])
             for code in _document_order() if code in issued and code != "A-00")
         return files + (("A-00", "A-00.pdf"),), {code: row.sheets for code, row in issued.items()}
+
+    async def _files_for_comparison(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID | None, made: dict[str, bytes],
+    ) -> dict[str, bytes]:
+        """The issued files that X2 compares. A file that was not issued or cannot be read is left out, never replaced."""
+        from app.services.package_bundles import _load_export_index
+
+        files = dict(made)
+        if set(COMPARED_DOCUMENTS) <= set(files):
+            return files
+        issued = await _load_export_index(db, run_id, batch_id=batch_id) if batch_id is not None else {}
+        failed = set(await db.scalar(select(ExportBatch.failed_codes).where(
+            ExportBatch.batch_id == batch_id)) or ()) if batch_id is not None else set()
+        earlier = await _load_export_index(db, run_id)
+        for code in COMPARED_DOCUMENTS:
+            row = issued.get(code) or (None if code in failed else earlier.get(code))
+            if code in files or row is None:
+                continue
+            try:
+                files[code] = (await self.download(db, row.id))[0]
+            except (ExportNotFoundError, export_store.ExportStorageUnavailableError) as exc:
+                logger.warning("X2 cannot open %s of run %s: %s", code, run_id, exc)
+        return files
 
     async def _finish_batch(
         self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
@@ -2675,6 +2703,7 @@ class ExportService:
         errors: list[dict[str, Any]] = []
         exports: list[Export] = []
         issued_index_files: list[tuple[str, str]] = []
+        compared: dict[str, bytes] = {}
         export_summaries: list[dict[str, Any]] = []
         # Streaming per-file commits make the first exports usable within seconds.
         ordered_codes = _document_order()
@@ -2719,6 +2748,11 @@ class ExportService:
                 if worker_id is not None:
                     source.drawing_index_files, source.drawing_index_sheets = await self._batch_index(
                         db, design_run_id, batch_id)
+            if doc_code == "X2":
+                source.issued_files = dict(compared)
+                if worker_id is not None:
+                    source.issued_files = await self._files_for_comparison(db, design_run_id, batch_id, compared)
+                    await db.rollback()
             export_id = uuid.uuid4()
             started = loop.time()
             try:
@@ -2792,6 +2826,10 @@ class ExportService:
             if worker_id is not None:
                 await self._settle_code(db, design_run_id, batch_id, worker_id, doc_code, export=export_row)
             exports.append(export_row)
+            if doc_code in COMPARED_DOCUMENTS:
+                compared[doc_code] = content
+            elif doc_code == "X2":
+                compared, source.issued_files = {}, {}
             if doc_code != "A-00":
                 issued_index_files.append((str(export_metadata["document_code"]), file_name))
             export_summaries.append(
@@ -2906,6 +2944,8 @@ class ExportService:
             generator_input.drawing_index_sheets = {code: row.sheets for code, row in issued.items()}
 
         project_id, run_id = design_run.project_id, design_run.id
+        if doc_code == "X2":
+            generator_input.issued_files = await self._files_for_comparison(db, run_id, None, {})
         # A drawing can take minutes. The database closes a transaction that stays idle for five,
         # and the finished file would be lost.
         await db.commit()
