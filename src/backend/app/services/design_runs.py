@@ -1839,8 +1839,10 @@ async def execute_design_run(
                     electrical["unresolved_terminals"] = gaps
                     runtime_snapshot["unresolved_terminals"] = deepcopy(gaps)
             from app.services.calculators.branch_route import ceiling_run_levels
+            from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 
-            run_levels = ceiling_run_levels(devices, electrical["service_panel_placement"], architecture["floors"])
+            run_levels = ceiling_run_levels(
+                devices, electrical["service_panel_placement"], architecture["floors"], roof_beam_bodies(architecture))
             if run_levels:
                 from app.services.calculators.conduit_detour import freeze_obstacles
                 from app.services.mep_materializer import draft_pipes

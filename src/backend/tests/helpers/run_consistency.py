@@ -12,7 +12,7 @@ import re
 from uuid import UUID
 
 import pytest
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 
 from app.services.generators.document_labels import material_label
 
@@ -672,8 +672,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     check("FURNITURE", furniture_matches)
 
     def basin_clearance():
-        from shapely.geometry import LineString
-
         layers = viewer["layers"]
         basins = [f for f in layers["fixtures"] if f["kind"] == "lavatory"]
         assert len(basins) == (3 if case.startswith("hip") else 2)
@@ -1101,7 +1099,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
-                from shapely.geometry import LineString
 
                 words = sheet[0].get_text("words")
                 strokes = sheet[0].get_drawings()
@@ -2402,12 +2399,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             measured = {}
             runs = electrical["branch_run_levels"]
             ordered = sorted(geometry["floors"], key=lambda f: f["level_z_m"])
+            from app.services.calculators.roof_beam_boxes import roof_beam_bodies
+            from app.services.electrical_clearance_review import conduit_meets
+
+            roof_beams = roof_beam_bodies(geometry)
+            assert roof_beams, case
+            assert not [row for row in conduit_meets(electrical, geometry, {"pipes": [], "unchecked": [], "available": True})
+                        if row.get("roof")], case
             assert set(runs) == {f["id"] for f in ordered}
             for index, floor in enumerate(ordered):
                 lamp = max(d["mounting_height_m"] for d in devices if d["type"] == "light" and d["floor_id"] == floor["id"])
                 room = math.inf if floor is ordered[-1] else (
                     ordered[index + 1]["level_z_m"] - floor["level_z_m"] - ordered[index + 1]["slab_thickness_m"] - .05)
-                assert runs[floor["id"]] == pytest.approx(min(lamp + .1, room), abs=.0011), (case, floor["floor_number"])
+                wanted = min(lamp + .1, room)
+                if floor is ordered[-1] and roof_beams:
+                    # Above the beams under the roof, with 24 mm to the axis and 50 mm more for the lower data conduits.
+                    wanted = max(wanted, max(b["top_z_m"] for b in roof_beams) - floor["level_z_m"] + .074)
+                assert runs[floor["id"]] == pytest.approx(wanted, abs=.0011), (case, floor["floor_number"])
 
             def xyz(device):
                 return (device["x_m"], device["y_m"], levels[device["floor_id"]] + device["mounting_height_m"])
@@ -2505,7 +2513,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if circuit.get("stair_lighting_group"):
                     assert len({d["floor_id"] for d in members.values()}) == 2
                     assert route["peak_conductors"] >= 4
-                    from shapely.geometry import LineString
 
                     controls = [d for d in members.values() if d["type"] == "switch"]
                     assert len(controls) == 2
@@ -2671,6 +2678,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {u["room_id"] for u in layout["units"]} == {
                 r["room_id"] for r in hvac["ac_rooms"] if r.get("reference_equipment")}, case
             assert len(placed) == len(layout["units"]), (case, [u.get("reason") for u in layout["units"]])
+            # The pipes pass under the beams and beside the columns of this Run.
+            assert not [(mark, u["structure_meets"]) for mark, u in placed.items() if u["structure_meets"]], case
+            # Each shower heater hangs on the wall of the tap that it feeds.
+            hosts = {w["id"]: LineString([(w["start_x_m"], w["start_y_m"]), (w["end_x_m"], w["end_y_m"])])
+                     for w in geometry["walls"]}
+            taps = {f["room_id"]: f["ports_m"]["supply"] for f in run["input_snapshot"]["sanitary_layout"]["fixtures"]
+                    if f["kind"] == "shower"}
+            for d in (d for d in devices if d["type"] == "water_heater"):
+                tap = taps[d["room_id"]]
+                assert d["host_wall_id"] and hosts[d["host_wall_id"]].distance(Point(tap)) < .13, (case, d["label"], tap)
+                assert math.dist((d["x_m"], d["y_m"]), tap) <= 1.5, (case, d["label"], tap)
+            # The pipe from the storage tank to the pump stays outside the walls.
+            works = calculations["sanitary"]["route_measurements"]["site_works"]
+            suction, = (r["points"] for r in works["pipes"] if r["id"] == "SW-03")
+            ground = min(geometry["floors"], key=lambda f: f["floor_number"])
+            assert not [w["id"] for w in geometry["walls"] if w["floor_id"] == ground["id"]
+                        and hosts[w["id"]].distance(LineString([p[:2] for p in suction])) < w["thickness_m"] / 2 + .02], case
             # An outdoor unit stands on open ground: not in a room, and not on the stairs, which are no room.
             corners: dict[str, list[tuple[float, float]]] = {}
             for v in sorted(geometry["boundaries"], key=lambda v: v["vertex_order"]):

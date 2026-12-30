@@ -182,7 +182,7 @@ from app.services.generators.section_dimensions import section_dimension_grids
 from app.services.generators.section_foundations import section_foundation_sources
 from app.services.generators.source_gap_evidence import review_source_gaps
 from app.services.generators.stair_presentation import draw_stair_plan
-from app.services.generators.system_drawings import build_system_drawings
+from app.services.generators.system_drawings import build_system_drawings, system_plans
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.lldxf.const import DXFTableEntryError
@@ -2439,6 +2439,10 @@ class DXFGenerator(BaseGenerator):
         cad_package_contract = with_electrical_source_gaps(
             cad_package_contract, electrical_topology_payload,
         )
+        if dxf_mode != "mode_2" and any(plan.file_name == "M-COOLING.dxf" for plan in system_plans(input_data)):
+            # The package holds the cooling drawing of this Run, so its list of missing work must not name HVAC.
+            cad_package_contract = replace(cad_package_contract, unsupported_capabilities=tuple(
+                name for name in cad_package_contract.unsupported_capabilities if name != "HVAC"))
         cad_package_payload = cad_package_contract.to_payload()
 
         captions: list[_FloorRoomCaption] = []

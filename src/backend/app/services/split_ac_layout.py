@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
+from copy import copy
 from itertools import pairwise
 from typing import Any
 
@@ -43,11 +44,16 @@ STEP_M = 0.10
 CONDENSATE_SLOPE = 0.01
 # An upper wall must stand over the ground wall for pipes to drop on its face.
 ALIGNED_M = 0.35
+# The insulated pair runs on the outer face, so its axis stands clear of the walls, beams and columns.
+PIPE_HALF_M, PIPE_OFF_M = 0.05, 0.06
+# From the outer face through a 150 mm wall to the axis on its inner face, or clear of a column proud of it.
+INSIDE_FACE_M = (0.21, 0.30)
 OPEN_ROOMS = frozenset({"parking", "carport", "terrace", "porch", "balcony"})
 ASSUMPTIONS = {
     "outdoor_unit_base": f"concrete pad {PAD_M:g} m high beside the ground floor wall",
     "outdoor_unit_clearance_m": {"rear": REAR_M, "side": SIDE_M, "front": FRONT_M},
     "clearance_basis": "another Daikin R32 split series, confirm with the manual of the unit bought",
+    "pipe_line_m": {"off_outer_face": PIPE_OFF_M, "half_width_with_insulation": PIPE_HALF_M},
     "condensate": f"PVC DN20 with a fall of 1:{1 / CONDENSATE_SLOPE:g}, discharge point to be confirmed on site",
 }
 HOLDS = [
@@ -110,6 +116,12 @@ class _Outline:
         self.everything = unary_union([self.body, *shapes.values(), *(shape for _key, shape in walls)])
         self.ring = LineString(self.body.exterior.coords)
 
+    def around(self, body: Polygon) -> "_Outline":
+        """The same floor with another outer line to walk."""
+        other = copy(self)
+        other.body, other.ring = body, LineString(body.exterior.coords)
+        return other
+
     def walk(self, start: float, end: float) -> list[XY]:
         """The shorter way round between two distances on the ring."""
         total = self.ring.length
@@ -165,6 +177,9 @@ def place_outdoor_units(
     base_z = float(ground["level_z_m"])
     outlines = {key: _Outline(geometry, key) for key in floors}
     lower = outlines[ground["id"]]
+    structure, sign = _Structure(geometry), -1.0 if mirrored else 1.0
+    pipe_lines = {key: row.around(Polygon(structure.face(row.body, base_z).buffer(PIPE_OFF_M, join_style="mitre").exterior))
+                  for key, row in outlines.items()}
     taken = list(occupied)
     windows = []
     for opening in geometry["openings"]:
@@ -193,9 +208,13 @@ def place_outdoor_units(
         level = float(floors[unit["floor_id"]]["level_z_m"])
         found = [option for option in _spots(lower, product, site, taken)
                  if Point(option["at"]).distance(upper.ring) <= ALIGNED_M]
+        line = pipe_lines[unit["floor_id"]]
+        ways = _exits(unit, upper, _polygon(geometry, unit["room_id"]), line.ring, sign)
+        high = level + float(unit["height_m"])
+        inside = _to_outside(ways, high, 0.0, structure)
         ranked = []
         for spot in found:
-            route = _refrigerant_route(unit, upper, level, base_z, spot)
+            route = _refrigerant_route(inside, line, base_z, spot)
             run = _length(route)
             rise = abs(level + float(unit["height_m"]) - (base_z + PAD_M))
             if run > product["max_run_m"] or rise > product["max_rise_m"]:
@@ -203,7 +222,7 @@ def place_outdoor_units(
             x, y = spot["centre"]
             facing = spot["normal"][0] * road[0] + spot["normal"][1] * road[1] > 0.5
             under = any(zone.intersects(spot["body"]) for zone in windows)
-            ranked.append(((facing, under, round(run, 2), round(-x if mirrored else x, 3), round(y, 3)),
+            ranked.append(((len(structure.met(route)), facing, under, round(run, 2), round(-x if mirrored else x, 3), round(y, 3)),
                            spot, route, run, rise))
         if not ranked:
             result.append({**row, "status": "needs_data",
@@ -211,13 +230,15 @@ def place_outdoor_units(
             continue
         _key, spot, route, run, rise = min(ranked, key=lambda item: item[0])
         taken.append(spot["envelope"])
-        drain = _condensate_route(unit, upper, level, base_z)
+        drain = _clean(_to_outside(ways, high - 0.12, CONDENSATE_SLOPE, structure, base_z + 0.10))
+        meets = sorted(structure.met(route) | structure.met(drain))
         result.append({
             **row, "status": "derived_preliminary", "mark": f"CU-{len(result) + 1:02d}", "x_m": round(spot["centre"][0], 4),
             "y_m": round(spot["centre"][1], 4), "z_m": round(base_z + PAD_M, 4),
             "normal": [round(v, 6) for v in spot["normal"]], "size_mm": list(product["size_mm"]),
             "footprint": [[round(x, 4), round(y, 4)] for x, y in list(spot["body"].exterior.coords)[:-1]],
-            "faces_road": bool(_key[0]), "below_window": bool(_key[1]),
+            "faces_road": bool(_key[1]), "below_window": bool(_key[2]),
+            "structure_meets": meets,
             "refrigerant": {"points": route, "length_m": round(run, 3), "rise_m": round(rise, 3),
                             "liquid_mm": product["liquid_mm"], "gas_mm": product["gas_mm"],
                             "max_run_m": product["max_run_m"], "extra_charge": run > PRECHARGED_M},
@@ -262,34 +283,122 @@ def _spots(outline: _Outline, product: Mapping[str, Any], site: Polygon, taken: 
     return spots
 
 
-def _exit(unit: Mapping[str, Any], outline: _Outline) -> tuple[list[XY], float]:
-    """The square path from the indoor unit to the outer face of its floor."""
+class _Structure:
+    """The beams and columns of the Run as boxes in metres, with the mark that the drawings print."""
+
+    def __init__(self, geometry: Mapping[str, Any]) -> None:
+        from app.services.calculators.conduit_detour import TICKS_PER_MM, structure_rows
+        from app.services.calculators.roof_beam_boxes import roof_beam_bodies
+
+        ancillary = geometry.get("ancillary_geometry") or {}
+        marks = {str(b["id"]): str(b.get("beam_code") or b["id"])
+                 for b in (*(ancillary.get("beams_v2") or []), *roof_beam_bodies(geometry))}
+        marks |= {str(c["id"]): str(c.get("column_label") or c["id"]) for c in ancillary.get("columns_v2") or []}
+        self.bodies = [(marks[row["id"]], row["kind"], [v / (1000 * TICKS_PER_MM) for v in row["box"]])
+                       for row in structure_rows(geometry) if row["kind"] in ("beam", "roof_beam", "column")]
+
+    def face(self, body: Polygon, base_z: float) -> Polygon:
+        """The outer face of a floor with the columns and beams above ground that stand proud of its walls."""
+        near = body.buffer(ALIGNED_M, join_style="mitre")
+        plans = [box(b[0], b[1], b[3], b[4]) for _mark, _kind, b in self.bodies if b[5] > base_z + PAD_M]
+        return Polygon(unary_union([body, *(p for p in plans if near.covers(p) and p.intersects(body))]).exterior)
+
+    def met(self, points: Sequence[Sequence[float]]) -> set[str]:
+        """Marks of the bodies that the insulated pipe would touch along the path."""
+        found = set()
+        for a, b in pairwise(points):
+            for mark, _kind, (x0, y0, z0, x1, y1, z1) in self.bodies:
+                low, high = sorted((a[2], b[2]))
+                if low - PIPE_HALF_M >= z1 - 1e-6 or high + PIPE_HALF_M <= z0 + 1e-6:
+                    continue
+                plan = LineString([a[:2], b[:2]]) if a[:2] != b[:2] else Point(a[:2])
+                if plan.distance(box(x0, y0, x1, y1)) < PIPE_HALF_M - 1e-6:
+                    found.add(mark)
+        return found
+
+    def below(self, points: Sequence[XYZ]) -> float | None:
+        """The level under every beam that a level path meets, or None when it meets no beam."""
+        met = self.met(points)
+        soffits = [b[2] for mark, kind, b in self.bodies if mark in met and kind != "column"]
+        return min(soffits) - PIPE_HALF_M - 0.01 if soffits else None
+
+
+def _exits(unit: Mapping[str, Any], outline: _Outline, room: Polygon, ring: LineString, sign: float) -> list[list[XY]]:
+    """Square ways from the indoor unit to the pipe line outside, the straight one first.
+
+    The other ways follow the outer wall inside the room before they pass it, so they can miss a column.
+    """
     start = float(unit["x_m"]), float(unit["y_m"])
     at = float(outline.ring.project(Point(start)))
     end = outline.ring.interpolate(at)
-    return [start, (float(end.x), start[1]), (float(end.x), float(end.y))], at
+    ways = []
+    for a, b in pairwise(outline.ring.coords):
+        length = math.dist(a, b)
+        if LineString([a, b]).distance(end) > 1e-6 or length < 2 * PIPE_OFF_M:
+            continue
+        u = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+        n = _outward(outline.body, a, u, length)
+        s = (start[0] - a[0]) * u[0] + (start[1] - a[1]) * u[1]
+        reach = (a[0] - start[0]) * n[0] + (a[1] - start[1]) * n[1]
+        if reach <= 0:
+            continue
+
+        def spot(along: float, out: float, a: XY = a, u: XY = u, n: XY = n) -> XY:
+            return a[0] + u[0] * along + n[0] * out, a[1] + u[1] * along + n[1] * out
+
+        moved = []
+        for step, deep in ((k, min(d, reach)) for k in range(-20, 21) for d in INSIDE_FACE_M):
+            along = s + step * 0.05
+            inner, face = spot(along, -deep), Point(spot(along, 0))
+            # The pipe line steps around columns and beams, so its distance from the wall changes along the wall.
+            outer = LineString([spot(along, 0), spot(along, ALIGNED_M)]).intersection(ring)
+            if PIPE_OFF_M <= along <= length - PIPE_OFF_M and room.covers(Point(inner)) and not outer.is_empty:
+                out = min((Point(p) for part in getattr(outer, "geoms", [outer]) for p in part.coords), key=face.distance)
+                moved.append(((abs(step), deep, round(sign * inner[0], 3), round(inner[1], 3)),
+                              [start, spot(s, -deep), inner, (float(out.x), float(out.y))]))
+        ways += [way for _key, way in sorted(moved)]
+    if not ways:
+        out = ring.interpolate(ring.project(end))
+        ways = [[start, (float(end.x), start[1]), (float(end.x), float(end.y)), (float(out.x), float(out.y))]]
+    return ways
 
 
-def _refrigerant_route(unit: Mapping[str, Any], outline: _Outline, level: float, base_z: float,
-                       spot: Mapping[str, Any]) -> list[list[float]]:
-    inside, start = _exit(unit, outline)
-    end = float(outline.ring.project(Point(spot["at"])))
-    high = level + float(unit["height_m"])
+def _to_outside(ways: Sequence[list[XY]], high: float, slope: float, structure: _Structure,
+                foot: float | None = None) -> list[XYZ]:
+    """The first way out that meets the fewest beams and columns. It passes the wall under a beam, never through it.
+
+    `foot` is the level where a pipe ends straight below its way out.
+    """
+    best: tuple[int, list[XYZ]] | None = None
+    for way in ways:
+        z = high
+        path: list[XYZ] = [(*way[0], z)]
+        for a, b in pairwise(way[:-1]):
+            z -= math.dist(a, b) * slope
+            path.append((*b, z))
+        fall = math.dist(way[-2], way[-1]) * slope
+        through = structure.below([(*way[-2], z), (*way[-1], z - fall)])
+        if through is not None and through < z:
+            z = through
+            path.append((*way[-2], z))
+        path.append((*way[-1], z - fall))
+        if foot is not None:
+            path.append((*way[-1], foot))
+        hits = len(structure.met(path))
+        if best is None or hits < best[0]:
+            best = hits, path
+        if not hits:
+            break
+    assert best is not None
+    return best[1]
+
+
+def _refrigerant_route(inside: list[XYZ], outline: _Outline, base_z: float, spot: Mapping[str, Any]) -> list[list[float]]:
+    x, y, high = inside[-1]
     low = base_z + PAD_M + 0.15
-    outside = outline.walk(start, end)
-    path: list[XYZ] = [(x, y, high) for x, y in [*inside, *outside]]
-    path += [(float(x), float(y), low) for x, y in (outside[-1], spot["at"], spot["centre"])]
-    return _clean(path)
-
-
-def _condensate_route(unit: Mapping[str, Any], outline: _Outline, level: float, base_z: float) -> list[list[float]]:
-    inside, _at = _exit(unit, outline)
-    z = level + float(unit["height_m"]) - 0.12
-    path: list[XYZ] = [(*inside[0], z)]
-    for a, b in pairwise(inside):
-        z -= math.dist(a, b) * CONDENSATE_SLOPE
-        path.append((*b, z))
-    path.append((*inside[-1], base_z + 0.10))
+    outside = outline.walk(float(outline.ring.project(Point(x, y))), float(outline.ring.project(Point(spot["at"]))))
+    path: list[XYZ] = [*inside, *((u, v, high) for u, v in outside)]
+    path += [(float(u), float(v), low) for u, v in (outside[-1], spot["centre"])]
     return _clean(path)
 
 
