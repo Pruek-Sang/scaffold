@@ -3024,7 +3024,14 @@ def _room_ink_bounds(entities: Sequence[Any]) -> tuple[float, float, float, floa
         ext = label_extents(entity)
         if not ext.has_data:
             return _entity_bounds(entities)
-        boxes.append((ext.extmin.x, ext.extmin.y, ext.extmax.x, ext.extmax.y))
+        right = ext.extmax.x
+        if (entity.dxftype() == "MTEXT" and entity.dxf.layer.endswith("-PWR")
+                and entity.dxf.attachment_point == 1 and _xdata_value(entity, "room_label_field") == "name"
+                and not entity.dxf.get("rotation", 0.) and not entity.dxf.hasattr("text_direction")):
+            # Allow wider fallback glyphs on CAD readers without the drawing font.
+            longest = max(map(len, entity.plain_text().splitlines()), default=0)
+            right = max(right, entity.dxf.insert.x + longest * entity.dxf.char_height * .85)
+        boxes.append((ext.extmin.x, ext.extmin.y, right, ext.extmax.y))
     return _union_bounds(boxes)
 
 
@@ -4184,7 +4191,10 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
     symbol_circles: dict[str, CircularAnnotationObstacle] = {}
 
     def paper_bounds(entity: Any) -> tuple[float, float, float, float]:
-        bounds = _entity_bounds((entity,))
+        # Unlimited-width room names are single lines, even when ezdxf estimates a wrap.
+        room = (sheet.model_kind == "power_plan" and entity.dxftype() == "MTEXT"
+                and _xdata_value(entity, "room_label_field") == "name")
+        bounds = _room_ink_bounds((entity,)) if room else _entity_bounds((entity,))
         corners = [_paper_space_point(viewport, (x, y))
                    for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3])]
         return (min(p[0] for p in corners), min(p[1] for p in corners),
