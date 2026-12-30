@@ -735,18 +735,18 @@ class ElevationGenerator(BaseGenerator):
                             continue
                         canvas.setLineWidth(weight * mm)
                         size = r * mm / scale
-                        for start, end in visible_arcs((left + right) / 2, (bottom + top) / 2, r, visible_host):
-                            if (start, end) == (0., 360.):
+                        for arc_from, arc_to in visible_arcs((left + right) / 2, (bottom + top) / 2, r, visible_host):
+                            if (arc_from, arc_to) == (0., 360.):
                                 canvas.circle(cx, cy, size, stroke=1, fill=0)
                             else:
-                                canvas.arc(cx-size, cy-size, cx+size, cy+size, start, end-start)
+                                canvas.arc(cx-size, cy-size, cx+size, cy+size, arc_from, arc_to-arc_from)
                     canvas.restoreState()
                 inventory.append({"opening_id": opening_id, "floor_id": str(floor.floor_id),
                                   "host_wall_id": str(opening["host_wall_segment_id"])})
         canvas.saveState()
-        for part, region in terrace_elevation(terrace_parts(source.spec_json), facade):
-            canvas.setStrokeGray(.45 if part.style == "glass" else .20)
-            canvas.setLineWidth((.13 if part.style == "glass" else .25) * mm)
+        for guard, region in terrace_elevation(terrace_parts(source.spec_json), facade):
+            canvas.setStrokeGray(.45 if guard.style == "glass" else .20)
+            canvas.setLineWidth((.13 if guard.style == "glass" else .25) * mm)
             draw_region(region)
         canvas.restoreState()
         for layer in front_roofs:

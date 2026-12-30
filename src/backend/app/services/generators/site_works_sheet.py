@@ -115,7 +115,8 @@ def _draw_links(sheet: Any, c: pdf_canvas.Canvas, links: list[tuple[Any, str]], 
         if not seg.fixture_id and seg.elevations_m:
             for i in (0, -1):
                 if seg.elevations_m[i] is not None:
-                    labels.put(*at(*seg.points[i]), _level(seg.elevations_m[i]), 6)
+                    px, py = at(*seg.points[i])
+                    labels.put(px, py, _level(seg.elevations_m[i]), 6)
     c.restoreState()
 
 

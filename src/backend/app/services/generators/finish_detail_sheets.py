@@ -91,7 +91,7 @@ def finish_register(geometry: Row, spec: Row, numbered: list[Row]) -> list[Row]:
         if wall.get("height_m") and wall.get("thickness_m"):
             walls[str(wall.get("room_id"))].append(_face(wall, openings[str(wall["id"])], numbers))
     _opposite_faces(walls, openings)
-    rooms = []
+    rooms: list[Row] = []
     for r in geometry.get("rooms") or []:
         key = str(r["id"])
         floor = floors.get(str(r.get("floor_id")))
@@ -195,7 +195,7 @@ def draw_finish_sheets(c: Canvas, size: tuple, audit: str, rooms: list[Row], *, 
                        project_name: str | None, project_code: str | None) -> list[Row]:
     pages: list[Row] = []
 
-    def sheet(row: Row, th: str, en: str) -> tuple:
+    def sheet(row: Row, th: str, en: str) -> Any:
         page = first_page + len(pages)
         pages.append({"page": page, **row})
         return detail_sheet(c, size, audit, page, (th, en), "SEE VIEW", project_name, project_code)

@@ -7014,7 +7014,7 @@ def _draw_structural_v2(
         normal_x, normal_y = -(y2 - y1) * width / (2.0 * length), (x2 - x1) * width / (2.0 * length)
         corners = [(x1 + normal_x, y1 + normal_y), (x2 + normal_x, y2 + normal_y),
                    (x2 - normal_x, y2 - normal_y), (x1 - normal_x, y1 - normal_y)]
-        beam_identity = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}")
+        beam_identity: tuple[str, ...] = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}")
         if roof:
             beam_identity += (f"top_z_mm={row['top_z_mm']}", f"depth_mm={row['depth_mm']}")
             outline("S-BEAM", "STRUCTURAL_RING_SOURCE", corners, beam_identity)
