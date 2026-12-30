@@ -4,6 +4,8 @@ from io import StringIO
 import ezdxf
 import pytest
 from ezdxf import bbox
+from ezdxf.enums import TextEntityAlignment
+from ezdxf.math import Vec3
 from ezdxf.lldxf.tagger import ascii_tags_loader
 from ezdxf.lldxf.tags import group_tags
 
@@ -100,3 +102,19 @@ def test_a_plan_with_no_readable_place_is_refused():
     space.add_text("X" * 40, height=6000.).set_placement((-20000., -3000.))
     with pytest.raises(ValueError, match="No readable place for opening mark W101"):
         print_opening_marks(list(space))
+
+
+@pytest.mark.parametrize("bearing", [0., 35., 90., 135., 270.])
+def test_opening_mark_keeps_its_printed_centre_with_baseline_only_attrib(bearing, monkeypatch):
+    monkeypatch.setattr("app.services.generators.opening_marks._spots", lambda *_: [(450., -400., False)])
+    space = plan()
+    symbol = space.query("INSERT")[0]
+    symbol.dxf.rotation = bearing
+    height = 187.5
+    print_opening_marks([symbol], minimum_height_mm=height)
+    tag = symbol.get_attrib("TAG")
+    assert tag.get_align_enum() == TextEntityAlignment.CENTER
+    # Verify the reserved centre after converting from the rotated text baseline.
+    expected = symbol.matrix44().transform((0., -400., 0.))
+    printed = tag.dxf.align_point + Vec3(0., height / 2, 0.).rotate_deg(tag.dxf.rotation)
+    assert printed.isclose(expected, abs_tol=1e-6)

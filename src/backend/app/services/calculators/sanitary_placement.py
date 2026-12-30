@@ -174,7 +174,9 @@ def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon:
                                         (x0, y0, x1, y1), half_wall_m, source["layout_rule"])}
         if row["fixture_type"] == "kitchen_sink":
             ref = row["source_ref"]
-            ref["layout_counters_m"] = kitchen_counters(ref["layout_room_m"], ref["layout_body_m"], doors, source["layout_rule"])
+            zones = [*doors, *(box(*bounds) for bounds in columns)]
+            ref["layout_counters_m"] = kitchen_counters(
+                ref["layout_room_m"], ref["layout_body_m"], zones, source["layout_rule"])
     return True
 
 

@@ -206,7 +206,7 @@ class PipeLayoutGenerator(BaseGenerator):
             c.showPage()
             drawing_scales.append([draw_site_works_sheet(
                 self, c, w, h, input_data, site_works, header, is_prelim,
-                sheet_number=drawn_sheets + 1,
+                    sheet_number=drawn_sheets + 1, segments=route_model.segments,
             )])
             c.showPage()
             draw_site_system_views(

@@ -3101,7 +3101,10 @@ async def test_rcp_roof_and_site_features_are_source_linked() -> None:
     assert auxiliary["SITE-PLAN"]["entity_count"] >= 20
 
     scorecards = _read_sheet_scorecards(generated.content)
-    assert scorecards["schema"] == "scaffold.drawing_sheet_scorecards/2"
+    assert scorecards["schema"] == "scaffold.drawing_sheet_scorecards/3"
+    assert scorecards["failure_details"]
+    assert all({"source_gap_codes", "semantic_presence_score", "required_score", "failed_categories"}
+               <= detail.keys() for detail in scorecards["failure_details"])
     # This legacy input has no frozen roof; a fabricated triangle formerly
     # supplied enough markers to turn this semantic-only test green.
     assert scorecards["semantic_presence_verdict"] == "FAIL"
@@ -3434,3 +3437,125 @@ async def test_basis_notes_export_without_fonts(
     tampered = "".join(entity.dxf.text for entity in note_entities
                        if "basis_source_note_index=" + removed_index in _xdata(entity))
     assert tampered != reconstructed[removed_index]
+
+
+def test_elevation_fixed_circular_infill_is_a_real_frame_and_rejects_square_only_output():
+    from app.services.calculators.opening_layout import OpeningAssemblyProfile
+    from app.services.generators.cad_truth_gate import _verify_elevation_joinery
+    from app.services.generators.dxf_section_elevation_views import draw_elevation_views
+
+    floors = _architectural_input().dxf_composition.floors
+    floor = floors[1]
+    opening = floor.openings[0]
+    opening["opening_subtype"] = "fixed_circular_infill"
+    opening["properties"] = {"assembly_profile": OpeningAssemblyProfile(
+        "round-v1", "window", 40., 25., 50., 1, True).as_dict()}
+    doc = ezdxf.new(setup=True)
+    doc.appids.new(APPID_SCAFFOLD)
+    for layer in ("A-WIND", "A-OPEN-FRAME", "A-OPEN-GLAZ", "A-OPEN-TONE"):
+        doc.layers.new(layer)
+    draw_elevation_views(doc.modelspace(), [floor], None, offset_x=12345., offset_y=6789., audit_tag="round")
+    raw = io.StringIO()
+    doc.write(raw)
+    raw.seek(0)
+    doc = ezdxf.read(raw)
+    circles = _entities_with_xdata(doc, "ELEVATION_CIRCULAR_INFILL")
+    assert sorted(c.dxf.radius for c in circles) == [560., 600.]
+    assert not _entities_with_xdata(doc, "ELEVATION_FRAME_INNER")
+    assert not _entities_with_xdata(doc, "ELEVATION_PANE")
+    assert not _entities_with_xdata(doc, "ELEVATION_RECESS_TONE")
+    assert all(c.dxf.color == 7 for c in circles)
+    rough = next(row for row in _entities_with_xdata(doc, "ELEVATION_OPENING")
+                 if f"opening_id={opening['id']}" in _xdata(row))
+    assert rough.dxf.linetype == "DASHED" and rough.dxf.lineweight < min(c.dxf.lineweight for c in circles)
+    for c in circles:
+        assert c.dxftype() == "CIRCLE"
+        assert "direction=SOUTH" in _xdata(c)
+        assert tuple(c.dxf.center) == pytest.approx((15345., 11489., 0.))
+    identity = str(opening["id"])
+    host = str(opening["host_wall_segment_id"])
+    ground = next(e for e in _entities_with_xdata(doc, "ELEVATION_GROUND") if "direction=SOUTH" in _xdata(e))
+
+    def inspect():
+        errors = []
+        _verify_elevation_joinery(
+            entities=list(doc.modelspace()), direction="SOUTH", ground=ground,
+            apertures={identity: (str(floor.floor_id), host, [(2400., 4100.), (3600., 4100.), (3600., 5300.)])},
+            openings={identity: opening}, file_name="A2", tolerance_mm=.1, checks=[], errors=errors)
+        return errors
+
+    assert not inspect(), inspect()
+    circles[0].dxf.radius -= 10
+    assert any("circular" in error for error in inspect())
+    for c in circles:
+        doc.modelspace().delete_entity(c)
+    assert any("circular" in error for error in inspect())
+
+
+def test_elevation_round_infill_clips_both_frame_edges_to_visible_wall():
+    from app.services.generators.dxf_section_elevation_views import _round_infill
+    from shapely.geometry import box
+
+    doc = ezdxf.new()
+    doc.appids.new(APPID_SCAFFOLD)
+    _round_infill(doc.modelspace(), (0, 0, 1200, 1200), box(-5, -5, 600, 1205), frame_mm=40, tags=())
+    assert sorted((row.dxftype(), row.dxf.radius, row.dxf.start_angle, row.dxf.end_angle)
+                  for row in doc.modelspace()) == [("ARC", 560., 90., 270.), ("ARC", 600., 90., 270.)]
+
+
+def test_terrace_guards_are_issued_only_on_owned_faces_and_intersected_cuts():
+    from app.services.generators.dxf_section_elevation_views import draw_elevation_views, draw_section_views
+    from app.services.generators.terrace_projection import terrace_parts
+
+    model = _architectural_input().dxf_composition
+    floor = model.floors[1]
+    opening = floor.openings[0]
+    opening.update(opening_type="opening", opening_subtype="terrace_open_side",
+                   position_along_wall_mm=1000., width_mm=4000., sill_height_mm=150., height_mm=2500.)
+    guard = {"code": "GR-03", "kind": "terrace", "source_id": str(opening["id"]), "floor_id": str(floor.floor_id),
+             "line_m": [[1., 0., 3.35], [5., 0., 3.35]], "height_m": 1.,
+             "post": {"side_mm": 60., "bays": 4}, "infill": {"kind": "glass"}}
+    spec = {"architecture_geometry": {"ancillary_geometry": {"guards_v2": [guard, {"kind": "stair_rail"}]}}}
+    guards = terrace_parts(spec)
+    doc = ezdxf.new()
+    doc.appids.new(APPID_SCAFFOLD)
+    draw_elevation_views(doc.modelspace(), model.floors, None, offset_x=0., offset_y=0.,
+                         audit_tag="guard", guards=guards)
+    draw_section_views(doc.modelspace(), model.floors, None, None, model.section_lines, offset_x=0., offset_y=0.,
+                       audit_tag="guard", guards=guards)
+    elevation = _entities_with_xdata(doc, "ELEVATION_TERRACE_GUARD")
+    assert len(elevation) == 14
+    assert all("direction=SOUTH" in _xdata(row) and "guard_code=GR-03" in _xdata(row) for row in elevation)
+    assert sum("part=glass" in _xdata(row) for row in elevation) == 4
+    assert max(y for row in elevation for x, y in row.get_points("xy")) == pytest.approx(4350.)
+    sections = _entities_with_xdata(doc, "SECTION_TERRACE_GUARD")
+    assert len(sections) == 2
+    assert all("sheet_layout=SECTION-A-A" in _xdata(row) for row in sections)
+    assert [_polyline_width(row) for row in sections] == pytest.approx([60., 60.])
+    assert not terrace_parts({})
+
+
+@pytest.mark.asyncio
+async def test_elevation_pdf_round_infill_matches_source_frame_diameters():
+    import re
+
+    from app.services.calculators.opening_layout import OpeningAssemblyProfile
+    from app.services.generators.elevation_generator import ElevationGenerator
+
+    source = _architectural_input()
+    source.dxf_composition.roof = None
+    opening = source.dxf_composition.floors[1].openings[0]
+    opening["opening_subtype"] = "fixed_circular_infill"
+    opening["properties"] = {"assembly_profile": OpeningAssemblyProfile(
+        "round-v1", "window", 40., 25., 50., 1, True).as_dict()}
+    result = await ElevationGenerator().generate(source)
+    with fitz.open(stream=result.content, filetype="pdf") as pages:
+        for index in range(4):
+            page = pages[index]
+            scale = int(re.search(r"SCALE 1:(\d+)", page.get_text()).group(1))
+            circles = [row["rect"] for row in page.get_drawings()
+                       if len(row["items"]) == 4 and all(item[0] == "c" for item in row["items"])
+                       and row["rect"].width * scale / mm > 800.]
+            diameters = [1120., 1200.] if index == 0 else []
+            assert sorted(rect.width * scale / mm for rect in circles) == pytest.approx(diameters, abs=.1)
+            assert sorted(rect.height * scale / mm for rect in circles) == pytest.approx(diameters, abs=.1)

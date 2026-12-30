@@ -79,9 +79,51 @@ class _Labels:
         raise ValueError(f"No readable place for {text}")
 
 
+def _house_links(works: dict[str, Any], segments: list[Any]) -> list[tuple[Any, str]]:
+    """Reuse indoor routes on the site plan without adding them to site quantities."""
+    traps = {n["fixture_id"]: n["id"] for n in works["nodes"]
+             if n["kind"] == "grease_trap" and n.get("fixture_id")}
+    tank = next((n for n in works["nodes"] if n["kind"] == "treatment_tank"), None)
+    links = []
+    for seg in segments:
+        if seg.system_class not in ("drain", "soil") or len(seg.points) < 2:
+            continue
+        if seg.fixture_id in traps:
+            links.append((seg, traps[seg.fixture_id]))
+        elif tank and not seg.fixture_id and not seg.is_interfloor_riser:
+            gap = math.dist(seg.points[-1], (tank["x_m"], tank["y_m"]))
+            if abs(gap - tank["diameter_m"] / 2) <= 0.002:
+                links.append((seg, tank["id"]))
+    return links
+
+
+def _draw_links(sheet: Any, c: pdf_canvas.Canvas, links: list[tuple[Any, str]], at: Any, labels: _Labels) -> None:
+    c.saveState()
+    c.setLineWidth(1.6)
+    for seg, endpoint in links:
+        colour = sheet._system_color(seg.system_class)
+        c.setStrokeColor(colour)
+        c.setFillColor(colour)
+        legs = [(at(*a), at(*b)) for a, b in pairwise(seg.points)]
+        for a, b in legs:
+            c.line(*a, *b)
+        a, b = max(legs, key=lambda pair: math.dist(*pair))
+        if math.dist(a, b) >= 38:
+            _arrow(c, a, b)
+        tag = f"{seg.display_id or seg.segment_id} DN{seg.diameter_mm} / {endpoint}"
+        labels.put((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, tag, 5)
+        if not seg.fixture_id and seg.elevations_m:
+            for i in (0, -1):
+                if seg.elevations_m[i] is not None:
+                    px, py = at(*seg.points[i])
+                    labels.put(px, py, _level(seg.elevations_m[i]), 6)
+    c.restoreState()
+
+
 def draw_site_works_sheet(
     sheet: Any, c: pdf_canvas.Canvas, w: float, h: float, input_data: GeneratorInput, works: dict[str, Any],
     header: dict[str, str], is_prelim: bool, *, sheet_number: int,
+    segments: list[Any] | None = None,
 ) -> int:
     """Draw the lot, every site pipe with its flow and the complete level and length tables."""
     geometry = input_data.spec_json.get("architecture_geometry") or {}
@@ -120,6 +162,8 @@ def draw_site_works_sheet(
     labels.hold(x + width - 22, y + height - 52, 22)
     labels.hold(x + width / 2, low - 10, 34)
     nodes = [node for node in works["nodes"] if node["kind"] != "cleanout"]
+    links = _house_links(works, segments or [])
+    _draw_links(sheet, c, links, at, labels)
     _draw_nodes(sheet, c, nodes, at, unit, labels)
     _draw_pipes(sheet, c, works, at, labels)
     for node in nodes:
@@ -151,6 +195,17 @@ def draw_site_works_sheet(
               for system, material, dn, count, length in site_quantities(works)],
         col_ratios=(46, 74, 34, 34, 52), right_align_cols={2, 3, 4}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
+    # Earlier snapshots only measured cover after the tank. Do not mutate their register.
+    for seg, _ in links:
+        if not seg.fixture_id and seg.elevations_m and None not in seg.elevations_m:
+            radius = seg.diameter_mm / 2000
+            if (seg.source_ref.get("route_design") or {}).get("pipe_dimension_profile"):
+                from app.services.calculators.pipe_dimensions import pipe_size
+                radius = pipe_size(seg.material, seg.diameter_mm).outside_mm / 2000
+            cover = -max(seg.elevations_m) - radius
+            recorded = works.get("shallowest_drain_cover_m")
+            if recorded is not None and cover < recorded:
+                works = {**works, "shallowest_drain_cover_m": cover}
     _draw_notes(c, works, side_x, top - 22, side_w, side_y)
     return scale
 

@@ -40,7 +40,7 @@ from app.services.generators.cad_package_contract import (
 )
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
 from app.services.generators.dxf_instance_attributes import (
-    FOOTING_ATTRS, add_properties, place_symbol, show_tag, spec_revision,
+    FOOTING_ATTRS, add_properties, center_grid_axis, place_symbol, show_tag, spec_revision,
 )
 from app.services.generators.opening_marks import print_opening_marks
 from app.services.generators.drawing_conventions import (
@@ -606,6 +606,7 @@ def _model_layer_name(base_layer: str, sheet: CadSheetContract) -> str:
         "power_plan": "PWR",
         "site_plan": "SITE",
         "roof_plan": "ROOF",
+        "civil_v2_ring_plan": "ROOF",
     }.get(sheet.model_kind)
     if (sheet.model_kind == "lighting_rcp" and sheet.rcp_annotation_mode == "full_detail"
             and _required_viewport_policy(sheet).oversize_fallback == "full_floor_rcp_detail"):
@@ -914,6 +915,8 @@ def _project_group(
             elif source_entity.dxftype() == "INSERT" and "GRID" in _xdata_values(source_entity):
                 for attribute in target_entity.attribs:
                     attribute.dxf.rotation = 0.0
+                    if attribute.dxf.tag == "AXIS":
+                        center_grid_axis(attribute, target_entity.dxf.insert)
         _restore_xdata(
             source_entity,
             target_entity,
@@ -2387,6 +2390,8 @@ def _normalize_text_for_scale(
             elif entity_type == "INSERT" and "GRID" in _xdata_values(entity):
                 for attribute in entity.attribs:
                     attribute.dxf.height = max(float(attribute.dxf.height), required_model_height)
+                    if attribute.dxf.tag == "AXIS":
+                        center_grid_axis(attribute, entity.dxf.insert)
             elif entity_type == "MTEXT":
                 if float(entity.dxf.get("char_height", 0.0)) < required_model_height:
                     entity.dxf.char_height = required_model_height
@@ -3010,6 +3015,26 @@ def _move_room_dimensions_outside_adjacent_rooms(
         ]
 
 
+def _room_ink_bounds(entities: Sequence[Any]) -> tuple[float, float, float, float]:
+    """Match the reader for unlimited-width MTEXT instead of guessing a wrap."""
+    from app.services.generators.cad_label_width import label_extents
+
+    boxes = []
+    for entity in entities:
+        ext = label_extents(entity)
+        if not ext.has_data:
+            return _entity_bounds(entities)
+        right = ext.extmax.x
+        if (entity.dxftype() == "MTEXT" and entity.dxf.layer.endswith("-PWR")
+                and entity.dxf.attachment_point == 1 and _xdata_value(entity, "room_label_field") == "name"
+                and not entity.dxf.get("rotation", 0.) and not entity.dxf.hasattr("text_direction")):
+            # Allow wider fallback glyphs on CAD readers without the drawing font.
+            longest = max(map(len, entity.plain_text().splitlines()), default=0)
+            right = max(right, entity.dxf.insert.x + longest * entity.dxf.char_height * .85)
+        boxes.append((ext.extmin.x, ext.extmin.y, right, ext.extmax.y))
+    return _union_bounds(boxes)
+
+
 def _place_room_label_group(
     room_labels: Sequence[Any],
     room_bounds: tuple[float, float, float, float],
@@ -3056,7 +3081,7 @@ def _place_room_label_group(
         # must clear their actual font extents, not a single-line estimate.
         for entity in ordered:
             _set_text_position(entity, (0.0, 0.0))
-        ink_bounds = [_entity_bounds((entity,)) for entity in ordered]
+        ink_bounds = [_room_ink_bounds((entity,)) for entity in ordered]
         for index in range(len(ordered) - 1):
             line_steps[index] = max(
                 line_steps[index],
@@ -3090,7 +3115,7 @@ def _place_room_label_group(
     for entity, line_step in zip(ordered, line_steps, strict=True):
         _set_text_position(entity, (0.0, cursor_y))
         cursor_y -= line_step
-    reference_bounds = _entity_bounds(ordered)
+    reference_bounds = _room_ink_bounds(ordered)
     min_x = left + margin - reference_bounds[0]
     max_x = right - margin - reference_bounds[2]
     if min_x <= max_x:
@@ -3217,7 +3242,7 @@ def _place_room_label_group(
     for entity, line_step in zip(ordered, line_steps, strict=True):
         _set_text_position(entity, (best[1][0], cursor_y))
         cursor_y -= line_step
-    return _entity_bounds(ordered)
+    return _room_ink_bounds(ordered)
 
 
 def _reflow_room_annotations(
@@ -3297,7 +3322,7 @@ def _reflow_room_annotations(
                 and str(entity.dxf.get("layer", "")).startswith("A-FIXT")
                 and _xdata_value(entity, "quantity_source") == "false"
             )
-            or ((architecture_plan or ceiling_plan)
+            or ((architecture_plan or ceiling_plan or power_plan)
                 and str(entity.dxf.get("layer", "")).startswith("A-DOOR")
                 and entity.dxftype() in {"ARC", "LINE", "LWPOLYLINE", "INSERT"})
             or (ceiling_plan and set(_xdata_values(entity)) & {"RCP_LIGHT", "RCP_SWITCH"})
@@ -4166,7 +4191,10 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
     symbol_circles: dict[str, CircularAnnotationObstacle] = {}
 
     def paper_bounds(entity: Any) -> tuple[float, float, float, float]:
-        bounds = _entity_bounds((entity,))
+        # Unlimited-width room names are single lines, even when ezdxf estimates a wrap.
+        room = (sheet.model_kind == "power_plan" and entity.dxftype() == "MTEXT"
+                and _xdata_value(entity, "room_label_field") == "name")
+        bounds = _room_ink_bounds((entity,)) if room else _entity_bounds((entity,))
         corners = [_paper_space_point(viewport, (x, y))
                    for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3])]
         return (min(p[0] for p in corners), min(p[1] for p in corners),
@@ -6955,7 +6983,8 @@ def _draw_structural_v2(
               for name in ("S-FOOT", "S-COLS", "S-BEAM", "S-GRID", "S-ANNO")}
     start = len(list(modelspace))
     ground = int(source["ground_floor"])
-    floor = sheet.floor_number if sheet.model_kind == "civil_v2_beam_plan" else ground
+    roof = sheet.model_kind == "civil_v2_ring_plan"
+    floor = ground if sheet.model_kind == "foundation_preliminary" else sheet.floor_number
 
     def outline(layer: str, marker: str, xy: Sequence[tuple[float, float]], extra: tuple[str, ...]) -> None:
         entity = modelspace.add_lwpolyline(xy, close=True, dxfattribs={"layer": layers[layer]})
@@ -6976,8 +7005,8 @@ def _draw_structural_v2(
                    height=165.0, base_layer="S-ANNO", marker="STRUCTURAL_FOOTING_LABEL",
                    sheet=sheet, discipline="structural", extra=identity)
 
-    for row in _rows(source.get("beams")):
-        if floor != row["floor_number"]:
+    for row in _rows(source.get("ring_beams" if roof else "beams")):
+        if not roof and floor != row["floor_number"]:
             continue
         x1, y1, x2, y2, width = (float(row[key]) for key in
                                 ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm", "width_mm"))
@@ -6985,7 +7014,23 @@ def _draw_structural_v2(
         normal_x, normal_y = -(y2 - y1) * width / (2.0 * length), (x2 - x1) * width / (2.0 * length)
         corners = [(x1 + normal_x, y1 + normal_y), (x2 + normal_x, y2 + normal_y),
                    (x2 - normal_x, y2 - normal_y), (x1 - normal_x, y1 - normal_y)]
-        beam_identity = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}", f"floor_number={floor}")
+        beam_identity: tuple[str, ...] = (f"beam_id={row['beam_id']}", f"beam_code={row['code']}")
+        if roof:
+            beam_identity += (f"top_z_mm={row['top_z_mm']}", f"depth_mm={row['depth_mm']}")
+            outline("S-BEAM", "STRUCTURAL_RING_SOURCE", corners, beam_identity)
+            # Keep the code parallel to the span, clear of both the grid and the beam.
+            angle = math.atan2(y2 - y1, x2 - x1)
+            if angle > math.pi / 2 or angle <= -math.pi / 2:
+                angle += math.pi if angle < 0 else -math.pi
+            offset = width / 2 + 90.0
+            anchor = ((x1 + x2) / 2 - offset * math.sin(angle), (y1 + y2) / 2 + offset * math.cos(angle))
+            label = _draw_text(document, modelspace, str(row["code"]), anchor, height=155.0,
+                               base_layer="S-ANNO", marker="STRUCTURAL_RING_LABEL",
+                               sheet=sheet, discipline="structural", extra=beam_identity)
+            label.dxf.rotation = math.degrees(angle)
+            label.set_placement(Vec2(*anchor), align=TextEntityAlignment.CENTER)
+            continue
+        beam_identity += (f"floor_number={floor}",)
         outline("S-BEAM", "STRUCTURAL_BEAM_SOURCE", corners, beam_identity)
         if floor != ground:
             # DXF TEXT begins at the insertion point. Place it on the positive
@@ -7131,7 +7176,7 @@ def _render_discipline(
         if direct is None and sheet.model_kind == "civil_v2_detail":
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
             direct = _draw_member_details(document, modelspace, sheet, structural_v2)
-        if direct is None and sheet.model_kind == "civil_v2_beam_plan":
+        if direct is None and sheet.model_kind in {"civil_v2_beam_plan", "civil_v2_ring_plan"}:
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
             direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2,
                                          audit_tag=audit_tag)

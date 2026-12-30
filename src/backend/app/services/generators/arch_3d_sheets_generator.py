@@ -592,7 +592,8 @@ class Arch3DSheetsGenerator(BaseGenerator):
         layers = coordination_layers(scene)
         missing_height = sum(d["z_m"] is None for k in ("power", "lighting") for d in layers[k])
         counts = {
-            "foundations": len(scene["foundations"]), "fixtures": len(layers["fixtures"]),
+            "foundations": len(scene["foundations"]), "piles": len(scene.get("piles") or []),
+            "fixtures": len(layers["fixtures"]),
             "pipes_xyz": len(layers["xyz"]), "pipes_xy": len(layers["xy"]),
             "missing_z": layers["missing_z"], "schematic": len(layers["schematic_ids"]),
             "power": len(layers["power"]), "lighting": len(layers["lighting"]), "missing_height": missing_height,
@@ -614,11 +615,14 @@ class Arch3DSheetsGenerator(BaseGenerator):
             selected = scene
             if isolated:
                 selected = {**scene, **{k: [] for k in scene if isinstance(scene[k], list)
-                                         and k not in ("storeys", "foundations", "pedestals", "beams")}}
+                                and k not in ("storeys", "foundations", "pedestals", "beams", "piles")}}
                 selected["beams"] = [b for b in scene["beams"] if b["top_z_m"] < storeys[0]["elevation_m"]]
+            angle = 34 if isolated or view != "subgrade" else 18
+            if isolated and scene.get("piles"):
+                angle = -38  # The underside reveals piles hidden by their caps in the first view.
             return render_scene_preview_png(
                 selected, mode="technical_hidden_line", width=1240, height=1120,
-                elevation_deg=34 if isolated or view != "subgrade" else 18,
+                elevation_deg=angle,
                 coordination_view=view, show_site=False, show_roof=view == "subgrade" and not isolated,
                 supersample=1,
             )
@@ -643,12 +647,19 @@ class Arch3DSheetsGenerator(BaseGenerator):
             x2, right = x+left+gap, w-left-gap
             if number == 3:
                 view_box((x, y, left, h), "01   อาคารและฐานราก  /  ARCH + SUBGRADE", render("subgrade"))
-                view_box((x2, y, right, h), "ฐานราก ตอม่อ และคานใต้พื้น  /  BELOW FLOOR",
+                view_box((x2, y, right, h), "โครงสร้างใต้พื้น  /  BELOW FLOOR",
                          render("subgrade", isolated=True))
                 rows = [("ฐานราก", str(counts["foundations"])), ("ตอม่อ", str(len(scene["pedestals"])))]
+                piles = scene.get("piles") or []
+                if piles:
+                    rows.append(("เสาเข็ม", str(counts["piles"])))
                 notes = ["สีฟ้าเข้มแสดงฐานรากและตอม่อ สีฟ้าอ่อนแสดงคานคอดินตามแบบร่าง",
                          "ภาพขวาซ่อนงานเหนือพื้น เพื่อให้เห็นตำแหน่งฐานราก",
                          "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
+                if piles:
+                    notes[1] = "ภาพขวามองจากใต้ฐานราก สีน้ำเงินแสดงเสาเข็ม"
+                if any(p.get("length_requires_geotechnical_input") for p in piles):
+                    notes.append("เข็มที่ยังไม่มีผลสำรวจดินแสดงเฉพาะหัวเข็ม ห้ามวัดความยาวจากภาพ")
             elif number == 4:
                 site = layers.get("site_routes", [])
                 view_box((x, y, left, h), f"02   SANITARY   /   XYZ {counts['pipes_xyz']}   •   MISSING Z {counts['missing_z']}",

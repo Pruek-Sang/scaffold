@@ -691,6 +691,18 @@ def _build_scene_mesh(
 PILE_STUB_M = 0.70
 
 
+def _pile_triangles(pile: dict[str, Any]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Use the same schematic depth in sections and coordination drawings."""
+    shown = PILE_STUB_M if pile.get("length_requires_geotechnical_input") else float(pile["length_m"])
+    if pile.get("shape") == "circular":
+        radius = float(pile["diameter_m"]) / 2
+        ring = [[pile["x_m"] + radius * math.cos(angle), pile["y_m"] + radius * math.sin(angle)]
+                for angle in (math.tau * i / 16 for i in range(16))]
+        return _extruded_poly_z_triangles(ring, pile["top_z_m"] - shown, shown)
+    return _box_triangles(pile["x_m"], pile["y_m"], pile["top_z_m"] - shown,
+                          pile["diameter_m"], pile["diameter_m"], shown)
+
+
 def _ground_beams(scene: dict[str, Any]) -> list[dict[str, Any]]:
     ground = min((float(storey["elevation_m"]) for storey in scene.get("storeys") or []), default=0.0)
     return [beam for beam in scene.get("beams") or [] if float(beam["top_z_m"]) < ground]
@@ -718,9 +730,7 @@ def _structure_mesh(
         solids.append(("pedestal", str(pier["label"]), "footing", _box_triangles(
             pier["x_m"], pier["y_m"], pier["z_bottom_m"], pier["width_m"], pier["depth_m"], pier["height_m"])))
     for pile in scene.get("piles") or []:
-        shown = PILE_STUB_M if pile.get("length_requires_geotechnical_input") else float(pile["length_m"])
-        solids.append(("pile", str(pile["id"]), "footing", _box_triangles(
-            pile["x_m"], pile["y_m"], pile["top_z_m"] - shown, pile["diameter_m"], pile["diameter_m"], shown)))
+        solids.append(("pile", str(pile["id"]), "footing", _pile_triangles(pile)))
     for board in scene.get("ceilings") or []:
         thickness = float(board["thickness_m"])
         # Historical roof closures supply the slab outline but no finish specification.
@@ -950,7 +960,11 @@ def render_scene_preview_png(
         if coordination_view not in COORDINATION_VIEWS:
             raise ValueError("Unknown coordination view")
         if coordination_view == "subgrade":
-            palette = {**palette, "footing": (.10, .48, .59), "ground_beam": (.45, .72, .78)}
+            palette = {**palette, "footing": (.10, .48, .59), "ground_beam": (.45, .72, .78),
+                       "pile": (.14, .30, .64)}
+            for idx, pile in enumerate(scene.get("piles") or [], 1):
+                for a, b, c in _pile_triangles(pile):
+                    tris.append((a, b, c, "pile", 1.0, -idx-30000))
             for idx, beam in enumerate(_ground_beams(scene), 1):
                 for a, b, c in _beam_triangles(beam):
                     tris.append((a, b, c, "ground_beam", 1.0, -idx-20000))

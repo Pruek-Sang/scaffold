@@ -14,6 +14,7 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.generators.base import GeneratorInput
+from app.services.sanitary_site_works import drafted_site_works
 
 
 class PumpCalculationModelError(ValueError):
@@ -62,6 +63,8 @@ class PumpCalculationModel:
     # Soil drain slope from the same frozen rule as PIPE-LAYOUT. None means
     # a legacy source carries no soil rule; the PDF then prints NEEDS INPUT.
     soil_slope: str | None = None
+    # Only pipe marks actually recorded by this Run. Never size the pump discharge from the utility main.
+    site_supply_mm: dict[str, int] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -73,6 +76,8 @@ class PumpCalculationModel:
             payload.pop("site_head")
         if self.soil_slope is None:
             payload.pop("soil_slope")
+        if not self.site_supply_mm:
+            payload.pop("site_supply_mm")
         encoded = json.dumps(
             payload,
             sort_keys=True,
@@ -375,7 +380,10 @@ def build_pump_calculation_model(
         notes = ["Preliminary curve comparison at design Q and H. Confirm site losses before installation."]
         if head_check and (head_check["flow_lpm"] != exact_flow_lpm or head_check["design_m"] != head_m):
             raise PumpCalculationModelError("Measured route does not match the pump operating point")
-    site_head = _site_head(sanitary.get("route_measurements") or {}, head_check, head_m)
+    register = sanitary.get("route_measurements") or {}
+    site_head = _site_head(register, head_check, head_m)
+    site_supply, supply_issues = _site_supply_sizes(register, pipe_sizes["supply"])
+    notes.extend(supply_issues)
     if pipe_sizes["supply"] is None:
         notes.append("MAIN SUPPLY NOMINAL SIZE NEEDS INPUT: absent from frozen calculation; branch is not a main.")
     if soil_slope is None:
@@ -421,9 +429,10 @@ def build_pump_calculation_model(
         engineer_review_required=bool(
             pump_basis.get("engineer_review_required", True)
         ) or pipe_sizes["supply"] is None or soil_slope is None
-        or bool(site_head and site_head["status"] != "WITHIN DESIGN")
+        or bool(site_head and site_head["status"] != "WITHIN DESIGN") or bool(supply_issues)
         or bool(geometry_status and geometry_status not in {"engineer_verified", "verified"}),
         source_notes=notes, duty=duty, head_check=head_check, site_head=site_head, soil_slope=soil_slope,
+        site_supply_mm=site_supply,
     )
 
 
@@ -433,6 +442,39 @@ def _checked_slope(value: Any, field: str) -> str:
         raise PumpCalculationModelError(f"{field} must be a 1:N slope label")
     _positive_float(label[2:], field)
     return label
+
+
+def _site_supply_sizes(register: dict[str, Any], main: float | None) -> tuple[dict[str, int], list[str]]:
+    """Match the printed SN endpoints, independently of the order of the frozen pipes."""
+    try:
+        works = drafted_site_works(register)
+    except (KeyError, TypeError, ValueError):
+        return {}, ["SN · ทะเบียนท่อนอกบ้านไม่ตรงกับแบบ ตรวจรหัส จุดต่อ และความยาว"]
+    if not works:
+        return {}, []
+    if not register.get("model_hash"):
+        return {}, ["SN · ระบุรุ่นของแนวท่อน้ำดีไม่ได้ จึงไม่แสดงขนาดท่อนอกบ้าน"]
+    pipes = {p["id"]: p for p in works["pipes"]}
+    if not any(p.get("system") == "supply" or str(key).startswith("SW-") for key, p in pipes.items()):
+        return {}, []
+    sizes: dict[str, int] = {}
+    issues: list[str] = []
+    invalid = []
+    for mark, start, end in (("SW-01", "CW-01", "WM-01"), ("SW-02", "WM-01", "WT-01"),
+                             ("SW-03", "WT-01", "PU-01"), ("SW-04", "PU-01", "IN-01")):
+        pipe = pipes.get(mark, {})
+        dn = pipe.get("diameter_mm")
+        if ((pipe.get("system"), pipe.get("from"), pipe.get("to")) != ("supply", start, end)
+                or isinstance(dn, bool) or not isinstance(dn, (int, float)) or not math.isfinite(dn)
+                or dn <= 0 or not float(dn).is_integer()):
+            invalid.append(mark)
+            continue
+        sizes[mark] = int(dn)
+        if mark in ("SW-01", "SW-02") and main is not None and dn != main:
+            issues.append(f"SN · {mark} DN{dn:g} ต่างจากเมนก่อนถังตามสเปก DN{main:g}")
+    if invalid:
+        issues.append(f"SN · ตรวจรหัส จุดต่อ หรือขนาดท่อ {', '.join(invalid)}")
+    return sizes, issues
 
 
 def _site_head(register: dict[str, Any], head_check: dict[str, Any] | None, design_m: float) -> dict[str, Any] | None:

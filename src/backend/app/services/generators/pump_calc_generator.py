@@ -161,15 +161,15 @@ class PumpCalcGenerator(BaseGenerator):
         self._append_pipe_basis(story, styles, model)
 
         if model.source_notes:
-            story.append(Spacer(1, 3 * mm))
+            story.append(Spacer(1, (1 if model.site_supply_mm else 3) * mm))
             story.append(Paragraph("หมายเหตุประกอบการคำนวณ (Calculation Notes)", styles["h2"]))
             for note in model.source_notes:
                 story.append(Paragraph(f"• {note}", styles["muted"]))
 
-        story.append(Spacer(1, 3 * mm))
+        story.append(Spacer(1, (1 if model.site_supply_mm else 3) * mm))
         story.append(
             Paragraph(
-                "หมายเหตุวิศวกรรมเบื้องต้น (Preliminary Basis): ค่าความสูญเสียในเส้นท่อจริง แรงดันที่จุดใช้น้ำสูงสุด "
+                "หมายเหตุวิศวกรรมเบื้องต้น (Preliminary Basis): ความเร็วไหล แรงดันตกในเส้นท่อจริง แรงดันที่จุดใช้น้ำสูงสุด "
                 "การเลือกกราฟการทำงานของปั๊ม (Pump Curve) และสเปกผู้ผลิต ต้องได้รับการตรวจสอบและลงนามโดยวิศวกรสุขาภิบาลก่อนติดตั้ง",
                 styles["muted"],
             )
@@ -220,6 +220,7 @@ class PumpCalcGenerator(BaseGenerator):
                 "gravity_m_s2": model.gravity_m_s2,
                 "pump_power_w": model.pump_power_w,
                 **({"site_head": model.site_head} if model.site_head else {}),
+                **({"site_supply_mm": model.site_supply_mm} if model.site_supply_mm else {}),
                 "pump_power_formula": model.pump_power_formula,
                 "pipe_sizes_mm": model.pipe_sizes_mm,
                 "minimum_slope": model.minimum_slope,
@@ -302,14 +303,14 @@ class PumpCalcGenerator(BaseGenerator):
         )
 
     @staticmethod
-    def _compact_page2_table(tbl: Table) -> Table:
+    def _compact_page2_table(tbl: Table, *, padding: float = 2.5) -> Table:
         tbl.setStyle(
             TableStyle(
                 [
                     ("TOPPADDING", (0, 0), (-1, 0), 4),
                     ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
-                    ("TOPPADDING", (0, 1), (-1, -1), 2.5),
-                    ("BOTTOMPADDING", (0, 1), (-1, -1), 2.5),
+                    ("TOPPADDING", (0, 1), (-1, -1), padding),
+                    ("BOTTOMPADDING", (0, 1), (-1, -1), padding),
                 ]
             )
         )
@@ -372,14 +373,22 @@ class PumpCalcGenerator(BaseGenerator):
             value = model.pipe_sizes_mm[role]
             return self._number(value) if value is not None else "NEEDS INPUT"
 
-        story.append(Spacer(1, 3 * mm))
+        sizes = model.site_supply_mm
+        main_label = "เมนก่อนถัง" if "SW-02" in sizes else "เมนตามสเปก"
+        # Keep the two sides of the tank on separate lines. Do not push the signed basis to a third sheet.
+        stages = (("มิเตอร์", "SW-01"), ("ถัง", "SW-02"), ("ดูด", "SW-03"), ("หลังปั๊ม", "SW-04"))
+        lines = [" · ".join(f"{role} {mark} DN{sizes[mark]}" for role, mark in pair if mark in sizes)
+                 for pair in (stages[:2], stages[2:])]
+        marks = Paragraph("SN · " + "<br/>".join(filter(None, lines)), styles["td"]) if sizes else None
+        story.append(Spacer(1, (1 if sizes else 3) * mm))
         story.append(Paragraph("5. ขนาดท่อและเกณฑ์ความลาดเอียง (Pipe & Route Design Basis)", styles["h1"]))
         story.append(
             self._compact_page2_table(
                 build_fullwidth_table(
                     ["ระบบท่อ (System)", "ขนาดท่อ (Nominal)", "หน่วย", "หมายเหตุวิศวกรรม (Engineering Status)"],
                     [
-                        ["ท่อเมนน้ำดี (Main supply)", nominal("supply"), "มม. (mm)", "ขนาดเบื้องต้น — ตรวจความเร็วไหลและแรงดันตก"],
+                        [f"{main_label} (Main supply)", nominal("supply"), "มม. (mm)",
+                         marks if sizes else "ขนาดเบื้องต้น — ตรวจความเร็วไหลและแรงดันตก"],
                         ["ท่อแยกเข้าสุขภัณฑ์ (Supply branch)", nominal("branch_supply"), "มม. (mm)", "ขนาดท่อแขนงประจำจุดสุขภัณฑ์"],
                         ["ท่อแนวดิ่งน้ำดี (Supply riser)", nominal("riser_supply"), "มม. (mm)", "ประสานช่องชาร์ปท่อและตรวจแรงดันชั้นบน"],
                         ["ท่อน้ำทิ้ง (Waste branch)", nominal("waste"), "มม. (mm)", f"ความลาดเอียงขั้นต่ำ {model.minimum_slope}"],
@@ -389,7 +398,8 @@ class PumpCalcGenerator(BaseGenerator):
                     col_ratios=[30, 14, 13, 43],
                     alignments=["LEFT", "RIGHT", "CENTER", "LEFT"],
                     styles=styles,
-                )
+                ),
+                padding=1.25 if sizes else 2.5,
             )
         )
 

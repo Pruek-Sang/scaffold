@@ -77,6 +77,12 @@ extra=(
   tests/unit/test_section_cut_model.py
   tests/unit/test_sld_supply_sheet.py
   tests/unit/test_wall_outlet_review.py
+  tests/unit/civil/test_structural_report_basis.py
+  tests/unit/test_dense_leader_budget.py
+  tests/unit/test_finish_detail_sheets.py
+  tests/unit/test_phase28i_semantic_failure_reasons.py
+  tests/unit/test_power_plan_door_clearance.py
+  tests/unit/test_sanitary_suction.py
   tests/unit/bim_lapin/test_bim_quantity_readback.py
   tests/unit/civil/test_column_readback.py
   tests/unit/test_wet_room_details.py

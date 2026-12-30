@@ -2078,6 +2078,8 @@ def _drawing_source_target_errors(model: dict | None, entries: object) -> list[s
             if not isinstance(civil_v2, dict):
                 raise ValueError("structural_v2 must be a mapping")
             for collection, kind, key in STRUCTURAL_V2_SOURCE_COLLECTIONS:
+                if collection == "ring_beams" and collection not in civil_v2:
+                    continue
                 add_rows(
                     f"dxf_composition.structural_v2.{collection}", civil_v2.get(collection),
                     kind, (key,), require_identity=True,

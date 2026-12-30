@@ -102,6 +102,32 @@ def _pdf(content):
     return pymupdf.open(stream=content, filetype="pdf")
 
 
+def _plan_schedule_rows(drawn, geometry, record, register, run_id):
+    """Check displaced marks against this room before comparing the complete printed cells."""
+    from app.services.generators.wet_room_details import detail_for, floor_section
+
+    floor = record["floor_number"]
+    datum, = (float(f["level_z_m"]) for f in geometry["floors"] if f["floor_number"] == floor)
+    rooms = {key: room for key, room in drawn.items() if room["floor"] == floor}
+    displaced = record["schedule_references"]
+    assert displaced.keys() <= rooms.keys(), (floor, displaced.keys() - rooms.keys())
+    wall_codes = {"wall_brick_100": "W100", "wall_brick_150_nonbearing": "W150"}
+    rows = Counter()
+    for key, room in rooms.items():
+        section = floor_section(datum, detail_for(register, run_id, key, floor))
+        level = f"SL {datum:+.3f}"
+        if section["finish_m"] is not None:
+            level = f"FFL {section['finish_m']:+.3f}"
+        elif section["concrete_m"] is not None:
+            level = f"RC {section['concrete_m']:+.3f}"
+        walls = {wall_codes[w["wall_type_code"]] for w in geometry["walls"]
+                 if str(w.get("room_id")) == key and w.get("wall_type_code") in wall_codes}
+        marks = displaced.get(key, [])
+        assert marks == [mark for mark in [level, *sorted(walls)] if mark in marks], (key, marks, level, walls)
+        rows[(" · ".join([room["name"], *marks]), f"{room['area_m2']:.2f}")] += 1
+    return rows
+
+
 def _register_pages(rcp):
     """The ceiling register of E3: one page or more, always at the end."""
     held = [page.number for page in rcp if "CEILING MATERIAL REGISTER" in page.get_text()]
@@ -1163,9 +1189,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["FLR-PLAN-PDF"]) as document:
             for floor in sorted({room["floor"] for room in drawn.values()}):
                 page = document[floor - 1]
-                expected = Counter(
-                    (room["name"], f"{room['area_m2']:.2f}")
-                    for room in drawn.values() if room["floor"] == floor
+                record, = (r for r in metadata["FLR-PLAN-PDF"]["setting_out"] if r["floor_number"] == floor)
+                expected = _plan_schedule_rows(
+                    drawn, geometry, record, calculations["sanitary"]["route_measurements"], run_id,
                 )
                 (heading,) = page.search_for("ROOM AREA")
                 # The table underline and row rules share the same panel width.
@@ -1579,6 +1605,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
+            works = calculations["sanitary"]["route_measurements"]["site_works"]
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
                                        "unbilled.site_supply", "unbilled.site_incoming",
@@ -3401,6 +3428,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
             later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details", "opening_plans"))
+            finishes = metadata["A-11"].get("finish_sheets", [])
+            assert [p["page"] for p in finishes] == list(range(pages[-1]["page"] + later + 1, len(doc) + 1))
+            for p in finishes:
+                label = "FLOOR FINISH" if p["kind"] == "finish_plan" else "WALL ELEVATIONS"
+                assert label in doc[p["page"] - 1].get_text()
+            later += len(finishes)
             assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + later
             texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
         utility = pages[-1]

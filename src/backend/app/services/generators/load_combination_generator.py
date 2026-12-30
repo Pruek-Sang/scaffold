@@ -26,6 +26,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.structural_basis_register import (
     ROOF_LOAD_HEADERS,
+    floor_load_basis,
     floor_load_rows,
     roof_load_rows,
     standard_role,
@@ -170,7 +171,7 @@ class LoadCombinationGenerator(BaseGenerator):
             and framing.get("room_loads")
         ):
             floor_rows = floor_load_rows(civil_v2)
-            used = ("จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3 รวมพื้นและวัสดุผิว ไม่รวมผนังและคาน",
+            used = (f"STR-CALC ข้อ 5.3 · {floor_load_basis(civil_v2)}",
                     "จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3 ค่าสูงเป็นที่จอดรถ" if any("วางบนดิน" in row[3] for row in floor_rows)
                     else "จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3")
             for position, source_text in enumerate(used):
