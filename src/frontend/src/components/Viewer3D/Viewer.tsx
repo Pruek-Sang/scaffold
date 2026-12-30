@@ -748,7 +748,12 @@ export default function Viewer({
         intensity={presented ? 1 : tone.sky[2]}
         position={[0, 0, 10]}
       />
-      <primitive object={light.target} />
+      {/* A key of its own, as for the light. Else the first picture after a change
+          can aim the new sun at the old place. */}
+      <primitive
+        key={presented ? "daylight-target" : "review-target"}
+        object={light.target}
+      />
       <directionalLight
         key={presented ? "daylight" : "review"}
         castShadow
