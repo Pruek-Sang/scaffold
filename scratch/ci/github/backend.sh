@@ -139,6 +139,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_electrical_choices.py \
   tests/unit/test_wall_device_readback.py \
   tests/unit/test_solar_reserve.py \
+  tests/unit/test_entry_light.py \
   tests/unit/bim_lapin/test_cooling_routes.py \
   tests/test_opening_layout.py \
   tests/unit/test_pdf_run_reference.py \
