@@ -26,7 +26,7 @@ NS = {"x": "adobe:ns:meta/", "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#
       "xmp": "http://ns.adobe.com/xap/1.0/", "pdfaid": "http://www.aiim.org/pdfa/ns/id/"}
 
 
-def _archival_metadata(reader: PdfReader) -> bytes:
+def _archival_metadata(reader: PdfReader, *, part: str = "2") -> bytes:
     catalog = reader.trailer["/Root"]
     if not isinstance(catalog, DictionaryObject):
         raise ValueError("PDF_ARCHIVAL: invalid document catalog")
@@ -72,7 +72,7 @@ def _archival_metadata(reader: PdfReader) -> bytes:
                 element.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:lang", "x-default")
         element.appendChild(doc.createTextNode(value))
 
-    set_value("pdfaid", "part", "2")
+    set_value("pdfaid", "part", part)
     set_value("pdfaid", "conformance", "B")
     info = reader.metadata
     if info is not None:
@@ -120,7 +120,56 @@ def _add_view_layers(writer: PdfWriter, layers: Mapping[str, str]) -> None:
         resources[NameObject("/Properties")] = groups
 
 
-def finalize_archival_pdf(content: bytes, *, layers: Mapping[str, str] | None = None) -> bytes:
+def _attach_embedded_files(
+    writer: PdfWriter,
+    embedded_files: Mapping[str, tuple[str, bytes]],
+) -> None:
+    """Attach machine-readable files (e.g. JSON) as PDF/A-3 Associated Files (/EmbeddedFiles + /AF)."""
+    names_array = ArrayObject()
+    af_array = ArrayObject()
+    for filename, (mime_type, payload) in embedded_files.items():
+        ef_stream = DecodedStreamObject()
+        ef_stream.set_data(payload)
+        subtype_escaped = "/" + mime_type.replace("/", "#2F")
+        ef_stream.update({
+            NameObject("/Type"): NameObject("/EmbeddedFile"),
+            NameObject("/Subtype"): NameObject(subtype_escaped),
+            NameObject("/Params"): DictionaryObject({
+                NameObject("/Size"): NumberObject(len(payload)),
+            }),
+        })
+        ef_ref = writer._add_object(ef_stream)
+        filespec = DictionaryObject({
+            NameObject("/Type"): NameObject("/Filespec"),
+            NameObject("/F"): TextStringObject(filename),
+            NameObject("/UF"): TextStringObject(filename),
+            NameObject("/Desc"): TextStringObject(f"SCAFFOLD machine-readable register ({filename})"),
+            NameObject("/AFRelationship"): NameObject("/Data"),
+            NameObject("/EF"): DictionaryObject({
+                NameObject("/F"): ef_ref,
+                NameObject("/UF"): ef_ref,
+            }),
+        })
+        fs_ref = writer._add_object(filespec)
+        names_array.append(TextStringObject(filename))
+        names_array.append(fs_ref)
+        af_array.append(fs_ref)
+    names_dict = writer.root_object.get("/Names")
+    if not isinstance(names_dict, DictionaryObject):
+        names_dict = DictionaryObject()
+    names_dict[NameObject("/EmbeddedFiles")] = DictionaryObject({
+        NameObject("/Names"): names_array,
+    })
+    writer.root_object[NameObject("/Names")] = names_dict
+    writer.root_object[NameObject("/AF")] = af_array
+
+
+def finalize_archival_pdf(
+    content: bytes,
+    *,
+    layers: Mapping[str, str] | None = None,
+    embedded_files: Mapping[str, tuple[str, bytes]] | None = None,
+) -> bytes:
     """Preserve all page/vector/text streams; add archival metadata and colour basis."""
     reader = PdfReader(BytesIO(content), strict=True)
     if reader.is_encrypted:
@@ -176,8 +225,10 @@ def finalize_archival_pdf(content: bytes, *, layers: Mapping[str, str] | None = 
     writer.pdf_header = "%PDF-1.7"
     if layers:
         _add_view_layers(writer, layers)
+    if embedded_files:
+        _attach_embedded_files(writer, embedded_files)
     metadata = DecodedStreamObject()
-    metadata.set_data(_archival_metadata(reader))
+    metadata.set_data(_archival_metadata(reader, part="3" if embedded_files else "2"))
     metadata.update({NameObject("/Type"): NameObject("/Metadata"), NameObject("/Subtype"): NameObject("/XML")})
     writer.root_object[NameObject("/Metadata")] = writer._add_object(metadata)
     icc = DecodedStreamObject()

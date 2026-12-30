@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.bim_lapin import _plan_response, _viewer_response, get_bim_scene
+from app.services.calculators.entry_stair import entry_basis, entry_flight, read_basis
 
 
 @pytest.mark.asyncio
@@ -773,3 +774,44 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
     body = json.loads(bytes(_viewer_response(hip_scene, UUID(int=11)).body))
     glass_ids = {r["id"] for r in body["element_ranges"].get("glass", [])}
     assert "op-hip-balcony" in glass_ids and "op-hip-f2-win" in glass_ids
+
+    # 3. A new Run freezes its levels. Every step then stands on the ground and has the same rise.
+    canopy_snap = {"architecture_geometry": muji_snap["architecture_geometry"]}
+    hip_floor = min(f["level_z_m"] for f in hip_snap["architecture_geometry"]["floors"])
+    for snap, floor_m, drop_m in ((muji_snap, 0.5, 0.02), (canopy_snap, 0.5, 0.0), (hip_snap, hip_floor, 0.0)):
+        for height_m, steps in ((0.5, 2), (0.15, 0), (0.02, 0), (1.0, 5)):
+            ground = round(floor_m - height_m, 4)
+            scene = compile_bim_3d_scene(
+                design_run_id="00000000-0000-0000-0000-000000000905", project_name="Entry", project_code="E",
+                spec_id="00000000-0000-0000-0000-000000000906",
+                input_snapshot={**snap, "entry_stair": {**entry_basis(floor_m), "ground_level_m": ground}},
+            )
+            assert scene["ground_level_m"] == ground == scene["site_pad"]["z_top_m"]
+            (platform,) = [p for p in scene["entry_porch"] if p["id"].startswith("porch-slab-")]
+            top = platform["z_bottom_m"] + platform["height_m"]
+            assert top == pytest.approx(floor_m - drop_m) and platform["z_bottom_m"] <= ground
+            tops = [top]
+            for step in (p for p in scene["entry_porch"] if p["id"].startswith("porch-step-")):
+                assert step["z_bottom_m"] == ground
+                tops.append(step["z_bottom_m"] + step["height_m"])
+            assert len(tops) == steps + 1, (height_m, tops)
+            rises = [high - low for high, low in zip(tops, [*tops[1:], ground])]
+            assert rises == pytest.approx([(height_m - drop_m) / (steps + 1)] * (steps + 1), abs=2e-4)
+            assert max(rises) <= 0.175 + 1e-6
+
+
+def test_entry_levels_name_their_source_and_refuse_a_wrong_order() -> None:
+    filled = {"site": {"datum": "WCS_FILLED_GROUND"}}
+    assert (entry_basis(0.5, filled)["ground_level_m"], entry_basis(0.5, filled)["ground_source"]) == (
+        0.0, "house_draft_filled_ground")
+    assert (entry_basis(0.0)["ground_level_m"], entry_basis(0.0)["ground_source"]) == (-0.15, "assumed_ground")
+    level = entry_basis(0.0, filled)
+    assert entry_flight(level, 0.0).riser_count == 0 and entry_flight(level, 0.0).step_tops_m == []
+    assert entry_flight(level, 0.48).step_tops_m == [0.32, 0.16]
+    with pytest.raises(ValueError, match="below"):
+        entry_flight(level, -0.2)
+    with pytest.raises(ValueError, match="finite"):
+        entry_basis(float("nan"))
+    with pytest.raises(ValueError, match="Unknown"):
+        read_basis({"entry_stair": {"rule": "other"}})
+    assert read_basis({}) is None

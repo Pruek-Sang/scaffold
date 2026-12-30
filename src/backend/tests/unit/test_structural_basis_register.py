@@ -177,7 +177,7 @@ def test_wind_and_seismic_sway_are_judged_apart_and_never_pass_by_default(record
     tables: list = []
     generator = StructuralCalcGenerator()
     generator._append_table = lambda _story, rows, widths: tables.append((rows, widths))  # type: ignore[method-assign]
-    generator._append_lateral_analysis([], build_report_styles(), {"profile": HIP["profile"], "lateral_analysis": record})
+    generator._append_lateral_analysis([], generator._build_styles(), {"profile": HIP["profile"], "lateral_analysis": record})
     rows, widths = next(item for item in tables if item[0][0][0] == "Storey")
     shown = dict(zip(rows[0], rows[1], strict=True))
     label = {True: "OK", False: "REVIEW", None: "NOT CHECKED"}

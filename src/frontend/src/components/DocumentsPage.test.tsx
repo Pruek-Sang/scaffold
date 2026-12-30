@@ -77,6 +77,7 @@ const revokeObjectUrlMock = vi.fn();
 
 describe("DocumentsPage", () => {
   beforeEach(() => {
+    vi.spyOn(api, "fetchRunExportBatches").mockResolvedValue([]);
     vi.spyOn(history, "fetchRevisionPage").mockResolvedValue({
       project_id: "proj-001",
       runs: [],
@@ -858,6 +859,41 @@ describe("DocumentsPage", () => {
     expect(progress).toHaveBeenLastCalledWith(31, 31);
     expect(fetchFiles).toHaveBeenLastCalledWith("run-001", undefined, "slow");
     client.clear();
+  });
+
+  it("follows the documents that the run started by itself", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchRunExportBatches").mockResolvedValue([
+      {
+        batch_id: "server-batch",
+        status: "processing",
+        document_count: DOCUMENTS.length,
+        failed_codes: [],
+      },
+    ]);
+    const fetchFiles = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(exportsList);
+    vi.spyOn(api, "fetchExportBatchStatus").mockResolvedValue({
+      status: "processing",
+      failed_codes: [],
+    });
+    const post = vi.spyOn(api, "generateAllDesignRunExports");
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() =>
+      expect(fetchFiles).toHaveBeenCalledWith(
+        "run-001",
+        expect.anything(),
+        "server-batch",
+      ),
+    );
+    expect(post).not.toHaveBeenCalled();
+    // Per-file Generate buttons stay enabled while following an automatic background batch.
+    const generateButtons = screen.getAllByRole("button", { name: /^Generate$/i });
+    expect(generateButtons.length).toBeGreaterThan(0);
+    expect(generateButtons.some((btn) => !btn.hasAttribute("disabled"))).toBe(true);
   });
 
   it("resumes an accepted batch after remount without a second POST", async () => {

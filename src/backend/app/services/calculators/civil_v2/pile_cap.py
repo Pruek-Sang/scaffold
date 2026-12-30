@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from .foundation_levels import surcharge
+from .pile_type import pile_type
 
 from app.services.calculators.civil_v2.footing_aci318 import (
     PHI_FLEXURE,
@@ -246,7 +247,7 @@ def design_pile_cap_aci318(
             "diameter_mm": dia,
             "bar_sets": bar_sets,
             "weight_kg": rebar_weight_kg,
-            "callout": f"{bar_text}{selected_n}x Ø{int(d_pile_mm)}mm piles)",
+            "callout": f"{bar_text}{selected_n}x {pile_type(d_pile_mm)} piles)",
         },
         "concrete_volume_m3": round(cap_w_m * cap_l_m * cap_h_m, 4),
         "formwork_area_m2": round(2.0 * (cap_w_m + cap_l_m) * cap_h_m, 4),
