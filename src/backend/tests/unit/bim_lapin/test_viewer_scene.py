@@ -571,6 +571,36 @@ def test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfac
     assert sum(r["count"] for r in wall_ranges) == len(wall_coords) // 9
 
 
+def test_viewer_names_each_stair_part_with_the_code_on_the_drawings() -> None:
+    import json
+
+    from app.services.bim_lapin import compile_bim_3d_scene
+    from app.services.bim_lapin.preview_renderer import _build_scene_mesh
+    from app.services.calculators.stair_components import stair_part_codes
+    from tests.unit.test_stair_details import _house
+
+    house = _house()
+    for opening in house["openings"]:
+        opening["opening_type"] = "window" if opening["id"] == "window" else "opening"
+    scene = compile_bim_3d_scene(
+        design_run_id="00000000-0000-0000-0000-000000000999", project_name="Stair", project_code="ST",
+        spec_id="00000000-0000-0000-0000-000000000888", input_snapshot={"architecture_geometry": house},
+    )
+    scene["stair_codes"] = stair_part_codes(house, scene)
+    body = json.loads(bytes(_viewer_response(scene, UUID(int=9)).body))
+    shown = {r["id"] for rows in body["element_ranges"].values() for r in rows if r["category"] == "stair"}
+    marks = {key: body["part_marks"][key]["mark"] for key in shown}
+    assert {"ST1-FLIGHT-1", "ST1-FLIGHT-2", "ST1-LANDING-TURN", "ST1-FLIGHT-1-RAIL"} <= set(marks.values())
+    assert len(set(marks.values())) == len(shown) and "shaft" not in shown
+    # The printed pictures keep the stair as one part, with the same faces.
+    whole: dict[int, dict[str, str | None]] = {}
+    parts: dict[int, dict[str, str | None]] = {}
+    first, _ = _build_scene_mesh(scene, mode="cover_shaded", element_meta_out=whole)
+    second, _ = _build_scene_mesh(scene, mode="cover_shaded", element_meta_out=parts, stair_parts=True)
+    assert {m["id"] for m in whole.values() if m["category"] == "stair"} == {"shaft"}
+    assert [t[3:] for t in first] == [t[3:] for t in second]
+
+
 def test_cp1_r03_declared_l_hip_roof_solver_and_negative_guards() -> None:
     import math
 

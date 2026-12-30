@@ -321,8 +321,12 @@ def _build_scene_mesh(
     show_site: bool = True,
     show_furniture: bool = True,
     element_meta_out: dict[int, dict[str, str | None]] | None = None,
+    stair_parts: bool = False,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], np.ndarray]:
-    """Convert compiled `scaffold.bim_3d_scene/1` into list of `(v0, v1, v2, style_key, alpha, obj_id)`."""
+    """Convert compiled `scaffold.bim_3d_scene/1` into list of `(v0, v1, v2, style_key, alpha, obj_id)`.
+
+    ``stair_parts`` names each flight, landing and rail in ``element_meta_out`` instead of the whole stair.
+    """
     tris: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
     obj_id = 1
     current_meta: dict[str, str | None] = {"id": None, "category": None, "floor_id": None}
@@ -360,8 +364,11 @@ def _build_scene_mesh(
 
     # ── Stairs (always included, or isolated when only_stairs=True) ────────
     for st_idx, st in enumerate(scene.get("stairs") or [], start=1):
-        _set_meta(st.get("id") or f"stair-{st_idx}", "stair", st.get("floor_id"))
+        stair_id = st.get("id") or f"stair-{st_idx}"
+        _set_meta(stair_id, "stair", st.get("floor_id"))
         for flt in st.get("flights") or []:
+            if stair_parts:
+                _set_meta(flt.get("id") or stair_id, "stair", st.get("floor_id"))
             waist = flt.get("waist")
             waists = flt.get("waist_segments", [waist] if waist else [])
             for part in waists:
@@ -385,6 +392,8 @@ def _build_scene_mesh(
                     if cz:
                         _emit(_extruded_poly_z_triangles(step["polygon_m"], cz[0], cz[1]), "stair")
         for ld in st.get("landings") or []:
+            if stair_parts:
+                _set_meta(ld.get("id") or stair_id, "stair", st.get("floor_id"))
             z0 = float(ld["z_top_m"]) - float(ld["thickness_m"])
             cz = _clip_stair_z(z0, float(ld["thickness_m"]))
             if cz:
@@ -392,6 +401,8 @@ def _build_scene_mesh(
         for rl in st.get("railings") or []:
             from app.services.bim_lapin.stair_guard import guard_members
 
+            if stair_parts:
+                _set_meta(rl.get("id") or stair_id, "stair", st.get("floor_id"))
             posts, bars = guard_members(rl)
             for post in posts:
                 px, py, pz = post["origin_m"]
