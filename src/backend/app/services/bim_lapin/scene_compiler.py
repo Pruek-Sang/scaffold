@@ -25,6 +25,7 @@ from typing import Any
 
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
+from app.services.calculators.civil_v2.pile_type import pile_type
 from app.services.calculators.entry_stair import PAVING_M, TREAD_M, entry_flight, read_basis
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 from app.services.calculators.opening_detail import lintel_members
@@ -1596,6 +1597,18 @@ def compile_bim_3d_scene(
             pile_dia_m = round(float(fnd.get("pile_diameter_mm", 220.0)) / 1000.0, 4)
             pile_shape_kind = str(fnd.get("pile_type") or fnd.get("pile_shape") or "driven").lower()
             is_bored = "bore" in pile_shape_kind or "circ" in pile_shape_kind or "round" in pile_shape_kind
+            # C4 and STR-CALC use the frozen cap register. A fallback display size
+            # or a contradictory source must never establish a pile designation.
+            cap = calculated_pads.get(code, {})
+            size = cap.get("pile_diameter_mm")
+            assumed_type = None
+            if (
+                cap.get("foundation_type") == "pile_cap" and size is not None
+                and fnd.get("pile_diameter_mm") == size and pile_type(size) == "I-22"
+                and all(str(row.get(key) or "").strip().lower() in {"", "driven", "square", "i-22"}
+                        for row in (cap, fnd) for key in ("pile_type", "pile_shape"))
+            ):
+                assumed_type = pile_type(size)
             source_length = fnd.get("pile_length_m") if raw_fnds_v2 else None
             if source_length is not None and (
                 not isinstance(source_length, (int, float)) or isinstance(source_length, bool)
@@ -1615,6 +1628,7 @@ def compile_bim_3d_scene(
                            if raw_fnds_v2 and source_length is None else {}),
                         "diameter_m": pile_dia_m,
                         "shape": "circular" if is_bored else "square",
+                        **({"assumed_pile_type": assumed_type} if assumed_type else {}),
                     }
                 )
 
