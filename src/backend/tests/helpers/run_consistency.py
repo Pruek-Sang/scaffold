@@ -3467,6 +3467,30 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("E3-LEADERS", lighting_leaders_stay_clear)
 
+    def general_requirements_follow_the_run(doc, required):
+        """The last sheets of A-11 print the values of this Run and leave the unknown ones open."""
+        rows = {r["item"]: r for p in required for r in p["rows"]}
+        printed = {p["page"]: "".join(doc[p["page"] - 1].get_text().split()) for p in required}
+        for p in required:
+            assert all("".join(r[key].split()) in printed[p["page"]] for r in p["rows"] for key in ("item", "text"))
+        text = "".join(printed.values())
+        # No standard is named, because no clause was checked against its full text.
+        assert "GENERALCONSTRUCTIONREQUIREMENTS" in text and not any(name in text for name in ("ACI", "มอก.", "วสท.", "มยผ."))
+        assert {r["status"].split(" · ")[0] for r in rows.values()} == {"ค่าจากแบบ", "สมมติ", "รอข้อมูล"}
+        v2 = calculations["civil"]["civil_v2"]
+        covers, material = v2["profile"]["covers_mm"], v2["profile"]["materials"]
+        assert f"{material['concrete_grade_ksc']:g} KSC" in rows["คอนกรีตโครงสร้าง คสล."]["text"]
+        assert sorted(float(r["text"].split()[0]) for name, r in rows.items() if name.startswith("ระยะหุ้ม")) == sorted(covers.values())
+        assert f"{v2['profile']['soil']['allowable_bearing_kpa']:g} kPa" in rows["ดินรับน้ำหนัก"]["text"]
+        piles = sum(int(f.get("pile_count") or 0) for f in v2["foundations"])
+        assert ("เสาเข็ม" in rows) == bool(piles) and (not piles or rows["เสาเข็ม"]["text"].startswith(f"{piles} ต้น"))
+        circuits = calculations["electrical"]["circuits"]
+        lighting = {float(c["wire_mm2"]) for c in circuits if c["load_type"] == "lighting"}
+        assert all(f"สาย {wire:g} ตร.มม." in rows["วงจร แสงสว่าง"]["text"] for wire in lighting)
+        floors = {i["description"].removeprefix("วัสดุปูพื้น ").split(" · ")[0] for i in calculations["boq"]["items"]
+                  if i["quantity_evidence_id"].startswith("boq.floor_finish.")}
+        assert {f"พื้น {use}" for use in floors} == {name for name in rows if name.startswith("พื้น FL")}
+
     def open_areas_match():
         """A-11 details name the frozen terrace openings and the devices of the utility room."""
         pages = metadata["A-11"]["open_area_details"]
@@ -3475,11 +3499,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details"))
             later += len(metadata["A-11"]["opening_plans"])
             finishes = metadata["A-11"].get("finish_sheets", [])
-            assert [p["page"] for p in finishes] == list(range(pages[-1]["page"] + later + 1, len(doc) + 1))
+            assert [p["page"] for p in finishes] == list(range(
+                pages[-1]["page"] + later + 1, pages[-1]["page"] + later + 1 + len(finishes)))
             for p in finishes:
                 label = "FLOOR FINISH" if p["kind"] == "finish_plan" else "WALL ELEVATIONS"
                 assert label in doc[p["page"] - 1].get_text()
             later += len(finishes)
+            required = metadata["A-11"]["general_requirements"]
+            assert [p["page"] for p in required] == list(range(pages[-1]["page"] + later + 1, len(doc) + 1))
+            general_requirements_follow_the_run(doc, required)
+            later += len(required)
             assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + later
             texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
         utility = pages[-1]

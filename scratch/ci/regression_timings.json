@@ -1558,6 +1558,8 @@
         "tests/unit/test_dense_leader_budget.py::test_goal_directed_dense_leaders_keep_the_shortest_single_bend_path",
         "tests/unit/test_finish_detail_sheets.py::test_no_grid_from_use_code_or_unrecognised_material",
         "tests/unit/test_finish_detail_sheets.py::test_material_grid_and_two_sides_of_the_same_opening_are_bound_to_a11_pages",
+        "tests/unit/test_finish_detail_sheets.py::test_general_requirements_take_the_run_values_and_leave_unknown_ones_open",
+        "tests/unit/test_finish_detail_sheets.py::test_every_requirement_is_printed_once_at_the_same_size_across_pages",
         "tests/unit/test_phase28i_semantic_failure_reasons.py::test_semantic_reasons_expose_hard_failures_above_the_score_threshold",
         "tests/unit/test_phase28i_semantic_failure_reasons.py::test_semantic_reasons_expose_failed_category_without_source_gaps",
         "tests/unit/test_phase28i_semantic_failure_reasons.py::test_semantic_reasons_preserve_legacy_and_non_sheet_errors",
