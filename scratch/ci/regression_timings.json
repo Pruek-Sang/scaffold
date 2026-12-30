@@ -6,6 +6,7 @@
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
         "tests/unit/test_house_locator.py::test_house_locator_modes_and_zero_chrome_collision",
+        "tests/unit/test_house_locator.py::test_the_strip_prints_whole_codes_and_counts_the_rest",
         "tests/unit/test_house_locator.py::test_a_target_is_shown_on_its_own_floor_and_unknown_positions_are_not_guessed",
         "tests/unit/test_house_locator.py::test_dxf_house_locator_roundtrip",
         "tests/unit/test_house_locator.py::test_a11_opening_generator_attaches_house_locator_receipts",
