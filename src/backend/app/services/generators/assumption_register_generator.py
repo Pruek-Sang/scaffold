@@ -112,8 +112,7 @@ def _design_parameters(input_data: GeneratorInput, summary: dict[str, Any]) -> l
             "replaceable_options": replace, "source_field": field, "affected_outputs": outputs, **more,
         })
 
-    site = spec.get("site")
-    site = site if isinstance(site, dict) else {}
+    site = found if isinstance(found := spec.get("site"), dict) else {}
     for field, raw in (("land_area_sqw", spec.get("land_area_sqw")), ("site.area_sqw", site.get("area_sqw"))):
         if _unwrap(raw) is None:
             continue

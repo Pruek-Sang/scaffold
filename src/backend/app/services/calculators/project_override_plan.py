@@ -264,8 +264,7 @@ def preview_project_overrides(
 
     validated_land = validate_land_overrides(land_overrides or {})
     land_diffs: list[dict[str, Any]] = []
-    spec_site = frozen_spec.get("site")
-    spec_site = spec_site if isinstance(spec_site, Mapping) else {}
+    spec_site = site if isinstance(site := frozen_spec.get("site"), Mapping) else {}
     for key, new_val in validated_land.items():
         old_val = spec_site.get(key, frozen_spec.get("land_area_sqw" if key == "area_sqw" else key))
         if isinstance(old_val, Mapping):
