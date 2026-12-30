@@ -853,10 +853,11 @@ async def _materialize_mep_results(
                 x_m=_decimal(placement.x_m),
                 y_m=_decimal(placement.y_m),
                 z_m=None,
+                # A shower heater found on the wall of its tap keeps that wall. Its height comes from its anchor.
                 host_wall_segment_id=(uuid.UUID(placement.properties["host_wall_segment_id"])
-                                      if has_facing_wall else None),
+                                      if has_facing_wall or "shower_wall_review" in placement.properties else None),
                 position_along_wall_m=(_decimal(placement.properties["position_along_wall_m"])
-                                       if has_facing_wall else None),
+                                       if has_facing_wall or "shower_wall_review" in placement.properties else None),
                 mounting_height_m=(_decimal(placement.properties.get("mounting_height_m"))
                                    if has_facing_wall or placement.device_type == "light"
                                    or (placement.properties.get("mounting_height_source") or {}).get("basis")

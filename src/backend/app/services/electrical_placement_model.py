@@ -156,6 +156,23 @@ def _heater_beside_shower(
     return min(rows, key=lambda row: row[:3])[2:] if rows else None
 
 
+def _fans_off_the_tap_wall(
+    places: Sequence[tuple[tuple[float, float], dict[str, Any]]], walls_by_id: Mapping[str, dict[str, Any]],
+    taps: Sequence[tuple[float, float]],
+) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+    """Leave the wall of the shower tap to the heater and the pipes when another wall has a clear stretch."""
+    from shapely.geometry import LineString, Point
+
+    def carries_tap(wall: Mapping[str, Any]) -> bool:
+        axis = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])),
+                           (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        return any(axis.distance(Point(tap)) <= float(wall.get("thickness_m") or 0.15) / 2 + 0.05 for tap in taps)
+
+    wet = {key for key in {props["host_wall_segment_id"] for _, props in places} if carries_tap(walls_by_id[key])}
+    away = [row for row in places if row[1]["host_wall_segment_id"] not in wet and not row[1]["above_opening"]]
+    return away or list(places)
+
+
 def _distributed_points(
     polygon: Sequence[tuple[float, float]],
     *,
@@ -1619,6 +1636,8 @@ def build_electrical_placement_model(
                 if device_type == "ventilation_fan":
                     clear = clear_spots(fan_places, [other for other in occupied if other not in low], low,
                                         _PRELIMINARY_SWITCH_SEPARATION_M)
+                    clear = _fans_off_the_tap_wall(
+                        clear, walls_by_id, (shower_taps_by_room or {}).get(room_id, ()))
                     dry = _off_the_pipes([row[0] for row in clear], (pipe_zones_by_room or {}).get(room_id, ()))
                     chosen = next((row for row in clear if row[0] in dry), clear[0] if clear else None)
                     if chosen is None:

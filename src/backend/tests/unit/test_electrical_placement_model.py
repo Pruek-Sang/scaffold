@@ -698,6 +698,25 @@ def test_shower_heater_hangs_on_the_wall_of_the_tap(mirrored: bool, door: bool) 
     assert (heater.y_m > 1.1) is not door
     assert not [issue for issue in model.issues if "HEATER" in issue]
 
+    # The fan leaves that wall to the heater and the shower pipes. It stays there only when no other wall is outside.
+    def fan(outside: set[str]):
+        both = build_electrical_placement_model(
+            design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000035"), rooms=[room], source_model_hash="bath",
+            circuits=[{"circuit_id": "C-14", "type": "water_heater", "quantity": 1, "room_ids": ["bath"]},
+                      {"circuit_id": "C-22", "type": "ventilation_fan", "quantity": 1, "room_ids": ["bath"]}],
+            walls=[{**w, "is_exterior": w["id"] in outside} for w in walls], openings=openings,
+            showers_by_room={"bath": [spray]}, shower_taps_by_room={"bath": [tap]})
+        first, second = (next(d for d in both.placements if d.device_type == kind) for kind in ("water_heater", "ventilation_fan"))
+        return first, second
+
+    beside, unit = fan({tap_wall, "w2"})
+    assert (beside.x_m, beside.y_m) == (heater.x_m, heater.y_m)
+    assert unit.properties["host_wall_segment_id"] == "w2"
+    if not door:
+        beside, unit = fan({tap_wall})
+        assert unit.properties["host_wall_segment_id"] == tap_wall
+        assert abs(unit.y_m - beside.y_m) >= 0.4
+
 
 def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
     from types import SimpleNamespace
