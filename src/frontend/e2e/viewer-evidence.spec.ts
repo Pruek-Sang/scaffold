@@ -958,6 +958,12 @@ if (input && output) {
         await dialog.locator('[data-mode="up"]').click();
         // Start from the finished house, as a visitor does.
         await look.check();
+        // Fiber frees the ground plane of the measured model when idle, and the
+        // counts are written per frame. Draw another view first, so that they
+        // no longer include it.
+        await preset.selectOption("front");
+        await settle("front");
+        await stableFrame();
         await preset.selectOption("overview");
         await settle("overview");
         // What decides the picture: the camera with its window, the shift of the
