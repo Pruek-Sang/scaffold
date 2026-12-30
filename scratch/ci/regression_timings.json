@@ -1501,6 +1501,7 @@
         "tests/unit/test_section_dimensions.py::test_draft_ground_is_drawn_apart_from_the_datum[-175.0--0.175-MUJI]",
         "tests/unit/test_section_dimensions.py::test_draft_ground_is_drawn_apart_from_the_datum[-600.0--0.60-MUJI]",
         "tests/semantic/test_document_quality.py::test_pdf_exports_validate_against_pdfa_profile[ASSUMPTION-REGISTER]",
+        "tests/unit/test_engineering_adjudication_and_storm_boq.py::test_decision_references_match_the_house_and_cross_wall_section",
         "tests/unit/test_engineering_adjudication_and_storm_boq.py::test_x2_beam_soffit_and_drift_summary",
         "tests/unit/test_engineering_adjudication_and_storm_boq.py::test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads",
         "tests/unit/test_engineering_adjudication_and_storm_boq.py::test_a5_rebar_schedule_keeps_main_sheet_parity_and_separates_rb_tab",

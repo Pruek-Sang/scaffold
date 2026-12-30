@@ -26,7 +26,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from app.services.calculators.civil_v2.pile_type import pile_type
-from app.services.calculators.opening_detail import LINTEL_DEPTH, POST, opening_details
+from app.services.calculators.opening_detail import LINTEL_DEPTH, opening_details
 from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.calculators.roof_support_register import roof_supports
 from app.services.calculators.roof_uplift_review import canopy_uplift_rows
@@ -72,6 +72,10 @@ _IFC_CIRCLE_RE = re.compile(r"IFCCIRCLEPROFILEDEF\([^,]+,[^,]+,[^,]+,\s*([0-9.]+
 
 OUTCOME_TEXT = {"PASS": "ตรงกัน", "FAIL": "ไม่ตรงหรือเกินเกณฑ์", "WARNING": "ค่าต่างกัน", "NOT_CHECKED": "ตรวจไม่ได้",
                 "NOT_APPLICABLE": "ไม่เกี่ยวข้อง"}
+REF30_HOUSE = {
+    **{f"REF30-{i:02d}": "HIP" for i in (1, 2, 6, 7, 9, 10, 13)},
+    **{f"REF30-{i:02d}": "MUJI" for i in (3, 4, 5)},
+}
 NEAR_LIMIT = 0.95  # Members at or above this share of a limit are listed for the engineer.
 
 
@@ -774,11 +778,24 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
     near_txt = ", ".join(f"{name} {100 * use:.1f}%" for use, name in near[:12]) + (
         f" และอีก {len(near) - 12} รายการ" if len(near) > 12 else "")
 
-    walls_mm = sorted({round(1000 * float(w["thickness_m"])) for w in (geom.get("walls") or ()) if isinstance(w, Mapping) and w.get("thickness_m") is not None})
-    spare = f" เหลือรวมสองหน้า {min(walls_mm) - POST:g} mm สำหรับฉาบและจับเซี้ยม" if walls_mm and min(walls_mm) > POST else ""
-    wall_txt = ", ".join(f"{w} mm" for w in walls_mm) if walls_mm else "ยังไม่ระบุความหนาผนังใน Run นี้"
-
     openings = opening_details(geom) if geom.get("floors") and geom.get("openings") else []
+    # As in lintel_members, the first dimension of a post runs along the wall.
+    sections: dict[str, set[tuple[float, float]]] = {"P1": set(), "L1": set()}
+    for row in openings:
+        lintel = row.get("lintel") or {}
+        for kind, code, axis in (("post", "P1", 1), ("design", "L1", 0)):
+            part = lintel.get(kind) or {}
+            dims = part.get("section_mm") or []
+            wall = row.get("wall_mm")
+            if (part.get("code") == code and len(dims) == 2 and _is_number(dims[axis])
+                    and wall is not None and _is_number(wall)):
+                sections[code].add((float(dims[axis]), float(wall)))
+    section_notes = []
+    for code, sizes in sections.items():
+        if not sizes:
+            section_notes.append(f"{code} ไม่มีมิติรายช่อง")
+        for depth, wall_mm in sorted(sizes):
+            section_notes.append(f"{code} {depth:g} / ผนัง {wall_mm:g} มม. ต่าง {wall_mm - depth:+g} มม.")
     lintel_l5 = [
         f"{r['number']}: {((r.get('lintel') or {}).get('design') or {}).get('section_mm')} {((r.get('lintel') or {}).get('design') or {}).get('bars')}"
         for r in openings
@@ -789,12 +806,15 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
     main_brk = elec.get("main_breaker_a")
     demand_w = elec.get("total_demand_w")
     svc_type = elec.get("service_type") or (spec.get("electrical") or {}).get("service_type") or "รอระบุ"
-    feeder_txt = str(elec.get("main_feeder_cable") or elec.get("feeder_spec") or "สายเมนตามตาราง SLD / LOAD-SCHEDULE")
+    feeder_txt = str(elec.get("main_feeder_cable") or elec.get("feeder_spec") or "ยังไม่ระบุขนาดสายเมน")
+    conductor = (earthing.get("conductor") or {}) if isinstance(earthing, Mapping) else {}
+    csa = conductor.get("min_csa_mm2")
+    earth_wire = f"สายดินคำนวณขั้นต่ำ {csa:g} ตร.มม." if _is_number(csa) else "ยังไม่ระบุขนาดสายดิน"
     earth_sys = (earthing.get("system_check") or {}) if isinstance(earthing, Mapping) else {}
     earth_txt = (
-        f"{earth_sys.get('system_type', 'TN-C-S')} · R={earth_sys.get('resistance_ohm', '-')} ohm"
+        f"{earth_sys.get('system_type') or 'ยังไม่ระบุระบบ'} · R={earth_sys.get('resistance_ohm', '-')} ohm"
         if earth_sys
-        else "สายดินและหลักดินตาม SLD (รอวัดค่าความต้านทานดินหน้างาน)"
+        else "รอวัดค่าความต้านทานดินหน้างาน"
     )
 
     # Roof RB headroom & short rafters
@@ -803,7 +823,11 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         if code in rb_by_code:
             rb = rb_by_code[code]
             hr = rb.get("headroom") or {}
-            clear_txt = f"สุทธิ {hr['clear_m']:.2f} m" if hr.get("clear_m") is not None else f"ท้องคาน +{rb.get('bottom_mm', 0)/1000:.3f} m"
+            clear_txt = "ยังไม่ระบุระดับท้องคาน"
+            if _is_number(hr.get("clear_m")):
+                clear_txt = f"สุทธิ {hr['clear_m']:.2f} m"
+            elif _is_number(rb.get("bottom_mm")):
+                clear_txt = f"ท้องคาน {rb['bottom_mm']/1000:+.3f} m"
             rb_clear.append(f"{code} ({clear_txt})")
     try:
         supports_reg = roof_supports(spec) if geom.get("floors") else None
@@ -857,8 +881,8 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF27",
             "owner": "วิศวกรโครงสร้าง / สถาปนิก",
-            "reference": f"เสาเอ็น P1 / ทับหลัง L1 กว้าง {POST:g} mm · ผนังใน Run หนา {wall_txt}{spare}",
-            "scope": "ตัดสินความกว้างหน้าตัด P1/L1 เทียบผนังก่อ 150 mm และวิธีจับเซี้ยมฉาบเก็บผิวไม่ให้แตกร้าว ห้ามแก้หน้าตัดเองก่อนบันทึกคำตัดสิน",
+            "reference": "ขนาดขวางผนัง · " + " · ".join(section_notes),
+            "scope": "ทวนผลต่างความหนาผนังลบขนาดขวาง P1/L1 กับวิธีฉาบจับเซี้ยม ผลต่างไม่ใช่ความหนาปูนฉาบ ห้ามเปลี่ยนหน้าตัดก่อนวิศวกรยืนยัน",
             "sheets_status": "A-24, A-11 · Engineering HOLD",
         },
         {
@@ -913,7 +937,7 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
         {
             "id": "REF30-08",
             "owner": "วิศวกรไฟฟ้า",
-            "reference": f"{feeder_txt} · {earth_txt}",
+            "reference": f"{feeder_txt} · {earth_wire} · {earth_txt}",
             "scope": "ทวนขนาดสายประธาน สายต่อหลักดิน และชนิดท่อร้อยสายเมนตามมาตรฐาน วสท. 2001-56 ทั้งสองแบบ",
             "sheets_status": "SLD, LOAD-SCHEDULE, E4 · Engineering HOLD",
         },
@@ -989,6 +1013,11 @@ def build_engineer_adjudication_packets(input_data: GeneratorInput) -> list[dict
             "scope": "ชิ้นส่วนที่เหลือเผื่อน้อยของแบบนี้ทุกตัว ให้วิศวกรทวนน้ำหนัก สมมติฐาน และตัดสินว่าต้องเพิ่มหน้าตัดหรือไม่",
             "sheets_status": "C4, A7, STR-CALC · Engineering HOLD",
         })
+    # Keep all 13 decisions visible, but never use matching member codes from another house.
+    for packet in packets:
+        target = REF30_HOUSE.get(packet["id"])
+        if target and (not arch or other(target)):
+            packet["reference"] = other(target) or f"ยังไม่ทราบแบบบ้าน · ค่าของ Run นี้ {packet['reference']}"
     return packets
 
 

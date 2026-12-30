@@ -146,6 +146,27 @@ def test_x2_beam_soffit_and_drift_summary(monkeypatch: pytest.MonkeyPatch) -> No
     assert all(text in drift["reason"] for text in ("h/265", "h/276", "แผ่นดินไหว"))
 
 
+def test_decision_references_match_the_house_and_cross_wall_section(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.calculators import engineering_adjudication_register as register
+
+    data = _base_input()
+    geom = data.spec_json["architecture_geometry"]
+    geom["openings"] = [{"id": "door"}]
+    rows = [{"number": "D101", "wall_mm": 150, "lintel": {
+        "design": {"code": "L1", "section_mm": [100, 150]}, "post": {"code": "P1", "section_mm": [100, 150]}}},
+        {"number": "D102", "wall_mm": 150, "lintel": {"design": {"code": "L5", "section_mm": [150, 400]}}}]
+    monkeypatch.setattr(register, "opening_details", lambda _: rows)
+    for arch, excluded in (("SC-1F-MUJI", {1, 2, 6, 7, 9, 10, 13}), ("SC-2F-HIP", {3, 4, 5})):
+        geom["pilot_layout"] = {"archetype_id": arch}
+        refs = {p["id"]: p["reference"] for p in build_engineer_adjudication_packets(data)}
+        assert {i for i in range(1, 14) if "ไม่ใช้กับแบบ" in refs[f"REF30-{i:02d}"]} == excluded
+        assert "P1 150 / ผนัง 150 มม. ต่าง +0 มม." in refs["REF27"]
+        assert "L1 100 / ผนัง 150 มม. ต่าง +50 มม." in refs["REF27"]
+        assert "ยังไม่ระบุขนาดสายเมน" in refs["REF30-08"]
+        assert ("D102" in refs["REF30-04"]) == ("MUJI" in arch)
+        assert ("50 A" in refs["REF30-07"]) == ("HIP" in arch)
+
+
 def test_a1_a2_a3_honest_not_checked_and_real_ifc_pdf_reads():
     inp = _base_input()
     # 1. Without rendered artifacts: REF02 and REF20 MUST be NOT_CHECKED (never PASS!).
