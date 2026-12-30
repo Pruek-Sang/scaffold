@@ -40,6 +40,8 @@ PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD
 - [x] ced69e15 · 24/24 guard, IFC and adjudication tests. Pile envelope replay matched 48/48 counts and locations.
 - [x] 03097e86 · A3 portrait and landscape title clearance 2/2 with both languages retained.
 - [x] D08 · CADCraft readback of all 15 flagged sheets, 111/111 source markers accounted for. ZIPs still require evidence. SHA-256 prefix 7d7b8813577525a9.
+- [x] 03097e86 · 42/42 wet room, mechanical and locator tests including all 10 former failures. SHA-256 prefix 34702a07412c40b6.
+- [x] 4308c074 · historical HIP fixture isolated from current comparable pricing. Local trial 1/1 with 23 original unpriced breakers verified in exports. No rate changes.
 - [ ] b85c92aa and a1389a58 · REF20 · recognise quoted STEP descriptions and identify assumed I-22 envelopes. Physical section, length and capacity require confirmation.
 - [ ] `e05eb16f` CAD acceptance · MUJI 166/167 and HIP 260/261. Roof, elevations, sections and the original issued system sheets need evidence.
 - [ ] Q07 · 60 pairs, 20 missing V2 runs. Q08 · 8 HIP and 7 MUJI sheets need review, including source checks.
