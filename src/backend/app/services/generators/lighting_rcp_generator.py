@@ -1193,6 +1193,12 @@ class LightingRCPGenerator(BaseGenerator):
                            for radius in (8, 12, 18, 25, 35)
                            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1))]
             candidates.extend(grid(5 * mm))
+        # Every simple leader starts at the anchor. When the anchor stands in the clearance of another symbol,
+        # all of them are refused, so no place on the page needs a look.
+        if not inside_only and not detour and any(
+                area[0] - mm <= anchor[0] <= area[2] + mm and area[1] - mm <= anchor[1] <= area[3] + mm
+                and not (area[0] <= anchor[0] <= area[2] and area[1] <= anchor[1] <= area[3]) for area in occupied):
+            return None
         # Labels and leaders stay between the anchor and the allowed area. Ink further away cannot matter.
         reach = (min(allowed[0], anchor[0]) - 4 * mm, min(allowed[1], anchor[1]) - 4 * mm,
                  max(allowed[2], anchor[0]) + 4 * mm, max(allowed[3], anchor[1]) + 4 * mm)
@@ -1355,27 +1361,44 @@ class LightingRCPGenerator(BaseGenerator):
         # A stair symbol can stand in the box but outside the room. Its tag is not bound to the room.
         homes = {text: room if area is not None and area.covers(Point(point)) else None for text, point, _ in tags}
 
+        def tag_place(row: tuple[str, PaperPoint, bool], used: list[PaperBounds],
+                      lines: list[PaperSegment]) -> _PlacedLabel | None:
+            text, point, is_switch = row
+            for fine, detour in ((False, False), (True, False), (True, True)):
+                tag = self._find_plan_label(
+                    lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
+                    occupied=used, segments=lines, label_obstacles=door_lines, switch=is_switch,
+                    wall_segments=wall_lines if is_switch else None,
+                    leader_barriers=barriers, clear_only=True, fine=fine, detour=detour, room=homes[text],
+                )
+                if tag is not None:
+                    return tag
+            return None
+
+        # Some symbols leave no clear way out even in a room without a name or other tags.
+        # Another order or caption cannot help them, so they are searched once and then left out.
+        without_place: dict[str, bool] = {}
+
+        def never_fits(row: tuple[str, PaperPoint, bool]) -> bool:
+            if row[0] not in without_place:
+                without_place[row[0]] = tag_place(row, list(occupied), list(segments)) is None
+            return without_place[row[0]]
+
         def place_tags(label: _PlacedLabel) -> dict[str, _PlacedLabel]:
-            order = list(tags)
+            order = [row for row in tags if not without_place.get(row[0])]
             moved: set[str] = set()
             most: dict[str, _PlacedLabel] = {}
             while True:
                 used, lines = [*occupied, label.bounds], list(segments)
                 placed: dict[str, _PlacedLabel] = {}
-                for text, point, is_switch in order:
-                    for fine, detour in ((False, False), (True, False), (True, True)):
-                        tag = self._find_plan_label(
-                            lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
-                            occupied=used, segments=lines, label_obstacles=door_lines, switch=is_switch,
-                            wall_segments=wall_lines if is_switch else None,
-                            leader_barriers=barriers, clear_only=True, fine=fine, detour=detour, room=homes[text],
-                        )
-                        if tag is not None:
-                            self._reserve_label(tag, used, lines)
-                            placed[text] = tag
-                            break
+                for row in order:
+                    tag = tag_place(row, used, lines)
+                    if tag is not None:
+                        self._reserve_label(tag, used, lines)
+                        placed[row[0]] = tag
                 if len(placed) > len(most):
                     most = placed
+                order = [row for row in order if row[0] in placed or not never_fits(row)]
                 # The tag with the fewest places goes first. Each tag moves to the front once.
                 late = next((row for row in order if row[0] not in placed and row[0] not in moved), None)
                 if late is None:
@@ -1407,10 +1430,10 @@ class LightingRCPGenerator(BaseGenerator):
                 placed = place_tags(label)
                 if best is None or len(placed) > len(best[2]):
                     best = caption, label, placed
-                if len(placed) == len(tags):
+                if len(placed) == len(tags) - sum(without_place.values()):
                     # A small key can free a route for the last switch. Freeze those routes and
                     # try larger names in the remaining gaps before accepting the key.
-                    if caption.is_key and placed:
+                    if caption.is_key and len(placed) == len(tags) and placed:
                         used, lines = list(occupied), list(segments)
                         for tag in placed.values():
                             self._reserve_label(tag, used, lines)

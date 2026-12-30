@@ -158,3 +158,32 @@ def test_the_lighting_plan_tags_the_light_outside_without_searching_the_room(mon
     assert str(outside.id) in result.metadata["pages"][0]["device_ids"]
     # Two lights and two switches stand on the first floor. Only the light outside is left out of the room.
     assert len(asked) == 3 + 2 and "Entrance wall" in page and "L-ENTRY" in page
+
+
+def test_two_switches_without_a_way_out_do_not_multiply_the_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The symbols are 3.9 mm apart, as on the first HIP sheet with this light."""
+    from reportlab.lib.units import mm
+
+    from app.services.generators.lighting_rcp_generator import LightingRCPGenerator, _room_captions
+
+    calls = 0
+    find = LightingRCPGenerator._find_plan_label
+
+    def counted(self: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return find(self, **kwargs)
+
+    monkeypatch.setattr(LightingRCPGenerator, "_find_plan_label", counted)
+    outline = [(0.0, 0.0), (28 * mm, 0.0), (28 * mm, 56 * mm), (0.0, 56 * mm)]
+    places = {"S1": (26 * mm, 4 * mm), "S2": (26 * mm, 7.9 * mm), "L1": (14 * mm, 20 * mm), "L2": (14 * mm, 45 * mm)}
+    occupied = [(x - 3.2 * mm, y - 3.2 * mm, x + 3.2 * mm, y + 3.2 * mm) for x, y in places.values()]
+    planned = LightingRCPGenerator()._plan_room_caption(
+        _room_captions("Entry Hall", "CLG 2.70m", "R1", 3.55, 2.65), anchor=(14 * mm, 28 * mm),
+        allowed=(0.0, 0.0, 28 * mm, 56 * mm), occupied=occupied, segments=[], door_lines=[],
+        wall_lines=list(zip(outline, outline[1:] + outline[:1], strict=True)),
+        tags=[(text, point, text[0] == "S") for text, point in places.items()], tag_height_mm=2.65, room=outline)
+    assert planned is not None and {"L1", "L2"} <= planned[2].keys()
+    assert not {"S1", "S2"} & planned[2].keys()
+    # One caption, three searches for each switch among the others and three alone, one for each lamp and one spare round.
+    assert calls <= 24
