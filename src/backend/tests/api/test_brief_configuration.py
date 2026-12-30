@@ -869,9 +869,13 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
                 if code == "BOQ-ELEC":
                     printed = {row[12]: row for row in book[PR4].values if len(row) > 12 and row[12] in breakers}
                     assert printed.keys() == breakers
-                    # The project price stays open. The provisional rate is printed beside it.
-                    assert all(row[4] is None and row[6] is None and row[10] == priced[key]["unit_price_thb"]
+                    # A complete set of comparable rates fills the editable material and labour columns.
+                    # The frozen rate stays beside them, and the sheet names both as an estimate.
+                    assert budget["pricing_summary"]["unmatched_count"] == 0
+                    assert all((row[4], row[6], row[10]) == tuple(
+                        priced[key][field] for field in ("material_thb", "labor_thb", "unit_price_thb"))
                                for key, row in printed.items())
+                    assert "ราคาเทียบ" in book[PR4]["A6"].value and "ห้ามบวกซ้ำหรือใช้เรียกเก็บ" in book[PR4]["A6"].value
                 book.close()
 
             # A Run from before the breaker prices chose the plug-on load center and left all 23 branches open.
