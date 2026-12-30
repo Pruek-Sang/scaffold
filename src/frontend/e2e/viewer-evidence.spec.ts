@@ -958,7 +958,51 @@ if (input && output) {
         await dialog.locator('[data-mode="up"]').click();
         await preset.selectOption("overview");
         await settle("overview");
-        const { hash: assembled } = await stableFrame();
+        // What decides the picture: the camera with its window, the shift of the
+        // parts, and every label with its place and words.
+        const facts = async () => ({
+          camera: JSON.parse((await surface.getAttribute("data-camera"))!),
+          explode: await surface.getAttribute("data-explode"),
+          labels: await dialog
+            .locator(".bim-labels")
+            .evaluateAll((all) => all.map((svg) => svg.innerHTML)),
+        });
+        const drawing = () =>
+          surface.evaluate((node) =>
+            (node as HTMLCanvasElement).toDataURL("image/png").slice(22),
+          );
+        // Share of pixels that differ visibly between two pictures.
+        const changed = (a: string, b: string) =>
+          page.evaluate(
+            async (pair) => {
+              const [p, q] = await Promise.all(
+                pair.map(async (data) => {
+                  const image = new Image();
+                  image.src = "data:image/png;base64," + data;
+                  await image.decode();
+                  const copy = document.createElement("canvas");
+                  copy.width = image.width;
+                  copy.height = image.height;
+                  const ctx = copy.getContext("2d")!;
+                  ctx.drawImage(image, 0, 0);
+                  return ctx.getImageData(0, 0, copy.width, copy.height);
+                }),
+              );
+              if (p!.width !== q!.width || p!.height !== q!.height) return 1;
+              let count = 0;
+              for (let i = 0; i < p!.data.length; i += 4)
+                if (
+                  [0, 1, 2, 3].some(
+                    (j) => Math.abs(p!.data[i + j]! - q!.data[i + j]!) > 8,
+                  )
+                )
+                  count++;
+              return (count * 4) / p!.data.length;
+            },
+            [a, b],
+          );
+        const { png: assembled } = await stableFrame();
+        const assembledFacts = await facts();
         exploded.before = await cost();
         const toggle = dialog.getByRole("button", { name: "แยกชิ้นงาน" });
         await toggle.click();
@@ -1114,7 +1158,9 @@ if (input && output) {
         await capture("explode-xray", "overview");
         await panel.getByRole("button", { name: "ผนัง เต็ม" }).click();
         await panel.locator('[data-explode-mode="floor"]').click();
-        await stableFrame(shots["explode-floor"]);
+        const { png: wide } = await stableFrame(shots["explode-floor"]);
+        const wideFacts = await facts();
+        const wideDrawing = await drawing();
         // A phone: the tools fold away, and nothing is wider than the screen.
         await page.setViewportSize({ width: 390, height: 844 });
         await expect
@@ -1134,11 +1180,33 @@ if (input && output) {
         await dialog.getByRole("button", { name: "แผงเครื่องมือ" }).click();
         await expect(panel).toBeVisible();
         await page.setViewportSize({ width: 1536, height: 860 });
-        await stableFrame(shots["explode-floor"]);
+        // A new window size may smooth text and edges differently, so compare the
+        // exact values behind the picture, and the picture itself within 0.5%.
+        await expect.poll(facts).toEqual(wideFacts);
+        const { png: again } = await stableFrame();
+        expect(await facts()).toEqual(wideFacts);
+        await writeFile(join(output, "resized-" + hand + ".png"), again);
+        exploded.resized = {
+          picture: await changed(
+            wide.toString("base64"),
+            again.toString("base64"),
+          ),
+          model: await changed(wideDrawing, await drawing()),
+        };
+        console.log(hand, "after resizing", JSON.stringify(exploded.resized));
+        expect((exploded.resized as { picture: number }).picture).toBeLessThan(
+          0.005,
+        );
         // Closing brings back the same house and leaves no copy behind.
         await toggle.click();
         await settle("overview");
-        await stableFrame(assembled);
+        await expect.poll(facts).toEqual(assembledFacts);
+        const { png: closed } = await stableFrame();
+        exploded.closed = await changed(
+          assembled.toString("base64"),
+          closed.toString("base64"),
+        );
+        expect(exploded.closed).toBeLessThan(0.005);
         exploded.after = await cost();
         expect(exploded.after).toEqual(exploded.before);
       }
