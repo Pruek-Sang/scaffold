@@ -772,24 +772,28 @@ export default function Viewer({
         shadow-normalBias={0.012}
         shadow-bias={-0.00015}
       />
-      {!presented &&
-        !explode.open &&
-        !layers.foundation &&
-        !section &&
-        wall === "up" && (
-          <mesh
-            receiveShadow
-            position={[
-              sun.target.position.x,
-              sun.target.position.y,
-              bounds.min.z - 0.003,
-            ]}
-            raycast={() => {}}
-          >
-            <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
-            <shadowMaterial opacity={0.2} transparent depthWrite={false} />
-          </mesh>
-        )}
+      {/* Keep one receiver for the lifetime of the viewer. Fiber disposes
+          unmounted geometry on idle, after a demand frame can be captured. */}
+      <mesh
+        name="shadow-receiver"
+        visible={
+          !presented &&
+          !explode.open &&
+          !layers.foundation &&
+          !section &&
+          wall === "up"
+        }
+        receiveShadow
+        position={[
+          sun.target.position.x,
+          sun.target.position.y,
+          bounds.min.z - 0.003,
+        ]}
+        raycast={() => {}}
+      >
+        <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+        <shadowMaterial opacity={0.2} transparent depthWrite={false} />
+      </mesh>
       <Orbit
         root={root}
         catalog={catalog}

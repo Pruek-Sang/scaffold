@@ -384,6 +384,22 @@ def test_the_last_storey_runs_over_the_beams_under_the_roof(mirrored: bool) -> N
     verify_branch_routes(after, geometry)
     assert conduit_meets(after, geometry, water) == []
 
+    # X2 must inspect the same per-circuit paths as E4, including older runs with a real collision.
+    from types import SimpleNamespace
+
+    from app.services.calculators.engineering_adjudication_register import _check_ref17_33
+
+    def report(elec, model=geometry):
+        return _check_ref17_33(SimpleNamespace(
+            calc_results={"electrical": elec}, spec_json={"architecture_geometry": model}))
+
+    collision = report(before)
+    assert collision["outcome"] == "FAIL" and "RB 1" in collision["val_a"]
+    clear = report(after)
+    assert clear["outcome"] == "PASS" and "RB 0" in clear["val_a"]
+    assert report({"branch_routes": True})["outcome"] == "NOT_CHECKED"
+    assert report(after, {})["outcome"] == "NOT_CHECKED"
+
 
 def test_a_damaged_record_is_refused() -> None:
     _, geometry, pipes = _house(False)

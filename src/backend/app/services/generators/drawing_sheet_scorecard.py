@@ -18,6 +18,7 @@ from ezdxf import bbox
 from ezdxf.entities import Viewport
 from ezdxf.math import BoundingBox2d
 
+from app.services.generators.source_gap_evidence import FASCIA_PRICE, SourceGapReview
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CANONICAL_LAYER_BY_NAME,
@@ -1241,11 +1242,18 @@ def build_auxiliary_sheet_scorecards(
     }
 
 
-def semantic_failure_reasons(scorecards: dict[str, Any]) -> list[str]:
+def semantic_failure_reasons(
+    scorecards: dict[str, Any], *, gap_review: SourceGapReview | None = None, design_run_id: str | None = None,
+) -> list[str]:
     """Keep the summary, then identify the evidence behind each failed sheet."""
     reasons = list(scorecards.get("errors", []))
     if scorecards.get("schema") != "scaffold.drawing_sheet_scorecards/3":
         return reasons
+    # Frozen drawings must retain their disclosures even after a later BOQ reconciliation.
+    fascia = None
+    if (gap_review and design_run_id and gap_review.run_id == design_run_id
+            and FASCIA_PRICE not in gap_review.withheld):
+        fascia = gap_review.get(FASCIA_PRICE)
     for row in scorecards["failure_details"]:
         issues = [f"score={row['semantic_presence_score']} (minimum {row['required_score']})"]
         if row["failed_criteria"]:
@@ -1256,5 +1264,10 @@ def semantic_failure_reasons(scorecards: dict[str, Any]) -> list[str]:
             issues.append("hard failures=" + ", ".join(row["hard_failures"]))
         if row["source_gap_codes"]:
             issues.append("source gaps=" + ", ".join(row["source_gap_codes"]))
+            if fascia and FASCIA_PRICE in row["source_gap_codes"]:
+                issues.append(
+                    "Fascia BOQ matched for this Run (PROVISIONAL, see proofs/engineering_gaps.json). "
+                    "The drawing warning remains. " + fascia.remaining
+                )
         reasons.append(f"{row['dxf_file']} [{row['layout_name']}]: " + " | ".join(issues))
     return reasons
