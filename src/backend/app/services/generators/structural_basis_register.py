@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from app.services.calculators.civil_v2.rc_detailing import short_hooks
+from app.services.calculators.civil_v2.rc_detailing import MAX_HOOK_SIDE_MM, short_hooks
 from app.services.calculators.sway_review import lateral_verdict_text
 from app.services.generators.pdf_design_system import humanize_room_type
 
@@ -189,11 +189,14 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
     rows += [["แรงด้านข้าง", str(gap), "STR-CALC ข้อ 6.1"] for gap in lateral.get("gaps") or ()]
     if hooks := short_hooks(civil_v2):
         held = sorted(str(c["column_label"]) for c in civil_v2["column_designs"] if c.get("hook_side_blocked_mm"))
+        ruled = "edge_hook_rule" in profile["framing_policy"]
+        named = f" ({', '.join(str(row['code']) for row in hooks)}) " if ruled else ""
         worst = min(hooks, key=lambda row: row["embedment_mm"] / row["required_mm"])
         rows.append(["ปลายงอเหล็กคานในจุดรับ",
-                     f"{len(hooks)} คานฝังสั้นกว่าระยะที่คำนวณ หนักสุด {worst['code']} DB{worst['size_mm']} "
+                     f"{len(hooks)} คาน{named}ฝังสั้นกว่าระยะที่คำนวณ หนักสุด {worst['code']} DB{worst['size_mm']} "
                      f"มี {worst['embedment_mm']} ต้องการ {worst['required_mm']} มม. "
                      + (f"เสา {', '.join(held)} ขยายไม่ได้เพราะติดช่องเปิดหรือที่จอดรถ " if held else "")
+                     + (f"เสาอื่นขยายเพื่อปลายงอได้ไม่เกิน {MAX_HOOK_SIDE_MM} มม. " if ruled else "")
                      + "วิศวกรเลือกขยายจุดรับ ลดขนาดเหล็ก หรือแก้รายละเอียดปลาย",
                      "C4 แผ่น S-09-T และ S-17-02, REBAR-SCHEDULE"])
     if "edge_hook_rule" in profile["framing_policy"]:

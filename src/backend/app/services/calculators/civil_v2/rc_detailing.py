@@ -12,6 +12,8 @@ from typing import Any
 BASIS = "ACI 318-19 25.3, 25.4, 25.5 (metric)"
 HOOK_90_FACTOR = 13.5  # Centreline of a 12 db leg and its bend, measured beyond the outside of the hook.
 CLASS_B = 1.3
+# A larger column for a beam hook alone needs the engineer's own detail.
+MAX_HOOK_SIDE_MM = 400
 
 
 def _up(value: float, step: int = 10) -> int:

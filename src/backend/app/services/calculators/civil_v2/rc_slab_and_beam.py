@@ -341,14 +341,16 @@ def design_rc_beam(beam: dict[str, Any], profile: dict[str, Any]) -> dict[str, A
     """Design a rectangular RC floor beam or grade beam per ACI 318-19 / Thai Reg. 2566.
 
     ``hook_room`` is the side of the narrowest edge column that holds a hook of this beam, and whether that column
-    cannot grow. Bars whose hooks fit there are used while the beam stays near the depth of the free design.
+    cannot grow. Bars whose hooks fit there are used while the beam stays near the depth of the free design. A beam
+    over a room keeps the depth that its headroom already had, so the column grows instead.
     """
     free = _design_rc_beam(beam, profile)
     if not beam.get("hook_room") or not free["passed"]:
         return free
     side_mm, stuck = beam["hook_room"]
     held = _design_rc_beam(beam, profile, float(side_mm))
-    return held if held["passed"] and held["depth_m"] <= free["depth_m"] + HOOK_EXTRA_DEPTH_M[stuck] + 1e-9 else free
+    deepest = (beam.get("headroom") or {}).get("hook_depth_max_m", free["depth_m"] + HOOK_EXTRA_DEPTH_M[stuck])
+    return held if held["passed"] and held["depth_m"] <= deepest + 1e-9 else free
 
 
 def beam_hook_side_mm(design: dict[str, Any], profile: dict[str, Any]) -> int:
@@ -455,7 +457,7 @@ def _design_rc_beam(
                     continue
                 as_prov = n_bars * _rebar_area_mm2(bar_dia)
                 as_min = max(0.25 * math.sqrt(fc_mpa), 1.4) * width_mm * d_mm / fy_mpa
-                if as_prov < as_min:
+                if as_prov < as_min and hook_room_mm is None:
                     continue
                 a_mm = as_prov * fy_mpa / (0.85 * fc_mpa * width_mm)
                 c_mm = a_mm / BETA1_C240
@@ -469,6 +471,10 @@ def _design_rc_beam(
                 peak = swing if swing >= 2 * gravity else gravity + swing ** 2 / (4 * gravity)
                 peak += float(sway.get("mid_knm", 0.0))
                 if sway and phi_mn < peak:
+                    continue
+                # ACI 318-19 9.6.1.3: a third more than the analysis needs replaces the minimum steel. Two thin bars
+                # that hook inside a slender edge column often carry a lightly loaded beam this way.
+                if as_prov < as_min and phi_mn < 4 / 3 * max(mu_knm, peak if sway else 0.0):
                     continue
                 vu_sway = 0.75 * vu_kn + float(sway.get("shear_kn", 0.0))
                 # มยผ. 1301/1302-61 clause 5.2.7.3.2, closest links over twice the depth from each support.

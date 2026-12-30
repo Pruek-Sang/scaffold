@@ -484,6 +484,13 @@ def test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow(
             if inner < end["required_mm"]:
                 short.add(row["member_id"])
                 assert any(c.get("hook_side_blocked_mm") for c in bundle["column_designs"] if c["stack_id"] == column["stack_id"])
+    # A span between two columns ends at the faces of the sections that the rule chose.
+    for beam in frame.values():
+        if all(beam["support_stack_ids"]):
+            way = "width_mm" if beam["axis"] == "X" else "depth_mm"
+            held = [columns[str(s), max(1, int(beam["floor_number"]) - 1)][way] / 2000 for s in beam["support_stack_ids"]]
+            centre = math.dist((beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"]))
+            assert beam["clear_length_m"] == pytest.approx(centre - sum(held), abs=0.002), beam["beam_code"]
     assert checked and short == {r["code"] for r in short_hooks(bundle)}
     assert len(short) <= (0 if house == "gable" else 3) and len(short_hooks(old)) > 10
     assert all(r["passed"] for key in ("beam_designs", "column_designs", "foundations") for r in bundle[key])

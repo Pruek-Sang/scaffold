@@ -68,7 +68,7 @@ from app.services.calculators.civil_v2.profile_v2 import (
     resolve_equipment_loads,
 )
 from app.services.calculators.civil_v2.rc_detailing import (
-    BASIS as DETAILING_BASIS,
+    MAX_HOOK_SIDE_MM, BASIS as DETAILING_BASIS,
     detailing_schedule,
 )
 from app.services.calculators.civil_v2.rc_slab_and_beam import beam_hook_side_mm, design_rc_beam, design_rc_slab_panel
@@ -78,7 +78,6 @@ from app.services.calculators.sway_review import lateral_verdict
 
 
 MAX_HELP_ROUNDS = 3
-MAX_HOOK_SIDE_MM = 350  # A larger column for a beam hook alone needs the engineer's own detail.
 MAX_EXTRA_BEAM_DEPTH_MM = 150  # A beam grows this far for joints and drift before its columns have to.
 
 
@@ -240,7 +239,7 @@ def _hook_requests(framing: dict[str, Any], column_designs: list[dict[str, Any]]
         trial = {**beam, **({"lateral_demand": demands[key]} if key in demands else {})}
         target = next((side for side in SECTIONS_MM if now < side <= MAX_HOOK_SIDE_MM and beam_hook_side_mm(
             design_rc_beam({**trial, "hook_room": (side, False)}, profile), profile) <= side), MAX_HOOK_SIDE_MM)
-        stuck = False
+        stuck = now >= MAX_HOOK_SIDE_MM
         for column, way in hooks[key]:
             if sides[column][way] >= target:
                 continue

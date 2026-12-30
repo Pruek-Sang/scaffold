@@ -1531,7 +1531,9 @@
         "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec3-south-south-requested_region-isolated]",
         "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec4-None-east-requested_region-isolated]",
         "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[spec5-None-central_bkk-reference_region-pile_cap]",
-        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[None-None-central_bkk-reference_region-pile_cap]"
+        "tests/services/test_runtime_spec.py::test_draft_soil_follows_the_site_and_never_exceeds_the_limit_without_a_report[None-None-central_bkk-reference_region-pile_cap]",
+        "tests/unit/civil/test_framing_register.py::test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow[gable]",
+        "tests/unit/civil/test_framing_register.py::test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow[piles]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

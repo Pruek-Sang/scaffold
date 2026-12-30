@@ -1282,6 +1282,12 @@ def build_multi_storey_framing_and_load_path(
         headroom = _beam_headroom(b, floor_by_num, rooms, room_polys, framing_policy,
                                   grid.stair_polys_by_floor.get(int(b["floor_number"])) or ())
         if headroom and section["passed"]:
+            if "hook_room" in b:
+                plain = {k: v for k, v in b.items() if k != "hook_room"}
+                clear, _ = _clearer_section(plain, design_rc_beam(plain, profile), headroom, profile)
+                headroom["hook_depth_max_m"] = clear["depth_m"]
+                b["headroom"] = headroom
+                section = design_rc_beam(b, profile)
             section, tried = _clearer_section(b, section, headroom, profile)
             headroom.update(tried)
             b["width_m"] = section["width_m"]
