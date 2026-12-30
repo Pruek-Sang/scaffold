@@ -20,6 +20,7 @@ from parity_api import LiveProject, ParityError
 
 API = "http://127.0.0.1:8000"
 CONTAINER = "web-limits-gateway"
+SPEED = Path(__file__).with_name("machine_speed.py")
 FRAME = re.compile(r"^\s+(\S+) \((?:.*/)?((?:app|ezdxf|pymupdf|matplotlib|shapely|reportlab)[^)]*:\d+)\)")
 
 
@@ -94,6 +95,19 @@ class Watch(threading.Thread):
 CLOUD_RUN_FACTOR = 3.6
 GATEWAY_TIMEOUT = 900
 DOCUMENT_LIMIT = 0.72 * GATEWAY_TIMEOUT / CLOUD_RUN_FACTOR
+# GitHub lends machines of different speed: the same code took 98 to 186 s for that package. So the
+# limit holds for the machine of the 101 s, where the fixed work of machine_speed.py takes this long.
+REFERENCE_SECONDS = 4.0
+# A slower machine than any seen so far explains nothing. Then the limit stops growing.
+MAX_SLOWDOWN = 2.5
+
+
+def machine_seconds():
+    """Time the fixed work with the processors of the gateway, while it makes no document."""
+    done = subprocess.run(
+        ["docker", "exec", "-i", CONTAINER, "python", "-"], input=SPEED.read_text(encoding="utf8"),
+        capture_output=True, text=True, check=True, timeout=120)
+    return float(done.stdout)
 
 
 def document_seconds(issued):
@@ -102,9 +116,12 @@ def document_seconds(issued):
     return {code: round((done - before).total_seconds(), 1) for (before, _), (done, code) in zip(rows, rows[1:])}
 
 
-def slow_findings(seconds):
-    found = [f"{code} took {value:.0f} s, limit {DOCUMENT_LIMIT:.0f} s"
-             for code, value in seconds.items() if value > DOCUMENT_LIMIT]
+def slow_findings(seconds, machine):
+    """Compare each document with the limit for a machine that needs ``machine`` seconds for the fixed work."""
+    slowdown = machine / REFERENCE_SECONDS
+    limit = DOCUMENT_LIMIT * min(slowdown, MAX_SLOWDOWN)
+    found = [f"{code} took {value:.0f} s, limit {limit:.0f} s on a machine at {slowdown:.2f} of the reference time"
+             for code, value in seconds.items() if value > limit]
     return found if "FLR-PLAN-DXF" in seconds else [*found, "FLR-PLAN-DXF was not timed"]
 
 
@@ -273,11 +290,13 @@ def main(family, hand, out):
             codes = ("FLR-PLAN-DXF", "FLR-PLAN-PDF", "A-12", "A-00")
             for row in house.versions():
                 started, promotion = time.monotonic(), row["promotion"] or {}
+                before = machine_seconds()
                 issued = house.prepare_documents(row["run"], codes)
-                times = document_seconds(issued)
+                times, machine = document_seconds(issued), [before, machine_seconds()]
                 result["versions"].append({
                     "case": row["case"], "documents": len(issued), "seconds": round(time.monotonic() - started),
-                    "cad_seconds": times.get("FLR-PLAN-DXF"), "slow": slow_findings(times),
+                    "cad_seconds": times.get("FLR-PLAN-DXF"), "machine_seconds": machine,
+                    "slow": slow_findings(times, sum(machine) / 2),
                     "promotion": promotion.get("status"), "gate_status": promotion.get("gate_status"),
                     "open": {g["code"]: g["problems"] for g in promotion.get("gates", []) if g["status"] != "PASS"}})
                 # These use the web's soil, panel and price tables, which the other CI houses do not.
