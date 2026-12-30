@@ -165,7 +165,7 @@ def design_site_works(
     if site is not None:
         for name in ("drainage", "water"):
             try:
-                part = site.drainage(sanitary) if name == "drainage" else site.water(rows, sanitary, electrical)
+                part = site.drainage(sanitary) if name == "drainage" else site.water(rows, sanitary, electrical, works)
             except (SiteInputMissing, NoRoute) as reason:
                 missing[name] = str(reason)
                 continue
@@ -295,7 +295,9 @@ class _Site:
                     *(p[2] for pipe in pipes for p in pipe["points"]),
                 ) - main.radius, 3)}
 
-    def water(self, rows: list[dict[str, Any]], sanitary: dict[str, Any], electrical: dict[str, Any]) -> dict[str, Any]:
+    def water(
+        self, rows: list[dict[str, Any]], sanitary: dict[str, Any], electrical: dict[str, Any], drainage: dict[str, Any],
+    ) -> dict[str, Any]:
         """Water connection, meter, storage tank, pump, then a tee on the ground-floor header."""
         lot, router, floor = self.lot, self.router, self.floor
         (px, py), pump_model = _pump(electrical)
@@ -315,9 +317,12 @@ class _Site:
         (s, v), line = self._storage_place(pump, cs, width, tall, nominal / 2000)
         reach = width / 2 / math.dist((s, v), pump)
         outlet = s + (ps - s) * reach, v + (pv - v) * reach, floor + 0.15
-        suction = lot.world([outlet, (ps, pv, floor + 0.15)])
         feed = _feed(router, lot, self.scene, self.storey, header, self.walls, (ps, pv, floor + 0.5), header.radius,
                      self.wide)
+        incoming = _pipe("SW-02", "supply", "WM-01", "WT-01", nominal, None, None, line[1:])
+        discharge = _pipe("SW-04", "supply", "PU-01", "IN-01", size, material, None, feed)
+        obstructions = {"nodes": drainage["nodes"], "pipes": [*drainage["pipes"], incoming, discharge]}
+        suction = self._suction(outlet, (s, v), pump, header.radius, obstructions)
         return {
             "nodes": [
                 self.node("CW-01", "water_connection", "จุดต่อน้ำประปา", "supply", (cs, 0.0), -BURIED_WATER_M),
@@ -331,14 +336,52 @@ class _Site:
             ],
             "pipes": [
                 _pipe("SW-01", "supply", "CW-01", "WM-01", nominal, None, None, line[:2]),
-                _pipe("SW-02", "supply", "WM-01", "WT-01", nominal, None, None, line[1:]),
+                incoming,
                 _pipe("SW-03", "supply", "WT-01", "PU-01", size, material, None, suction),
-                _pipe("SW-04", "supply", "PU-01", "IN-01", size, material, None, feed),
+                discharge,
             ],
             "sleeves": self._sleeves("SW-04", feed),
             "valves": ["V-01 หลังมิเตอร์", "V-02 เข้าถังน้ำพร้อมลูกลอย", "V-03 ออกถังน้ำ",
                        "V-04 และเช็ควาล์ว CV-01 หลังปั๊ม"],
         }
+
+    def _suction(
+        self, outlet: XYZ, tank: XY, pump: XY, radius: float, obstructions: dict[str, Any],
+    ) -> list[XYZ]:
+        """Route SW-03 in the lot axes, retaining the tank tapping and the pump inlet level."""
+        from app.services.sanitary_route_design import _plan_paths
+        from app.services.sanitary_site_parts import _at_ground_door, _clear_of_site, _ground, _inside_lot
+
+        start = outlet[:2]
+        level = outlet[2]
+        hub = Point(tank)
+        tank_radius = math.dist(start, tank)
+        gap = radius + CLEARANCE_M
+        house = _ground(self) if not self.walls.is_empty else self.walls
+        # A reflected lot must take the reflected detour when two paths cost the same.
+        paths = sorted(_plan_paths(start, pump), key=lambda p: (
+            round(_length(p), 4), len(p), tuple((round(s * self.wide, 4), v) for s, v in p),
+        ))
+        for path in paths:
+            if len(path) < 2:
+                continue
+            points = self.lot.world([outlet, *((s, v, level) for s, v in path[1:-1]), (*pump, level)])
+            if len(points) < 2 or not _inside_lot(self, points):
+                continue
+            local = [self.lot.local(x, y) for x, y, _ in points]
+            axis = LineString(local)
+            # Only the first leg starts on the tank skin. No later bend may enter either body.
+            if (not axis.is_simple or axis.distance(hub) < tank_radius - 1e-4
+                    or (not house.is_empty and axis.distance(house) < gap)
+                    or len(local) > 2 and (LineString(local[1:]).distance(hub) < tank_radius + gap
+                                          or LineString(local[:-1]).distance(Point(pump)) < 0.15 + gap)):
+                continue
+            if (_at_ground_door(self, points)
+                    or self.router.blocked_by(points, radius, "site-water") is not None
+                    or not _clear_of_site(self, obstructions, points, radius, {})):
+                continue
+            return points
+        raise SiteInputMissing("SW-03 ไม่มีแนวท่อดูดจากถังถึงปั๊มที่พ้นตัวบ้าน ช่องเปิด โครงสร้างและท่ออื่น")
 
     def _sleeves(self, key: str, points: list[XYZ]) -> list[dict[str, Any]]:
         """Middle of every wall that a level leg passes, with the thickness to cross."""
