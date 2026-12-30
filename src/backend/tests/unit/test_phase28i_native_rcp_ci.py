@@ -128,7 +128,7 @@ def test_actual_regular_native_receipt_must_match_independent_replay(
 def test_actual_native_wrong_face_blocks_shared_builder(actual_native, tmp_path):
     root, _bundle, _manifest = actual_native
     output = tmp_path / 'replayed-rendered-verdict.json'
-    env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src/backend') + os.pathsep + str(ROOT / 'src')}
+    env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src/backend') + os.pathsep + str(ROOT / 'src') + os.pathsep + str(ROOT)}
     completed = subprocess.run([
         sys.executable, str(ROOT / 'scratch/build_cad_rendered_drafting_evidence.py'),
         '--package-zip', str(root / 'package.zip'), '--native-dir', str(root / 'native'),

@@ -1453,6 +1453,14 @@ export async function downloadLapin3dPackage(
   );
 }
 
+/** How a stored document was made, such as the page of each stair in A-11. */
+export async function fetchExportMetadata(
+  exportId: string,
+  signal?: AbortSignal,
+): Promise<{ metadata: Record<string, unknown> }> {
+  return apiRequest(`/exports/${exportId}/metadata`, { signal });
+}
+
 export async function downloadExportFile(
   exportId: string,
   signal?: AbortSignal,

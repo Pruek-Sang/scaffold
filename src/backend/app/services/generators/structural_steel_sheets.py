@@ -37,6 +37,9 @@ from app.services.generators.pdf_design_system import (
     draw_go_eng_view_title,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.stair_steel_sheets import (
+    draw_stair_bends, draw_stair_sections, stair_steel_metadata, stair_steel_sheets,
+)
 
 Row = dict[str, Any]
 Point = tuple[float, float]
@@ -305,6 +308,7 @@ def steel_sheets(geometry: Row, bundle: Row, floors: list[Row], lines: list[Row]
         if floor["panels"]:
             sheets.append({"id": f"S-10-F{floor['number']}", "kind": "slab_bars", "floor": floor,
                            "panels": slab_bars(floor, bundle)})
+    sheets += stair_steel_sheets(geometry, bundle)
     sections = column_sections(lines)
     for n, section in enumerate(_chunks(sections, 8), start=1):
         sheets.append({"id": f"S-15-{n:02d}", "kind": "column_sections", "sections": section,
@@ -349,6 +353,8 @@ def steel_metadata(sheets: list[Row]) -> Row:
                                   for f in sheet["footings"]]
         elif sheet["kind"] == "ring_table":
             result["ring_steel_kg"] = round(math.fsum(r["kg"] for r in sheet["every"]), 2)
+        elif sheet["kind"] == "stair_bends":
+            result.setdefault("stair_bars", []).extend(stair_steel_metadata(sheet))
         elif sheet["kind"] == "beam_table":
             result.setdefault("beam_lines", []).extend(span["code"] for _, span in sheet["rows"])
     return result
@@ -465,6 +471,7 @@ def draw_steel_sheet(c: pdf_canvas.Canvas, data: GeneratorInput, sheet: Row, chr
         "footing_details": _footing_details, "beam_lines": _beam_lines, "beam_table": _beam_table,
         "slab_bars": _slab_bars, "column_sections": _sections, "bends": _bends, "joints": _joints,
         "ring_plan": _ring_plan, "ring_sections": _sections, "ring_table": _ring_table,
+        "stair_sections": draw_stair_sections, "stair_bends": draw_stair_bends,
     }[sheet["kind"]](c, sheet, chrome)
 
 

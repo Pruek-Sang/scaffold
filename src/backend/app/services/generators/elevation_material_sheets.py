@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from app.services.calculators.entry_stair import read_basis as entry_stair_basis
 from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BELOW_LIP
 from app.services.calculators.roof_support_register import roof_tie_beams
 from app.services.generators.architectural_plan_geometry import (
@@ -31,6 +32,7 @@ from app.services.generators.pdf_design_system import (
     STATUS_PRELIM_FG,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.terrace_projection import terrace_elevation, terrace_parts
 from app.services.opening_register import (
     classify_openings,
     opening_marks,
@@ -79,6 +81,7 @@ FINISHES: dict[str, Finish] = {
     "gutter": Finish("M12", "รางน้ำฝน กว้าง 130 มม.", "ดูงบทั้งหลัง", HexColor("#A9BFC9")),
     "rain_pipe": Finish("M13", "ท่อน้ำฝน พีวีซี", "SAN-PVC-4", HexColor("#7FA0B5")),
     "roof_tie": Finish("M14", "คานรัดหัวเสา RB (รอวิศวกร)", "A7", HexColor("#AAB6AF")),
+    "guard": Finish("M15", "ราวกันตกเฉลียง กรอบเหล็ก กระจกใส", "ดูงบทั้งหลัง", HexColor("#5B6770")),
 }
 _PORCH_FINISH = {"concrete": "porch", "stair": "porch", "door_leaf": "cladding"}
 _ROOF_MATERIAL = {
@@ -116,6 +119,13 @@ def model_scene(source: GeneratorInput) -> dict[str, Any] | None:
         # The sheet states that the entry is missing instead of drawing a guess.
         logger.exception("A2 material views have no 3D scene")
         return None
+
+
+def entry_scene(source: GeneratorInput, scene: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The scene for the steps in a line elevation. A Run from before the entry step rule keeps its issued lines."""
+    if not (isinstance(source.spec_json, dict) and entry_stair_basis(source.spec_json)):
+        return None
+    return scene or model_scene(source)
 
 
 def numbered_openings(floors: Sequence[DXFFloorInput]) -> dict[str, tuple[str, str]]:
@@ -234,6 +244,11 @@ def facade_surfaces(
                 shape = Point((left + right) / 2, (bottom + top) / 2).buffer(min(right - left, top - bottom) / 2, 32)
             faces.append(Surface(str(opening["opening_type"]).lower(), shape.intersection(
                 unary_union([hosts[host].outer, hosts[host].inner])), hosts[host].depth + 1, key))
+    # The frame of a terrace guard. Its glass is clear, so the door and wall behind it still show.
+    for part, patch in terrace_elevation(terrace_parts({"architecture_geometry": dict(geometry)}), facade):
+        if part.style != "glass":
+            depth = max(toward * point[across] for point in part.footprint.exterior.coords)
+            faces.append(Surface("guard", patch, max(depth, front.get(part.floor_id, depth) + 1.5), part.code))
     for slab in slabs:
         faces.append(Surface("edge", box(*slab.bounds), front.get(slab.floor_id, 0.0) + 2, f"slab:{slab.floor_id}"))
     lowest = min((floor.floor_number for floor in floors), default=1)

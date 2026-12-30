@@ -2378,7 +2378,7 @@ def test_native_binding_consumers_are_wired_into_the_live_final_job() -> None:
     assert 'scenario_report["presentation_isolation"] = presentation_reports' in builder
     assert 'Install final native numeric-cell reader' in workflow
     assert 'fonttools==4.65.0' in workflow
-    assert 'PYTHONPATH="${GITHUB_WORKSPACE}/src/backend" python3 scratch/governance/' in workflow
+    assert 'PYTHONPATH="${GITHUB_WORKSPACE}/src/backend:${GITHUB_WORKSPACE}" python3 scratch/governance/' in workflow
 
 
 @pytest.mark.parametrize("mutation", [None, "missing", "forged", "foreign", "untagged", "wrong_hash", "duplicate",
