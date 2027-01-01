@@ -2177,6 +2177,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             # Seen from below, the boards of the model fill the area that E3 and BOQ-ARCH count.
             assert sum(Polygon(s["exterior_m"], s["holes_m"]).area for s in boards) == pytest.approx(
                 sum(zone["bill_m2"] for zone in eaves), abs=0.02), (eaves, boards)
+        with _pdf(files["FLR-PLAN-PDF"]) as plan:
+            printed = " ".join(" ".join(page.get_text() for page in plan).split())
+        assert "Counter ในแบบ 3 มิติซ้อนเสา" not in printed, "a kitchen counter runs into a column"
         cuts = 0
         with _pdf(files["FLR-PLAN-PDF"]) as plan, _pdf(files["A6"]) as sections:
             for page, record in zip(plan, metadata["FLR-PLAN-PDF"]["setting_out"], strict=True):

@@ -88,6 +88,27 @@ def _door_strips(source: dict[str, Any], depth_m: float) -> dict[str, list[Polyg
     return by_floor
 
 
+def _column_rects(columns: list[dict[str, Any]], floor_id: Any) -> list[tuple[float, float, float, float]]:
+    return [(c["x_m"] - c["section_width_m"] / 2, c["y_m"] - c["section_depth_m"] / 2,
+             c["x_m"] + c["section_width_m"] / 2, c["y_m"] + c["section_depth_m"] / 2)
+            for c in columns if c.get("floor_id") in (None, floor_id)]
+
+
+def fit_counters_to_columns(fixtures: list[dict[str, Any]], source: dict[str, Any],
+                            columns: list[dict[str, Any]]) -> None:
+    """Trim the counters again once the frame design has set the column sizes. Fixtures and columns stay put."""
+    floors = {str(room["id"]): str(room["floor_id"]) for room in source["rooms"]}
+    for row in fixtures:
+        ref = row.get("source_ref") or {}
+        if "layout_counters_m" not in ref:
+            continue
+        here, rule = floors[str(row["room_id"])], source["layout_rule"]
+        zones = [*_door_sectors(source)[0].get(here, []),
+                 *_door_strips(source, rule["door_approach_mm"] / 1000).get(here, []),
+                 *(box(*rect) for rect in _column_rects(columns, here))]
+        ref["layout_counters_m"] = kitchen_counters(ref["layout_room_m"], ref["layout_body_m"], zones, rule)
+
+
 def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon: Polygon, half_wall_m: float,
                    doors: list[Polygon], mirror: bool, policy: dict[str, Any],
                    thresholds: list[LineString]) -> bool:
@@ -109,9 +130,7 @@ def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon:
 
     floors = {str(room["id"]): room.get("floor_id") for room in source["rooms"]}
     here = floors.get(str(owned[0]["room_id"]))
-    columns = [(c["x_m"] - c["section_width_m"] / 2, c["y_m"] - c["section_depth_m"] / 2,
-                c["x_m"] + c["section_width_m"] / 2, c["y_m"] + c["section_depth_m"] / 2)
-               for c in source.get("columns") or [] if c.get("floor_id") in (None, here)]
+    columns = _column_rects(source.get("columns") or [], here)
     blocked: dict[str, list[tuple[float, float]]] = {}
     for kind in kinds:
         for low, high in beside_columns(kind, sizes[kind], columns, (x0, y0, x1, y1), half_wall_m, source["layout_rule"]):

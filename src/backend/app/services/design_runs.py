@@ -1642,6 +1642,12 @@ async def execute_design_run(
         if runtime_snapshot.get("sanitary_layout_rule"):
             from app.services.sanitary_fixture_bodies import freeze_layout
 
+            final_columns = (runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY].get("ancillary_geometry") or {}).get("columns_v2")
+            if final_columns:
+                from app.services.calculators.sanitary_placement import fit_counters_to_columns
+
+                fit_counters_to_columns(plumbing.get("fixtures") or [],
+                                        runtime_snapshot["mep_design_basis"]["sanitary_spatial_source"], final_columns)
             # Every view of this Run draws these bodies instead of its own bathroom furniture.
             fixture_layout = freeze_layout(plumbing.get("fixtures") or [], str(run.id))
             if fixture_layout is not None:
