@@ -25,6 +25,7 @@
     "src/backend/tests/test_automatic_documents.py",
     "src/backend/tests/unit/test_house_locator.py",
     "src/backend/tests/unit/test_companion_assumption_and_ref29.py",
+    "src/backend/tests/unit/test_construction_notice.py",
     "src/backend/tests/unit/test_entry_stairs.py",
     "src/backend/tests/unit/civil/test_stair_steel_sheets.py",
     "src/backend/tests/unit/test_entry_elevation.py",

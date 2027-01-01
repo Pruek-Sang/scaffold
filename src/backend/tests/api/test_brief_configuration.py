@@ -1645,8 +1645,24 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 91  # Four rows are the fan circuit. No beam needs DB20 since every column stands on a wall line.
-            assert run["result_summary"]["boq_pending_rate_count"] == 38 + len(held)  # The fans and their breaker are the last two.
+            # Four rows are the fan circuit. A column needs DB20 only where four DB16 give less than 1% of its section.
+            # Its bars run from the cap to the head, and their length and weight are measured here again.
+            civil = results["civil"]["civil_v2"]
+            large = [d for d in civil["column_designs"] if d["width_mm"] * d["depth_mm"] * 0.01 > 4 * 201.06]
+            steel = {r["catalog_code"]: r["quantity"] for r in boq_measured if str(r["catalog_code"]).startswith("CIV-REBAR-")}
+            assert steel.keys() == {"CIV-REBAR-SR24-RB9", "CIV-REBAR-SD40-DB12", "CIV-REBAR-SD40-DB16"} | (
+                {"CIV-REBAR-SD40-DB20"} if large else set())
+            if large:
+                assert all((d["bar_count"], d["bar_diameter_mm"]) == (4, 20) for d in large)
+                starters = {p["column_label"]: p["cut_length_m"] for f in civil["foundations"] for p in f["pedestals"]}
+                main = {b["member_id"]: b["length_m"] for b in civil["rebar_takeoff"]["rebar_rows"]
+                        if b["category"] == "column" and b["size_mm"] == 20}
+                assert main.keys() == {d["column_label"] for d in large}
+                assert float(steel["CIV-REBAR-SD40-DB20"]) == pytest.approx(
+                    sum(4 * (starters[key] + length) * 20 ** 2 / 162 for key, length in main.items()), abs=0.05)
+            assert run["result_summary"]["boq_item_count"] == 91 + bool(large)
+            # The fans and their breaker are the last two. DB20 has no rate yet.
+            assert run["result_summary"]["boq_pending_rate_count"] == 38 + len(held) + bool(large)
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"

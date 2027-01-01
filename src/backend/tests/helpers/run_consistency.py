@@ -865,9 +865,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         rows = {row["segment_id"]: row for row in register["rows"]}
         assert rows.keys() == facts["lengths"].keys()
         assert {key: row["length_m"] for key, row in rows.items()} == pytest.approx(facts["lengths"], abs=0.001)
+        drains = {p["id"]: p["points"] for p in scene["sanitary"]["pipes"]
+                  if rows[p["id"]]["system"] in {"drain", "soil"}}
+
+        def drops_into_a_main(key):
+            """A fixture right above its main drain falls straight, and its foot is a point of that main."""
+            points = drains[key]
+            return (all(a[:2] == b[:2] and a[2] > b[2] for a, b in pairwise(points))
+                    and any(math.dist(points[-1], p) <= 0.001 for other, line in drains.items() if other != key for p in line))
+
         steep = {key: row["grade_review"] for key, row in rows.items()
                  if row["system"] in {"drain", "soil"} and row["grade_review"] != (
-                     "vertical" if row.get("from_floor") != row.get("to_floor") else "consistent")}
+                     "vertical" if row.get("from_floor") != row.get("to_floor") or drops_into_a_main(key) else "consistent")}
         assert not steep, steep
         sanitary_book = load_workbook(io.BytesIO(files["BOQ-SAN"]))
         sheet = sanitary_book["แนวท่อรอตรวจ"]
@@ -969,9 +978,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             ports = {(p["fixture_id"], p["system"]): p for p in register["fixture_ports"]}
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 levels = sorted(f["floor_number"] for f in geometry["floors"])
-                details = [" ".join(plan[i].get_text().split()) for i in range(-3 - len(levels), -3)]
-                last = -3 - len(levels)
-                printed = [" ".join(plan[i].get_text().split()) for i in range(last - 2 * len(wet), last)]
+                # A lot with rain drains has one more site page, so the pages are found by their titles.
+                pages = [" ".join(page.get_text().split()) for page in plan]
+                details = [text for text in pages if "FIXTURE CONNECTION DETAILS" in text]
+                printed = [text for text in pages
+                           if "BATHROOM PLAN AND CONNECTIONS" in text or "BATHROOM WALL ELEVATIONS" in text]
+                assert (len(details), len(printed)) == (len(levels), 2 * len(wet))
             # The schedule, the details and the frozen layout list the same fixtures with the same levels.
             schedule_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
             tagged = json.loads(dict(schedule_book["metadata"].values)["fixture_ids_by_tag"])
@@ -1662,6 +1674,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                        "unbilled.site_supply", "unbilled.site_incoming",
                                        "unbilled.porch", "unbilled.cladding",
                                        "unbilled.roof_ridge_cap", "unbilled.junction_box"} | (
+                {"unbilled.pile"} if (piles := sum(f.get("pile_count") or 0 for f in calculations["civil"]["civil_v2"][
+                    "foundations"] if f["foundation_type"] == "pile_cap")) else set()) | (
                 {"unbilled.site_storm"} if any(p.get("system") == "storm" for p in works.get("pipes") or ()) else set()) | (
                 {"unbilled.site_storm_chamber"} if any(n.get("kind") == "storm_chamber" for n in works.get("nodes") or ()) else set()) | (
                 # Pits stand at the tank, so that lot has no chamber on the way to the road.
@@ -1669,6 +1683,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 {"unbilled.gable_wall"} if case.startswith("muji") else {
                     "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal", "unbilled.roof_valley_gutter"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
+            assert not piles or unbilled["unbilled.pile"]["quantity"] == piles
             ceiling_items = [r for r in budget["items"] if r["ref"].startswith("boq.ceiling.")]
             assert any(r["code"] == "CEIL-GYP9-STD" and r["unit_price_thb"] == 364 for r in ceiling_items)
             assert any(r["code"] == "CEIL-GYP9-MOIST" and r["unit_price_thb"] == 407 for r in ceiling_items)

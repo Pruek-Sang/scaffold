@@ -26,7 +26,7 @@ def _book(book, lineage):
 
 def _site_index(lines, routes):
     data = _unique((r[0], (i, r)) for i, r in enumerate(lines, 1)
-                   if isinstance(r[0], str) and re.fullmatch(r"S[DWV]-\d+", r[0]))
+                   if isinstance(r[0], str) and re.fullmatch(r"(?:S[DWV]|RD)-\d+", r[0]))
     assert Counter(route["id"] for route in routes) == Counter(data.keys())
     for route in routes:
         _, row = data[route["id"]]
