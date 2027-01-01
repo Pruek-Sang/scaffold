@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import io
+import math
 import uuid
 from collections import Counter
 from dataclasses import replace
@@ -14,7 +15,7 @@ import pymupdf
 import pytest
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
@@ -363,6 +364,44 @@ def test_the_ring_beam_note_names_every_column_head_at_another_level(houses: dic
         # A run issued before the column heads were stored keeps its note.
         del raised["structure"]["column_tops_m"]
         assert other_column_heads(raised) == "" and "ยกเว้น" not in " ".join(structure_notes(raised))
+
+
+@pytest.mark.parametrize("rule", [None, "scaffold.edge_hook/1"], ids=["first-section", "hook-section"])
+def test_a_column_that_grows_for_a_hook_stays_out_of_the_drafted_roof_steel(rule: str | None) -> None:
+    from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+
+    civil = {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground", **({"edge_hook_rule": rule} if rule else {})}
+    result = run_civil_v2_pipeline(spec={"civil": civil}, architecture_geometry=_asymmetric_one_storey_gable_with_canopy())
+    designs = {c["column_label"]: c for c in result["civil_v2"]["column_designs"]}
+    spec = {"roof_review_version": 1, "architecture_geometry": result["updated_geometry"]}
+    roof = roof_supports(spec)
+    assert [item for plane in roof["planes"] for item in plane["open"]] == []
+    grown = {k for k, c in designs.items() if (c["width_mm"], c["depth_mm"]) != (200, 200)}
+    assert bool(grown) == bool(rule)
+    # The carport beam lies in the face of one column. That side stays, and the register asks the engineer about its hook.
+    assert {k: c["hook_side_blocked_mm"] for k, c in designs.items() if c.get("hook_side_blocked_mm")} == (
+        {"C-C1": [0, 250]} if rule else {})
+    # Measured again in plan and height, without the register: no column head shares space with a roof member.
+    geometry = result["updated_geometry"]["ancillary_geometry"]
+    tops = roof["structure"]["column_tops_m"]
+    compared = 0
+    for plane in geometry["roof_planes"]:
+        for member in plane["properties"]["draft_design"]["members"]:
+            section, (a, b) = PURLIN_CATALOG[member["section"]], member["axis_mm"]
+            line = LineString([a[:2], b[:2]])
+            body = line.buffer(section.flange_mm * member["plies"] / 2, cap_style="flat")
+            for column in geometry["columns_v2"]:
+                x, y = 1000 * column["x_m"], 1000 * column["y_m"]
+                w, d = (500 * column[k] for k in ("section_width_m", "section_depth_m"))
+                shared = body.intersection(box(x - w, y - d, x + w, y + d))
+                if shared.area <= 1:
+                    continue
+                compared += 1
+                slope = (b[2] - a[2]) / line.length
+                axis = min(a[2] + slope * line.project(Point(p)) for p in shared.exterior.coords)
+                soffit = axis - section.depth_mm / 2 * math.hypot(1, slope)
+                assert 1000 * tops[column["id"]] <= soffit + 1, (member["id"], column["column_label"])
+    assert compared
 
 
 def test_views_show_every_part_once_from_opposite_sides(houses: dict[str, dict[str, Any]]) -> None:

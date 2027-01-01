@@ -195,7 +195,7 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
         rows.append(["ปลายงอเหล็กคานในจุดรับ",
                      f"{len(hooks)} คาน{named}ฝังสั้นกว่าระยะที่คำนวณ หนักสุด {worst['code']} DB{worst['size_mm']} "
                      f"มี {worst['embedment_mm']} ต้องการ {worst['required_mm']} มม. "
-                     + (f"เสา {', '.join(held)} ขยายไม่ได้เพราะติดช่องเปิดหรือที่จอดรถ " if held else "")
+                     + (f"เสา {', '.join(held)} ขยายไม่ได้เพราะติดช่องเปิด ที่จอดรถ หรือโครงเหล็กหลังคา " if held else "")
                      + (f"เสาอื่นขยายเพื่อปลายงอได้ไม่เกิน {MAX_HOOK_SIDE_MM} มม. " if ruled else "")
                      + "วิศวกรเลือกขยายจุดรับ ลดขนาดเหล็ก หรือแก้รายละเอียดปลาย",
                      "C4 แผ่น S-09-T และ S-17-02, REBAR-SCHEDULE"])

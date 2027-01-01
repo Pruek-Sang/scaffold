@@ -10,9 +10,11 @@ from functools import lru_cache
 from typing import Any
 
 import numpy as np
+from shapely.affinity import scale
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
+from .cz_purlin_dsm import PURLIN_CATALOG
 from .foundation_levels import MIN_PEDESTAL_RATIO, pedestal_side_m
 from .load_combinations import evaluate_member_combinations
 from .rc_detailing import hook_tie_pitch_mm
@@ -20,6 +22,7 @@ from .rc_detailing import hook_tie_pitch_mm
 Row = dict[str, Any]
 SECTIONS_MM = (200, 250, 300, 350, 400)
 LONG_SIDES_MM = (450, 500, 550, 600)  # Only for a column that cannot grow on both sides.
+HEAD_DROP_MM = 100.0  # A column head may stop this far below the top of the 300 mm ring beam that runs over it.
 LEAST_SIDE_RATIO = 0.4  # Short side over long side.
 BARS = ((4, 12), (4, 16), (4, 20), (4, 25))  # Corner bars only, so one closed tie holds every bar.
 STEEL_RATIO = (0.01, 0.04)
@@ -268,6 +271,21 @@ def _opening_zones(geometry: Row) -> dict[str, list[Any]]:
     return zones
 
 
+def _roof_steel(geometry: Row) -> list[tuple[Any, Any, float]]:
+    """Plan body in metres, level, and allowed head drop of each roof member drafted before the columns got their size."""
+    from app.services.calculators.roof_support_register import _Bar
+
+    found = []
+    for plane in (geometry.get("ancillary_geometry") or {}).get("roof_planes") or ():
+        for member in ((plane.get("properties") or {}).get("draft_design") or {}).get("members") or ():
+            section = PURLIN_CATALOG[member["section"]]
+            bar = _Bar(member, float(section.depth_mm), "")
+            body = bar.line.buffer(section.flange_mm * int(member["plies"]) / 2, cap_style="flat")
+            # Carport steel frames into the side of a column, so that head cannot stop below it.
+            found.append((scale(body, .001, .001, origin=(0, 0)), bar, 1.0 if "canopy" in bar.role else HEAD_DROP_MM))
+    return found
+
+
 def deepest_beams_mm(beams: list[Row], geometry: Row) -> dict[str, int]:
     """Largest depth in 50 mm steps that keeps each beam above the openings under it."""
     levels = {str(f["id"]): float(f.get("level_z_m") or 0.0) for f in geometry.get("floors") or ()}
@@ -320,12 +338,14 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
     """The smallest section, then the least steel, that carries each segment. Upper segments never grow.
 
     ``lateral`` holds the factored lateral cases per column. The columns in ``grow`` start one section larger.
-    ``least`` is the section that the hooks of the edge beams ask for. It applies where the plan leaves room.
+    ``least`` is the section that the hooks of the edge beams ask for. It applies where the plan and the drafted roof
+    steel leave room, on both sides or on one.
     ``hook_bar_mm`` is the smallest hooked beam bar at each column. The ties of that column confine the hook.
     """
     lateral_cases = (lateral or {}).get("column_cases") or {}
     seismic = bool((((lateral or {}).get("record") or {}).get("seismic") or {}).get("applied"))
     zones, cuts = _parking_zones(geometry or {}), _opening_zones(geometry or {})
+    steel = _roof_steel(geometry or {}) if least else []
     material = profile["materials"]
     cover, tie = float(profile["covers_mm"]["beam_column"]), 9
     actions = segment_actions(framing)
@@ -362,12 +382,28 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                         reach.append(min(x1 - x0, y1 - y0))
                 return math.fsum(reach) + math.fsum(body.intersection(door).length for door in doors)
 
+            head_mm = 1000 * (float(column["z_bottom_m"]) + float(column["height_m"])) if steel else 0.0
+
+            def in_steel(pair: tuple[int, int], x: float = x, y: float = y, head_mm: float = head_mm) -> float:
+                """Plan area of the column head inside roof members that it cannot stop below."""
+                body = box(x - pair[0] / 2000, y - pair[1] / 2000, x + pair[0] / 2000, y + pair[1] / 2000)
+                area = 0.0
+                for plan, bar, drop_mm in steel:
+                    shared = body.intersection(plan)
+                    if shared.area > 1e-6 and min(
+                            bar.under((1000 * u, 1000 * v)) for u, v in shared.exterior.coords) < head_mm - drop_mm:
+                        area += shared.area
+                return area
+
             wanted = (least or {}).get(str(column["id"]))
             refused = False
             if wanted:
                 roomy = (max(start[0], wanted[0]), max(start[1], wanted[1]))
-                refused = taken(roomy) > taken(start) + 1e-6
-                start = start if refused else roomy
+                before = taken(start), in_steel(start)
+                # The roof is drafted on the first section, so a head that grows for a hook may not enter its members.
+                fits = next((pair for pair in (roomy, (roomy[0], start[1]), (start[0], roomy[1]))
+                             if taken(pair) <= before[0] + 1e-6 and in_steel(pair) <= before[1] + 1e-6), start)
+                refused, start = fits != roomy, fits
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.
             stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))

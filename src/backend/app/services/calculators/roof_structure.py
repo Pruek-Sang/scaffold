@@ -15,6 +15,7 @@ from typing import Any
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from app.services.calculators.civil_v2.column_design import HEAD_DROP_MM
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.civil_v2.rc_detailing import hook_development_mm, hook_extension_m
 from app.services.calculators.province_basis import reference_wind_kpa
@@ -502,6 +503,18 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
                     limit = headroom(line.buffer(RING_WIDTHS[0] / 2, cap_style="flat"), {bar.id})
                     ring["top_mm"] = max(ring["top_mm"], math.floor(min(bar.over(bar.ends[0]), limit - PACKER)))
                     ring["ledger"] = bar.id
+
+    # A column that grew for a hook can reach under the next rafter. Its head stops below that steel, inside the ring beam.
+    for plane, bar in bars:
+        if id(plane) not in main_ids or layer_of(bar.role) != "rafter":
+            continue
+        half = PURLIN_CATALOG[bar.row["section"]].flange_mm * int(bar.row["plies"]) / 2
+        for key in tops:
+            over = bar.line.buffer(half, cap_style="flat").intersection(_head(columns[key]))
+            if over.area > 1:
+                under = min(bar.under((x, y)) for x, y in over.exterior.coords)
+                if 1 < tops[key] - under <= HEAD_DROP_MM:
+                    tops[key] = float(math.floor(under - PACKER))
 
     # Loads on the ring beams.
     def onto(spot: Point2, source: str, actions: Row, only: str | None = None) -> str | None:
