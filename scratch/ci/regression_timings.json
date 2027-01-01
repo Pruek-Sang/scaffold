@@ -1354,6 +1354,8 @@
         "tests/services/test_phase27_sanitary_route_model.py::test_draft_site_drain_keeps_the_outside_of_the_pipe_clear_of_a_pad",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_overlapping_pads_that_cannot_be_combined_stay_a_reported_conflict",
         "tests/unit/civil/test_column_readback.py::test_column_takeoff_roles_are_not_interchangeable[failed]",
+        "tests/unit/civil/test_column_readback.py::test_column_takeoff_roles_are_not_interchangeable[tie_spacing]",
+        "tests/unit/civil/test_column_readback.py::test_a_hook_brings_the_ties_closer_than_eight_bar_diameters",
         "tests/unit/civil/test_column_readback.py::test_column_takeoff_roles_are_not_interchangeable[size]",
         "tests/unit/civil/test_framing_register.py::test_only_undesigned_short_columns_are_listed_as_work_outside_the_budget",
         "tests/unit/civil/test_framing_register.py::test_rebar_schedule_states_the_designed_column_lap",

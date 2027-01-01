@@ -339,7 +339,7 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
 
     ``lateral`` holds the factored lateral cases per column. The columns in ``grow`` start one section larger.
     ``least`` is the section that the hooks of the edge beams ask for. It applies where the plan and the drafted roof
-    steel leave room, on both sides or on one.
+    steel leave room.
     ``hook_bar_mm`` is the smallest hooked beam bar at each column. The ties of that column confine the hook.
     """
     lateral_cases = (lateral or {}).get("column_cases") or {}
@@ -399,11 +399,9 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             refused = False
             if wanted:
                 roomy = (max(start[0], wanted[0]), max(start[1], wanted[1]))
-                before = taken(start), in_steel(start)
                 # The roof is drafted on the first section, so a head that grows for a hook may not enter its members.
-                fits = next((pair for pair in (roomy, (roomy[0], start[1]), (start[0], roomy[1]))
-                             if taken(pair) <= before[0] + 1e-6 and in_steel(pair) <= before[1] + 1e-6), start)
-                refused, start = fits != roomy, fits
+                refused = taken(roomy) > taken(start) + 1e-6 or in_steel(roomy) > in_steel(start) + 1e-6
+                start = start if refused else roomy
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.
             stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))

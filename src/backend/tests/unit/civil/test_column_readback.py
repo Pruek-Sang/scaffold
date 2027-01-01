@@ -76,12 +76,13 @@ def test_column_id_cannot_cross_a_run_floor_or_position(target):
         _check_member(column, axes, storey, product, run)
 
 
-@pytest.mark.parametrize("fault", ["same_role", "swap_cuts", "tie_count", "tie_grade", "main_diameter", "stub", "failed", "size"])
+@pytest.mark.parametrize("fault", ["same_role", "swap_cuts", "tie_count", "tie_grade", "main_diameter", "stub", "failed", "size",
+                                   "tie_spacing"])
 def test_column_takeoff_roles_are_not_interchangeable(fault):
     main = dict(role="Main", mark=3, qty=4, diameter_mm=12, grade="SD40", length_m=.8)
     tie = dict(role="Tie", mark=4, qty=6, diameter_mm=9, grade="SR24", length_m=.63)
     materials = dict(main_rebar_grade="SD40", tie_rebar_grade="SR24", fc_mpa=23.5, fy_main_mpa=390)
-    design = dict(bar_count=4, bar_diameter_mm=12, width_mm=200, depth_mm=200, passed=True)
+    design = dict(bar_count=4, bar_diameter_mm=12, width_mm=200, depth_mm=200, passed=True, tie_spacing_mm=150)
     main["length_m"] = .76
     cuts = _cuts([tie, main], (.2, .2, .2), materials, design, "stub")
     assert cuts["status"] == "PRELIMINARY" and cuts["embedment_m"] is None
@@ -90,6 +91,8 @@ def test_column_takeoff_roles_are_not_interchangeable(fault):
         design["passed"] = False
     if fault == "size":
         design["width_mm"] = 250
+    if fault == "tie_spacing":
+        design["tie_spacing_mm"] = 95
     if fault == "same_role":
         tie["role"] = "Main"
     if fault == "swap_cuts":
@@ -104,6 +107,30 @@ def test_column_takeoff_roles_are_not_interchangeable(fault):
         main["length_m"] = 3.7
     with pytest.raises(AssertionError):
         _cuts([main, tie], (.2, .2, .2), materials, design, "stub")
+
+
+def test_a_hook_brings_the_ties_closer_than_eight_bar_diameters():
+    from tests.helpers.column_readback import hooked_bars_mm
+
+    column = dict(id="c1", floor_number=1, x_m=0., y_m=0.)
+    beams = [dict(id="g1", floor_number=1, axis="X", start_x_m=0., start_y_m=0., end_x_m=4., end_y_m=0.),
+             dict(id="g2", floor_number=1, axis="Y", start_x_m=0., start_y_m=0., end_x_m=0., end_y_m=3.),
+             dict(id="g3", floor_number=1, axis="Y", start_x_m=0., start_y_m=-3., end_x_m=0., end_y_m=0.)]
+    sizes = [dict(beam_id="g1", main_bar_diameter_mm=16), dict(beam_id="g2", main_bar_diameter_mm=12),
+             dict(beam_id="g3", main_bar_diameter_mm=12)]
+    model = {"columns_v2": [column], "beams_v2": beams}
+    # The Y beams run through the joint as a splice. Only the X beam ends there, with 16 mm bars.
+    assert hooked_bars_mm(model, sizes) == {"c1": 16}
+    assert hooked_bars_mm({**model, "beams_v2": beams[:2]}, sizes) == {"c1": 12}
+    assert hooked_bars_mm({**model, "beams_v2": beams[1:]}, sizes) == {}
+    materials = dict(main_rebar_grade="SD40", tie_rebar_grade="SR24", fc_mpa=23.5, fy_main_mpa=390)
+    design = dict(bar_count=4, bar_diameter_mm=12, width_mm=200, depth_mm=200, passed=True, tie_spacing_mm=125)
+    bars = [dict(role="Main", mark=1, qty=4, diameter_mm=12, grade="SD40", length_m=2.96),
+            dict(role="Tie", mark=2, qty=25, diameter_mm=9, grade="SR24", length_m=.63)]
+    assert _cuts(bars, (.2, .2, 3.), materials, design, "top", 16)["tie_mark"] == 2
+    for hooked in (None, 12):
+        with pytest.raises(AssertionError):
+            _cuts(bars, (.2, .2, 3.), materials, design, "top", hooked)
 
 
 @pytest.mark.parametrize("fault", ["gap", "overlap", "repeat", "upper_id", "reaction", "wrong_pad",

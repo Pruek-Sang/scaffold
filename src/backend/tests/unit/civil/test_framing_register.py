@@ -492,7 +492,8 @@ def test_the_edge_hook_rule_fits_the_hooks_or_names_the_column_that_cannot_grow(
             centre = math.dist((beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"]))
             assert beam["clear_length_m"] == pytest.approx(centre - sum(held), abs=0.002), beam["beam_code"]
     assert checked and short == {r["code"] for r in short_hooks(bundle)}
-    assert len(short) <= (0 if house == "gable" else 3) and len(short_hooks(old)) > 10
+    # The carport beam of the gable house lies against C-C1, so that column cannot grow for GB-13.
+    assert (short == {"GB-13"} if house == "gable" else len(short) <= 3) and len(short_hooks(old)) > 10
     assert all(r["passed"] for key in ("beam_designs", "column_designs", "foundations") for r in bundle[key])
     # The grade beam hooks reach into the pedestal, so its ties are as close as those of the column.
     ground = {c["column_label"]: c["tie_spacing_mm"] for c in bundle["column_designs"] if c["floor_number"] == 1}
