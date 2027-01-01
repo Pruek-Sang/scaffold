@@ -608,6 +608,50 @@ def _frame_special_members(spec: dict[str, Any], roof_id: str) -> list[dict[str,
     return found
 
 
+def _roof_steel_check(
+    data: Any, frame_items: list[dict[str, Any]], specials: list[dict[str, Any]],
+    unbilled: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Compare every priced kilogram of roof steel with the member list it was measured from."""
+    from collections import Counter
+
+    from app.services.calculators.roof_structure import KEY
+
+    spec = data.spec_json
+    ancillary = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+    designs = {str(p.get("id")): design for p in ancillary.get("roof_planes") or []
+               if (design := (p.get("properties") or {}).get("draft_design"))}
+    if spec.get("hip_roof_framing"):
+        designs[str(spec["hip_roof_framing"]["roof_id"])] = spec["hip_roof_framing"]
+    structure = ancillary.get(KEY) or {}
+    problems: list[str] = []
+    seen: Counter[str] = Counter()
+    for item in frame_items:
+        roof_id = item["ref"].removeprefix("frame.")
+        seen[roof_id] += 1
+        measured = (designs.get(roof_id) or {}).get("steel_kg")
+        if measured is None:
+            problems.append(f"{item['ref']}: ไม่พบรายการชิ้นส่วนต้นทาง")
+        elif abs(float(item["steel_kg"]) - float(measured)) > 0.01:
+            problems.append(f"{item['ref']}: ตั้งราคา {float(item['steel_kg']):g} กก. วัดจากแบบ {float(measured):g} กก.")
+    problems.extend(f"frame.{roof_id}: ตั้งราคา {count} ครั้ง" for roof_id, count in seen.items() if count > 1)
+    members = Counter(str(m["id"]) for roof_id in seen for m in (designs.get(roof_id) or {}).get("members") or [])
+    problems.extend(f"{m['id']}: ไม่อยู่ในโครงหลังคาที่ตั้งราคา" for m in specials if not members[m["id"]])
+    # Ties and posts are added steel. The same mark in a frame would be paid for twice.
+    added = {str(row["code"]) for part in ("ties", "posts") for row in structure.get(part) or []}
+    problems.extend(f"{code}: อยู่ทั้งในโครงหลังคาและเหล็กรับหลังคา" for code in sorted(added & set(members)))
+    if unbilled:
+        source = float(structure.get("steel_kg") or 0)
+        if abs(float(unbilled["quantity"]) - source) > 0.01:
+            problems.append(f"unbilled.roof_steel: ตั้งราคา {float(unbilled['quantity']):g} กก. วัดจากแบบ {source:g} กก.")
+    if frame_items or unbilled:
+        problems.extend(
+            f"{row.get('quantity_evidence_id') or row['catalog_code']}: รายการโครงการคิดเหล็กโครงหลังคาแล้ว"
+            for row in getattr(data, "boq_items", None) or []
+            if str(row.get("catalog_code") or "").upper().startswith("STR-ROOF") and float(row.get("total_price_thb") or 0) > 0)
+    return {"double_count_prevented": not problems, "problems": problems}
+
+
 def _mapping(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -880,7 +924,9 @@ def _build_pricing_summary(
             "special_members": special_roof_members,
             "unbilled_roof_steel_kg": unbilled_roof_steel["quantity"] if unbilled_roof_steel else 0.0,
             "unbilled_roof_steel_thb": unbilled_roof_steel["total_price_thb"] if unbilled_roof_steel else 0.0,
-            "double_count_prevented": True,
+            # A Run issued before the check keeps the fixed value it was frozen with.
+            **(_roof_steel_check(data, frame_items, special_roof_members, unbilled_roof_steel)
+               if data.spec_json.get("roof_steel_check_version") == 1 else {"double_count_prevented": True}),
         },
         "assumptions": sorted(grouped.values(), key=lambda x: (x["group"], x["code"])),
     }

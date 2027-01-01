@@ -21,6 +21,7 @@ from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff, has_preliminary_basis
 from app.services.generators.archive_serialization import write_archive_member
 from app.services.generators.artifact_render import (
+    CONSTRUCTION_NOTICE,
     artifact_render_scope, current_artifact_render, design_run_source_time, render_source_time,
 )
 from app.services.generators.cover_sheet_content import DOCUMENTS
@@ -302,6 +303,8 @@ def _generate_cover_pdf(
         page_width / 2, 20,
         "เอกสารนี้จัดทำโดยระบบ SCAFFOLD — ยังไม่ได้รับการรับรองจากวิศวกรผู้มีใบอนุญาต",
     )
+    c.setFont(font_name, 9)
+    c.drawCentredString(page_width / 2, 32, CONSTRUCTION_NOTICE)
 
     c.showPage()
     c.save()

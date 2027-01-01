@@ -391,6 +391,7 @@ class AssumptionRegisterGenerator(BaseGenerator):
         supp_total = float(ov["supplement_subtotal_thb"] or 0.0)
         supp_vat = float(ov["supplement_vat_thb"] or 0.0)
         pile_rec = ov.get("pile_reconciliation") or {}
+        roof_rec = ov.get("roof_steel_reconciliation") or {}
 
         story: list[Any] = []
 
@@ -450,6 +451,14 @@ class AssumptionRegisterGenerator(BaseGenerator):
                 f"ตั้งราคาเทียบในงบ {pile_rec.get('unbilled_priced_count', 0)} ต้น = "
                 f"{float(pile_rec.get('unbilled_total_thb') or 0.0):,.2f} บาทก่อนภาษี · "
                 f"คิดค่าตอกครั้งเดียว ไม่บวกซ้ำ: {'ผ่าน' if pile_rec.get('double_count_prevented') else 'ตรวจพบส่วนเกิน'})",
+                base_styles["body"],
+            ))
+        if "problems" in roof_rec:
+            story.append(Paragraph(
+                f"• เหล็กหลังคา: โครงหลังคา {sum(float(i['steel_kg']) for i in roof_rec['frame_items']):,.2f} กก. · "
+                f"คานขื่อ เสาตั้ง แผ่นเหล็ก และค้ำยัน {float(roof_rec['unbilled_roof_steel_kg']):,.2f} กก. · "
+                "เทียบรายการชิ้นส่วนแล้ว ไม่บวกซ้ำ: "
+                + ("ผ่าน" if roof_rec["double_count_prevented"] else "HOLD · " + escape(" / ".join(roof_rec["problems"]))),
                 base_styles["body"],
             ))
 

@@ -69,17 +69,43 @@ async def test_hip_pair(
     if not minimum:
         panel = results["electrical"]["service_panel_placement"]
         assert panel["room_name"] == "Entry Hall"
-        # The front leaf occupies the previous LP-1 host. The panel moves
-        # to the wall beside the stair and must still mirror about x=7.25.
-        assert panel["x_m"] == pytest.approx(14.5 - 10.56 if mirror else 10.56)
-        assert panel["y_m"] == pytest.approx(3.595)
-        assert panel["wall_inward_normal_xy"] == pytest.approx([-1 if mirror else 1, 0])
+        # The wall opposite the stair keeps the working space free of the front door and the
+        # living room door, whichever side they are hinged. It must mirror about x=7.25.
+        assert panel["x_m"] == pytest.approx(14.5 - 12.26 if mirror else 12.26)
+        assert panel["y_m"] == pytest.approx(4.4827)
+        assert panel["wall_inward_normal_xy"] == pytest.approx([1 if mirror else -1, 0])
+        from shapely.geometry import Polygon, box
+
+        from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+        from app.services.electrical_placement_model import review_panel_space
+
+        space = panel["placement_review"]
+        assert space["status"] == "plan_screened" and not space["obstacles"]
+        assert space["door_hinge_basis"] == "any_position_in_wall"
+        cabinet, working = Polygon(space["cabinet_xy_m"]), Polygon(space["working_xy_m"])
+        assert working.area == pytest.approx(0.75 * 1.00)
+        (stair,) = snapshot["architecture_geometry"]["ancillary_geometry"]["stair_shafts"]
+        flight = box(stair["x_m"], stair["y_m"], stair["x_m"] + stair["width_m"], stair["y_m"] + stair["length_m"])
+        assert flight.distance(cabinet) > 1 and flight.distance(working) > 0.5
+        assert panel["mounting_height_m"] == pytest.approx((space["bottom_z_m"] + space["top_z_m"]) / 2) == 1.5
+        # The former place beside the stair stood inside the swing of the front door.
+        side = 14.5 - 10.395 if mirror else 10.395
+        (beside_stair,) = [
+            w for w in snapshot["architecture_geometry"]["walls"] if str(w["room_id"]) == panel["room_id"]
+            and w["start_x_m"] == pytest.approx(side) and w["end_x_m"] == pytest.approx(side)]
+        former = {**panel, "host_wall_segment_id": str(beside_stair["id"]),
+                  "position_along_wall_m": abs(3.595 - beside_stair["start_y_m"]),
+                  "wall_inward_normal_xy": [-1 if mirror else 1, 0]}
+        assert review_panel_space(
+            former, snapshot["architecture_geometry"], preliminary_basis("central_bkk", THREE_PHASE_PANEL),
+        )["obstacles"] == ["door_swing"]
         geometry = snapshot["architecture_geometry"]
         (entry,) = [
             o for o in geometry["openings"] if o["opening_subtype"] == "entry_single_swing"
         ]
         assert panel["host_wall_segment_id"] != entry["wall_segment_id"]
-        assert panel["mounting_height_status"] == "needs_data"
+        # Taken from the reference enclosure, still to be confirmed with the real panel.
+        assert panel["mounting_height_status"] == "derived_preliminary"
     assert snapshot["brief_configuration"]["pilot_area_ledger"] == ledger
     assert "muji_plan_review" not in snapshot
     from tests.helpers.pilot_openings import assert_pilot_entries

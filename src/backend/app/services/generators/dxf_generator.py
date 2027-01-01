@@ -40,7 +40,7 @@ from app.services.generators.architectural_plan_geometry import (
     wall_key as _wall_key,
 )
 from app.services.generators.archive_serialization import write_archive_member
-from app.services.generators.artifact_render import render_source_time
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_time
 from app.services.generators.base import (
     BaseGenerator,
     DXFSiteBoundaryInput,
@@ -4743,8 +4743,8 @@ class DXFGenerator(BaseGenerator):
             "WCS ORIGIN / ROTATION: SEE MANIFEST",
             f"{CONVENTION_VERSION} / SCALE {display_scale}",
         ]
-        if self.is_preliminary(input_data.spec_json):
-            delivery_notes.append("PRELIMINARY - PENDING ENGINEER SIGN-OFF")
+        pending = " - PENDING ENGINEER SIGN-OFF" if self.is_preliminary(input_data.spec_json) else ""
+        delivery_notes.append(CONSTRUCTION_NOTICE + pending)
         for index, note_value in enumerate(delivery_notes):
             note = psp.add_text(
                 note_value,

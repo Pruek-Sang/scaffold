@@ -746,6 +746,8 @@ def locate_main_panel(
     # The symbol can miss a swing while the cabinet or its working space still intersects it.
     # Keep the original candidate visible for review if every alternative is obstructed.
     fallback = None
+    # Free of every known obstacle, while the column register of the floor is still missing.
+    unconfirmed = None
     # HIP can run before a cabinet is chosen. Reflect its wall ranking even then,
     # so LP-1 and the downstream circuit lengths share the same handedness.
     mirror = bool(pilot.get("mirror_x") and (panel_choice or pilot.get("archetype_id") == "SC-2F-HIP"))
@@ -803,7 +805,9 @@ def locate_main_panel(
                         return shifted
             if fallback is None:
                 fallback = candidate
-    return fallback
+            if unconfirmed is None and review.get("obstacles") == []:
+                unconfirmed = candidate
+    return unconfirmed or fallback
 
 
 def _room_counts(circuit: dict[str, Any]) -> dict[str, int]:

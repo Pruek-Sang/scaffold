@@ -1678,11 +1678,14 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
     )
     b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid('rel-pset-bldg')}',#{owner},$,$,(#{bldg}),#{pset})")
 
+    from app.services.generators.artifact_render import CONSTRUCTION_NOTICE
+
     header = "\n".join(
         [
             "ISO-10303-21;",
             "HEADER;",
-            "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');",
+            "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]',"
+            f"{_step_str(CONSTRUCTION_NOTICE)}),'2;1');",
             f"FILE_NAME({_step_str(lineage['project_code'] + '.ifc')},{_step_str(file_time)},('SCAFFOLD'),('SCAFFOLD'),'PurePython-IFC4-Bridge','SCAFFOLD','');",
             "FILE_SCHEMA(('IFC4'));",
             "ENDSEC;",

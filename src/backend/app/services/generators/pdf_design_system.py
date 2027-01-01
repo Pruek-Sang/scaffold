@@ -31,7 +31,7 @@ from app.services.opening_register import (
 )
 from unicodedata import category
 
-from app.services.generators.artifact_render import render_source_date_label, render_source_time
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_date_label, render_source_time
 from app.services.generators.document_labels import project_label
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib import colors
@@ -657,6 +657,9 @@ def make_report_page_decorator(
         canvas.setFont(bold, 8.2)
         canvas.setFillColor(INK_SECONDARY)
         canvas.drawRightString(pw - m, 9.5 * mm, f"หน้า {doc.page}")
+        # A row of its own. The status label of a report can say anything, this row cannot.
+        canvas.setFillColor(STATUS_PRELIM_FG)
+        canvas.drawString(m, 5.5 * mm, CONSTRUCTION_NOTICE)
         canvas.restoreState()
 
     return _decorate

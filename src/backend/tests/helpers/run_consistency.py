@@ -15,6 +15,7 @@ import pytest
 from shapely.geometry import LineString, Point, Polygon, box
 
 from app.services.generators.document_labels import material_label
+from tests.helpers.construction_notice import places_without_notice
 
 # Owner policy keeps CAD export callable but outside automated acceptance.
 RECORD_ONLY = {"FLR-PLAN-DXF"}
@@ -273,6 +274,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     def opens(code):
         content = files[code]
         assert len(content) > 100
+        silent = places_without_notice(content)
+        assert not silent, f"{code} does not say NOT FOR CONSTRUCTION on {silent[:5]}"
         if content.startswith(b"%PDF"):
             with _pdf(content) as document:
                 text = " ".join(" ".join(page.get_text().split()) for page in document)

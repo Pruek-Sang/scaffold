@@ -316,6 +316,46 @@ def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:
     assert swapped["room_id"] != source["room_id"]
 
 
+def test_panel_leaves_a_door_swing_when_another_wall_is_free() -> None:
+    from app.services.calculators.estimate_reference import preliminary_basis
+    from app.services.electrical_placement_model import locate_main_panel, review_panel_space
+
+    choice = preliminary_basis("central_bkk", "thai_standard_plugon")
+
+    def house(depth: float, columns: list[dict[str, object]]) -> tuple[dict[str, object], dict[str, object]]:
+        corners = [(0.0, 0.0), (2.0, 0.0), (2.0, depth), (0.0, depth)]
+        architecture: dict[str, object] = {
+            "design_run_id": "R", "floors": [{"id": "F", "level_z_m": 0.0}],
+            "walls": [{"id": f"w{i}", "room_id": "hall", "floor_id": "F", "start_x_m": x, "start_y_m": y,
+                       "end_x_m": corners[(i + 1) % 4][0], "end_y_m": corners[(i + 1) % 4][1],
+                       "thickness_m": 0.1, "height_m": 2.8} for i, (x, y) in enumerate(corners)],
+            "boundaries": [{"room_id": "hall", "vertex_order": i, "x_m": x, "y_m": y}
+                           for i, (x, y) in enumerate(corners)],
+            "openings": [{"id": "D1", "room_id": "hall", "wall_segment_id": "w0", "floor_id": "F", "opening_type": "door",
+                          "opening_subtype": "single_swing", "swing_direction": "inward", "swing_side": "left",
+                          "position_along_wall_m": 0.5, "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0.0}],
+            "ancillary_geometry": {"columns_v2": columns},
+        }
+        rooms = [{"id": "hall", "room_code": "ENTRY-01", "name": "Hall", "type": "foyer", "floor_number": 1,
+                  "floor_id": "F"}]
+        plain = locate_main_panel(rooms=rooms, architecture=architecture, panel_id="LP-1")
+        chosen = locate_main_panel(rooms=rooms, architecture=architecture, panel_id="LP-1", panel_choice=choice)
+        assert plain is not None and chosen is not None
+        return review_panel_space(plain, architecture, choice), review_panel_space(chosen, architecture, choice)
+
+    far = [{"id": "C1", "floor_id": "F", "design_run_id": "R", "x_m": 9.0, "y_m": 9.0,
+            "section_width_m": 0.2, "section_depth_m": 0.2}]
+    before, after = house(5.0, far)
+    assert "door_swing" in before["obstacles"]
+    assert after["status"] == "plan_screened" and not after["obstacles"]
+    # Without columns the place cannot be confirmed, yet it still stays clear of the door.
+    _, open_question = house(5.0, [])
+    assert open_question["status"] == "needs_data" and not open_question["obstacles"]
+    # A hall with no free wall keeps a position and says what is in the way.
+    _, blocked = house(1.5, far)
+    assert blocked["status"] == "review_obstruction" and blocked["obstacles"]
+
+
 def test_placement_model_hash_is_stable_across_design_run_ids() -> None:
     circuit = {
         "circuit_id": "C-L1",

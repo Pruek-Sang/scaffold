@@ -773,6 +773,8 @@ async def create_design_run(
             "edge_hook_rule": EDGE_HOOK_RULE,
             "wall_datum_policy": WALL_DATUM_RULE,
             "civil_method_version": "TH_RESIDENTIAL_RC_LEVEL2/2",
+            # Every new run screens the space in front of its panel, also when no cabinet is chosen yet.
+            "panel_space_review_version": 1,
         },
     )
     if reserved_id is not None:
@@ -1072,6 +1074,8 @@ async def execute_design_run(
         # choice, and a derived reference with no regional or price selection.
         if isinstance(initial_snapshot, dict) and "auto_panel" in initial_snapshot:
             runtime_snapshot["auto_panel"] = initial_snapshot["auto_panel"]
+        if (initial_snapshot or {}).get("panel_space_review_version") == 1:
+            runtime_snapshot["panel_space_review_version"] = 1
         if "brief_configuration" in spec.spec_json:
             runtime_snapshot["brief_configuration"] = deepcopy(spec.spec_json["brief_configuration"])
         if "professional_inputs" in spec.spec_json:
@@ -1798,8 +1802,10 @@ async def execute_design_run(
             # origin is frozen and used by geometry enrichment and the materializer.
             envelope = selected if electrical.get("preliminary_panel") else None
             reference_profile = None
-            if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
-                    and electrical.get("phase_count") in (1, 3) and panel_id == "LP-1"):
+            space_review = runtime_snapshot.get("panel_space_review_version") == 1
+            hip_review = runtime_snapshot.get("hip_placement_review_version") == 1
+            if (not envelope and electrical.get("phase_count") in (1, 3)
+                    and (space_review or (hip_review and panel_id == "LP-1"))):
                 from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
 
                 # Reserve physical space without changing any price or soil rule.
@@ -1832,7 +1838,7 @@ async def execute_design_run(
 
                     panel["placement_review"] = review_panel_space(
                         panel, architecture, envelope,
-                        detail_sweeps=runtime_snapshot.get("hip_placement_review_version") == 1,
+                        detail_sweeps=space_review or hip_review,
                     )
                     if "mounting_center_above_floor_m" in panel["placement_review"]:
                         panel.update(
@@ -1843,14 +1849,19 @@ async def execute_design_run(
                     if panel["placement_review"]["status"] == "review_obstruction":
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
+                            + (" · HOLD ไม่มีผนังชั้นล่างที่ว่างพอตามขนาดตู้อ้างอิง" if space_review else "")
                         )
                         zones = panel["placement_review"].get("door_swing_zones")
                         if zones:
                             names = {"cabinet": "ตัวตู้", "working_space": "พื้นที่ทำงานหน้าตู้"}
                             conflict = "และ".join(names[z] for z in zones)
                             electrical["warnings"].append(
-                                f"วงเปิดประตูทับ{conflict} LP-1 ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
+                                f"วงเปิดประตูทับ{conflict} {panel_id} ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
                             )
+                    elif space_review and panel["placement_review"]["status"] == "needs_data":
+                        electrical.setdefault("warnings", []).append(
+                            "ยังยืนยันพื้นที่ว่างหน้าตู้ไฟไม่ได้ ข้อมูลผนังหรือเสาชั้นล่างไม่ครบ · HOLD"
+                        )
                 electrical["service_panel_placement"] = panel
 
         from app.services.mep_materializer import (
@@ -2252,6 +2263,7 @@ async def execute_design_run(
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()
             runtime_snapshot["unbilled_price_reference"] = unbilled_price_snapshot()
             runtime_snapshot["comparable_pricing_version"] = 1
+            runtime_snapshot["roof_steel_check_version"] = 1
             if runtime_snapshot.get("site_parts"):
                 runtime_snapshot["site_parts_price_reference"] = site_parts_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1

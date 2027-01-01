@@ -2641,7 +2641,29 @@ def test_auto_comparable_pricing_covers_missing_rates_and_rb_s01_eb_01_without_d
     assert "ไม่นับซ้ำ" in by_ref["frame.roof-1"]["basis"]
     recon = budget["pricing_summary"]["roof_steel_reconciliation"]
     assert {m["id"] for m in recon["special_members"]} == {"RB-S01", "EB-01"}
-    assert recon["double_count_prevented"] is True
+    assert recon["double_count_prevented"] is True and "problems" not in recon
+    # A new Run compares the priced steel with the members. Each fault below has to show.
+    data.spec_json["roof_steel_check_version"] = 1
+    checked = build_budget(data, review)["pricing_summary"]["roof_steel_reconciliation"]
+    assert checked["double_count_prevented"] is True and checked["problems"] == []
+    ancillary = data.spec_json["architecture_geometry"]["ancillary_geometry"]
+    frame = ancillary["roof_planes"][0]["properties"]["draft_design"]
+    frame["steel_kg"] = 400.0
+    checked = build_budget(data, review)["pricing_summary"]["roof_steel_reconciliation"]
+    assert not checked["double_count_prevented"] and "frame.roof-1" in checked["problems"][0]
+    frame["steel_kg"] = 450.0
+    from app.services.calculators.boq_budget import _roof_steel_check
+    from app.services.calculators.roof_structure import KEY
+
+    priced = [{"ref": "frame.roof-1", "steel_kg": 450.0}]
+    ancillary[KEY] = {"steel_kg": 80.0, "ties": [{"code": "EB-01"}], "posts": [{"code": "SP-01"}]}
+    assert _roof_steel_check(data, priced, [], {"quantity": 80.0})["problems"] == [
+        "EB-01: อยู่ทั้งในโครงหลังคาและเหล็กรับหลังคา"]
+    ancillary[KEY]["ties"] = []
+    assert _roof_steel_check(data, priced, [], {"quantity": 80.0})["double_count_prevented"]
+    assert not _roof_steel_check(data, priced * 2, [], {"quantity": 80.0})["double_count_prevented"]
+    assert not _roof_steel_check(data, priced, [], {"quantity": 530.0})["double_count_prevented"]
+    del ancillary[KEY], data.spec_json["roof_steel_check_version"]
     assert budget["pricing_summary"]["priority_order"] == ["PROJECT_PRICE", "OWNER_DEFAULT", "AUTO_COMPARABLE"]
     assert budget["pricing_summary"]["assumptions"]
     # Equipment lines also resolve non-standard valve/heater/BTU automatically in comparable mode.

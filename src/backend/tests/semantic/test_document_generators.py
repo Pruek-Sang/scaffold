@@ -24,6 +24,8 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.helpers.construction_notice import places_without_notice
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 
 
@@ -115,6 +117,7 @@ def _check_issued_content(
     fmt = _DOCUMENT_FORMATS[code]
     run_id = lineage["design_run_id"]
     assert len(data) > 100, f"{code} output too small: {len(data)} bytes"
+    assert places_without_notice(data) == [], code
     if fmt == "pdf":
         assert len(data) > 500
         reader = PdfReader(BytesIO(data))

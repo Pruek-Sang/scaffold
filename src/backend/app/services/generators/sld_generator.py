@@ -17,7 +17,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.cross_artifact_trace import build_electrical_artifact_trace
-from app.services.generators.artifact_render import render_source_date_label, render_source_time
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_date_label, render_source_time
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.document_labels import short_ids
 from app.services.generators.electrical_models import (
@@ -1108,7 +1108,8 @@ class SLDGenerator(BaseGenerator):
 
     @staticmethod
     def _draw_issue_footer(c: pdf_canvas.Canvas, w: float, is_prelim: bool) -> None:
-        notice = "PRELIMINARY ENGINEER HANDOFF - VERIFY BEFORE CONSTRUCTION · NOT FOR CONSTRUCTION · " if is_prelim else ""
+        notice = "PRELIMINARY ENGINEER HANDOFF - VERIFY BEFORE CONSTRUCTION · NOT FOR CONSTRUCTION · " if is_prelim else (
+            f"{CONSTRUCTION_NOTICE} · ")
         date = render_source_time().strftime("%d %b %Y").upper()
         fields = "รุ่น ____   ผู้เขียน __________   ผู้ตรวจ __________   ผู้รับรอง __________   เลขใบอนุญาต __________"
         c.saveState()
