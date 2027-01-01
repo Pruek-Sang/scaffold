@@ -1579,6 +1579,23 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 placed.extend((x, high - 1.10 * size - i * leading, line) for i, line in enumerate(lines))
             return count, placed
 
+        def fit_every_row(size: float) -> list[tuple[float, float, str]] | None:
+            """Put each item, longest first, whole on the row that it fills best. This gives up the reading order."""
+            leading, gap = 1.36 * size, stringWidth("   ", font, size)
+            free = []
+            for band in (body, below_plan, beside_scale):
+                x, low, end, high = band
+                if end > x and not (band is body and heading < 10.0):
+                    free += [[end - x + gap, x, high - 1.10 * size - i * leading, []] for i in range(int((high - low) / leading))]
+            for item in sorted(items, key=lambda text: -stringWidth(text, font, size)):
+                need = stringWidth(f"• {item}", font, size) + gap
+                row = min((r for r in free if r[0] >= need), key=lambda r: r[0], default=None)
+                if row is None:
+                    return None
+                row[0] -= need
+                row[3].append(f"• {item}")
+            return [(x, y, "   ".join(texts)) for _, x, y, texts in free if texts]
+
         size = max(10.0, font_size)
         count, rows = fit(size)
         if count < len(items):
@@ -1587,6 +1604,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 if packed_count == len(items):
                     size, count, rows = trial, packed_count, packed_rows
                     break
+        if count < len(items) and (every := fit_every_row(10.0)) is not None:
+            size, count, rows = 10.0, len(items), every
         if count < len(items) and size > 10.0:
             compact_count, compact_rows = fit(10.0)
             if compact_count > count:

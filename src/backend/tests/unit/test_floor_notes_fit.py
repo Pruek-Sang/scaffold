@@ -127,12 +127,15 @@ def test_no_space_cannot_silently_drop_a_record_note():
         )
 
 
-def test_muji_legend_keeps_the_final_field_check_at_print_size():
+@pytest.mark.parametrize("column_notes", [0, 2], ids=["clear", "columns"])
+def test_muji_legend_keeps_the_final_field_check_at_print_size(column_notes):
     # Measured free bands below the two MUJI schedules, plan and beside the scale.
     notes = [
         "เดินได้หลังวางเครื่องเรือน แคบสุด 0.90 ม. ที่ช่องผนังหรือประตู",
         NOTES[1], NOTES[2], "พื้นชั้นนี้ +0.500 ม. ระดับลดห้องน้ำดูแบบขยาย PIPE-LAYOUT",
         "พื้น FL1 แห้ง FL2 ใช้น้ำ FL3 รถ ดูวัสดุใน BOQ-ARCH", NOTES[-1],
+        # Larger columns add these two, and reading order alone leaves no row for the last legend items.
+        *("ตรวจ: Kitchen Counter ในแบบ 3 มิติซ้อนเสา C-B3", "ตรวจ: Basin L01-LAV-01 ในแบบ 3 มิติซ้อนเสา C-C3")[:column_notes],
     ]
     extra = [
         "เส้นทึบหนา: ผนัง", "เส้นประเทา: ขอบเขตพื้นที่เปิดโล่งไม่มีผนังกั้น",
@@ -158,6 +161,20 @@ def test_muji_legend_keeps_the_final_field_check_at_print_size():
         assert all(s["size"] >= 10 for s in spans)
         boxes = [pymupdf.Rect(s["bbox"]) for s in spans]
         assert not any(rect.intersects(other) for i, rect in enumerate(boxes) for other in boxes[:i])
+        bands = [pymupdf.Rect(x0, 297 * mm - y1, x1, 297 * mm - y0) + (-.1, -.1, .1, .1) for x0, y0, x1, y1 in (
+            (685.99, 144.57, 958.11, 260.73), (45.36, 82.21, 668.97, 121.89), (324.65, 39.69, 668.97, 82.20))]
+        assert all(any(band.contains(rect) for band in bands) for rect in boxes)
+
+
+def test_a_full_sheet_names_what_it_cannot_print_and_never_drops_a_required_note():
+    page = canvas.Canvas(io.BytesIO(), pagesize=(420 * mm, 297 * mm))
+    bands = {"panel": (685.99, 144.57, 958.11, 260.73), "below_plan": (45.36, 82.21, 668.97, 121.89),
+             "beside_scale": (324.65, 39.69, 668.97, 82.20), "font_size": 10.5}
+    notes = [f"{i:02d} ตรวจระยะช่องเปิดและทางเดินตามแบบก่อนเริ่มงาน" for i in range(40)]
+    unprinted = FloorPlanPDFGenerator._draw_floor_notes(page, notes[:4], notes[4:], **bands)
+    assert unprinted and set(unprinted) < set(notes[4:])
+    with pytest.raises(ValueError, match="of 40 notes fit"):
+        FloorPlanPDFGenerator._draw_floor_notes(page, notes, [], **bands)
 
 
 def test_schedule_references_must_belong_to_the_room_and_run():
