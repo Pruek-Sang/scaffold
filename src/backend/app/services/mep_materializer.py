@@ -521,6 +521,18 @@ def equipment_on_pipes(model: ElectricalPlacementModel, zones: dict[str, list[An
             and any(zone.covers(Point(device.x_m, device.y_m)) for zone in zones.get(str(device.room_id), ()))]
 
 
+def equipment_beside_pipes(
+    prepared: tuple[ElectricalPlacementModel, dict[str, Any]], pipes: DraftedPipes, zones: dict[str, list[Any]],
+) -> list[str]:
+    """Names of the equipment that a water pipe meets: at its conduit, or in the kept space of a shower heater."""
+    from app.services.device_fronts import pipes_in_front
+
+    model, scene = prepared
+    heaters = {str(d.id) for d in model.placements if d.device_type == "water_heater"}
+    return sorted({*equipment_on_pipes(model, zones), *(
+        str(row["label"]) for row in pipes_in_front(pipes.axes, scene.get("device_fronts") or []) if row["device_id"] in heaters)})
+
+
 @dataclass(frozen=True)
 class DraftedPipes:
     """Water pipes designed before the conduits, so that the conduits can keep clear of them."""

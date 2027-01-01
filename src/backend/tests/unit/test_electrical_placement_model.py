@@ -761,7 +761,7 @@ def test_shower_heater_hangs_on_the_wall_of_the_tap(mirrored: bool, door: bool) 
 def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
     from types import SimpleNamespace
 
-    from app.services.mep_materializer import equipment_on_pipes, equipment_pipe_zones
+    from app.services.mep_materializer import equipment_beside_pipes, equipment_on_pipes, equipment_pipe_zones
 
     room = _room("bath", x_m=0., width_m=2.8)
     kwargs = {
@@ -781,6 +781,18 @@ def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
     moved = build_electrical_placement_model(**kwargs, pipe_zones_by_room=riser)
     assert equipment_on_pipes(moved, riser) == []
     assert (moved.placements[0].x_m, moved.placements[0].y_m) != (x, y) and moved.placements[0].id == heater.id
+    # A heater also keeps the space in front of it, where a pipe misses its conduit. Without a pipe nothing is named.
+    front = {"id": str(heater.id), "label": heater.label, "z_bottom_m": 1.4, "z_top_m": 2.2,
+             "polygon_m": [[x - .3, y - .3], [x + .3, y - .3], [x + .3, y + .3], [x - .3, y + .3]]}
+    prepared = build_electrical_placement_model(**kwargs), {"device_fronts": [front]}
+
+    def beside(*points: tuple[float, float, float]) -> list[str]:
+        axes = [{"id": "CW", "outside_mm": 20., "points": points}] if points else []
+        return equipment_beside_pipes(prepared, SimpleNamespace(axes=axes), {})
+
+    assert beside((x + .25, y, 0.), (x + .25, y, 2.4)) == [heater.label]
+    assert beside((x + .35, y, 0.), (x + .35, y, 2.4)) == beside((x + .25, y, 0.), (x + .25, y, 1.3)) == beside() == []
+    assert equipment_beside_pipes((prepared[0], {}), SimpleNamespace(axes=[]), riser) == [heater.label]
     # A pipe under the floor or over the conduit run leaves the equipment where it was.
     for level in (-.2, 2.9):
         clear = zones((x, y - 1, level), (x, y + 1, level))

@@ -1866,7 +1866,7 @@ async def execute_design_run(
 
         from app.services.mep_materializer import (
             branch_devices,
-            equipment_on_pipes,
+            equipment_beside_pipes,
             equipment_pipe_zones,
             plan_electrical_devices,
         )
@@ -1904,12 +1904,19 @@ async def execute_design_run(
                     draft_pipes, run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
                 if pipes:
                     zones = equipment_pipe_zones(pipes.axes, list(rooms), architecture["floors"], run_levels)
-                    if equipment_on_pipes(prepared[0], zones):
+                    if equipment_beside_pipes(prepared, pipes, zones):
                         # The pipes only keep clear of switches, outlets and fans, so the other equipment moves.
                         prepared = await asyncio.to_thread(
                             plan_electrical_devices,
                             run, list(rooms), room_boundary_vertices, calc_dict, pipe_zones=zones)
                         devices = branch_devices(prepared[0], list(rooms))
+                        if left := equipment_beside_pipes(prepared, pipes, zones):
+                            # The pipes were drawn around the first places. Draw them again around the final ones.
+                            redrawn = await asyncio.to_thread(
+                                draft_pipes, run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                            if redrawn and len(equipment_beside_pipes(prepared, redrawn, equipment_pipe_zones(
+                                    redrawn.axes, list(rooms), architecture["floors"], run_levels))) < len(left):
+                                pipes = redrawn
                 # The frame has already lowered the ceilings at its beams, so these are the final levels.
                 electrical["branch_obstacles"] = freeze_obstacles(
                     architecture, pipes.axes if pipes else [],
