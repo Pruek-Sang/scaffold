@@ -296,8 +296,10 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     # Editions 1-2 exclude non-default sizes/loads; edition 3 (auto_comparable) prices every payable item automatically.
     unmatched: set[str] = set()
     if book and not auto_comparable:
-        unmatched = {f"unbilled.{key}" for key, found in site.items() if key != "site_chamber" and any(
-            [p["material"], p["diameter_mm"]] != book["site_pipes"][f"unbilled.{key}"][:2] for p in found)}
+        # These editions have no rate for a rain drain, so its measured length stays listed and waits for one.
+        unmatched = {"unbilled.site_storm", "unbilled.site_storm_chamber"} | {
+            ref for ref, (material, dn, _code) in book["site_pipes"].items()
+            if any((p["material"], p["diameter_mm"]) != (material, dn) for p in site[ref.removeprefix("unbilled.")])}
         if not _assumed_piles(data, book["pile"]["safe_load_kn"]):
             unmatched.add("unbilled.pile")
     if auto_comparable:
@@ -341,13 +343,13 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.drive", "ทางรถจากแนวเขตถึงหน้าโรงรถ", "m2", _drives(data, geometry), "ชนิดผิว ความหนา และระดับดินจริง"),
         ("unbilled.site_drain", "ท่อระบายน้ำทิ้งนอกบ้าน", "m", lengths.get("site_drain", []), "จุดรับน้ำสาธารณะและระดับดินจริง"),
         ("unbilled.site_storm", "ท่อระบายน้ำฝนนอกบ้าน PVC DN100", "m",
-         lengths.get("site_storm", []) if auto_comparable else [], "จุดรับน้ำฝนสาธารณะและระดับดินจริง"),
+         lengths.get("site_storm", []), "จุดรับน้ำฝนสาธารณะและระดับดินจริง"),
         ("unbilled.site_supply", "ท่อน้ำดีจากถังและปั๊มถึงบ้าน", "m", lengths.get("site_supply", []), "รุ่นถังและปั๊ม"),
         ("unbilled.site_incoming", "ท่อประปาจากจุดต่อถึงถังน้ำ", "m", lengths.get("site_incoming", []),
          "วัสดุและชั้นท่อ"),
         ("unbilled.site_chamber", "บ่อตรวจท่อระบายน้ำ", "each", lengths.get("site_chamber", []), "ระดับฝาบ่อจากการสำรวจ"),
         ("unbilled.site_storm_chamber", "บ่อพักท่อระบายน้ำฝนนอกบ้าน", "each",
-         lengths.get("site_storm_chamber", []) if auto_comparable else [], "ระดับฝาบ่อและจุดปล่อยน้ำฝน"),
+         lengths.get("site_storm_chamber", []), "ระดับฝาบ่อและจุดปล่อยน้ำฝน"),
         ("unbilled.rain_inlet", "บ่อรับน้ำฝนใต้ท่อลง", "each", _rain_inlets(geometry) if auto_comparable else [],
          "ราคาบ่อรับน้ำ 30x30 ซม. พร้อมตะแกรง และความลึกจริง"),
         ("unbilled.porch", "คอนกรีตฐาน ขั้น เสา และหลังคาทางเข้า", "m3", entry["porch"], "วิศวกรออกแบบหน้าตัดและเหล็ก"),

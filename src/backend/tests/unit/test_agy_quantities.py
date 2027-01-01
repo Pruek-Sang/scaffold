@@ -206,6 +206,26 @@ def test_rain_drain_of_another_size_or_material_stays_without_a_price(change, re
     assert ref not in _budget(data)[0]
 
 
+@pytest.mark.parametrize("edition", [1, 2], ids=["ed1", "ed2"])
+def test_rain_drain_waits_for_a_price_in_an_older_rate_book(edition):
+    data = _storm(_data())
+    works = data.calc_results["sanitary"]["route_measurements"]["site_works"]
+    works["pipes"].append({"id": "SD-01", "system": "drain", "from": "RI-01", "to": "RC-01", "material": "PVC",
+                           "diameter_mm": 100, "length_m": 4.0, "points": [[0, 0, -0.35], [4, 0, -0.4]]})
+    data.spec_json["unbilled_price_reference"] = unbilled_price_snapshot(edition)
+    rows = {r["ref"]: r for r in unbilled_work(data)}
+    for ref, quantity in (("unbilled.site_storm", 8.5), ("unbilled.site_storm_chamber", 1)):
+        assert (rows[ref]["quantity"], rows[ref]["status"], rows[ref]["amount"]) == (quantity, "EXCLUDED", None)
+        assert "ยังไม่รวมในงบ" in rows[ref]["reason"]
+    assert rows["unbilled.site_drain"]["status"] == "UNPRICED"
+    items, _ = _budget(data)
+    assert items["unbilled.site_drain"]["total_price_thb"] > 0 and not [ref for ref in items if "storm" in ref]
+    # A Run that was saved before the rain lines existed keeps its list.
+    works["pipes"] = works["pipes"][1:]
+    works["nodes"] = [{**node, "kind": "cleanout", "system": "drain"} for node in works["nodes"]]
+    assert not [r for r in unbilled_work(data) if "storm" in r["ref"]]
+
+
 def test_another_surge_device_never_lends_its_price():
     from app.services.calculators.boq_budget import _equipment_lines
     from app.services.calculators.public_price_reference import equipment_price_snapshot
