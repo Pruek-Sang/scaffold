@@ -70,10 +70,25 @@ def test_review_files_and_the_package_cover_print_the_notice():
         assert places_without_notice(cover) == [], audience
 
 
+def test_the_shared_drawing_frame_prints_the_notice_in_both_directions():
+    from reportlab.pdfgen.canvas import Canvas
+
+    from app.services.generators.pdf_design_system import draw_go_eng_hybrid_sheet_chrome
+
+    for width, height in ((1191, 842), (842, 1191)):
+        buffer = BytesIO()
+        page = Canvas(buffer, pagesize=(width, height))
+        draw_go_eng_hybrid_sheet_chrome(
+            page, width, height, project_name="บ้านทดสอบ", project_code="P-1", drawing_title_th="ผัง",
+            drawing_title_en="PLAN", scale_text="1:100", sheet_no="A-1", status_text="ผ่าน")
+        page.save()
+        assert places_without_notice(buffer.getvalue()) == [], (width, height)
+
+
 def test_no_writer_goes_around_the_shared_notice():
     """A new PDF or workbook writer has to use one of the shared texts below."""
     shared = {"CONSTRUCTION_NOTICE", "make_report_page_decorator", "draw_dated_issue_footer",
-              "draw_ingetrazo_sheet_frame", "write_workbook"}
+              "draw_ingetrazo_sheet_frame", "draw_go_eng_hybrid_sheet_chrome", "write_workbook"}
     missing = []
     for path in sorted(SERVICES.rglob("*.py")):
         source = path.read_text(encoding="utf-8-sig")
