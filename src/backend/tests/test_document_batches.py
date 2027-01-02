@@ -272,15 +272,21 @@ async def _attempts(session, batch) -> int:
 @pytest.mark.asyncio
 async def test_waiting_for_the_renderer_is_not_an_attempt(batch, test_session, monkeypatch):
     """Another house is being drawn. A server that stops now says nothing about this batch."""
-    render, seen, free = exports._render_export, [], threading.Event()
+    render, seen, free, drawing = exports._render_export, [], threading.Event(), threading.Event()
     loop = asyncio.get_running_loop()
 
     def counted(source, code, export_id):
         seen.append(asyncio.run_coroutine_threadsafe(_attempts(test_session, batch), loop).result(20))
         return render(source, code, export_id)
 
+    def other_house():
+        drawing.set()
+        return free.wait(60)
+
     monkeypatch.setattr(exports, "_render_export", counted)
-    blocked = loop.run_in_executor(exports._RENDER_EXECUTOR, free.wait, 60)
+    blocked = loop.run_in_executor(exports._RENDER_EXECUTOR, other_house)
+    # Until the renderer takes it, the other house is itself the one that waits in the queue.
+    assert await asyncio.to_thread(drawing.wait, 30)
     job = document_jobs.start("export", batch.id)
     try:
         async with asyncio.timeout(30):
