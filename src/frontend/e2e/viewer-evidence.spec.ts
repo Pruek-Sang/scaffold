@@ -106,9 +106,9 @@ if (input && output) {
     "hipback-right",
   ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
-      // HIP takes about 190 s; a slow runner took over 240 s without any picture failing.
+      // A runner with two CPUs needs about 300 s, or 400 s with the exploded view.
       const explodes = /^(hip|muji)-left$/.test(hand);
-      test.setTimeout(explodes ? 600_000 : 360_000);
+      test.setTimeout(explodes ? 900_000 : 600_000);
       const paths = (await readdir(input, { recursive: true })).filter(
         (name) => basename(name) === `viewer-${hand}.json`,
       );
@@ -201,7 +201,8 @@ if (input && output) {
         // Ticking a layer far down the menu scrolls the plan out of the picture.
         await page.evaluate(() => window.scrollTo(0, 0));
         const path = join(output, `${hand}-${name}.png`);
-        const png = await page.screenshot({ path });
+        // One plan picture took 23 s on two CPUs.
+        const png = await page.screenshot({ path, timeout: 60_000 });
         plans[name] = createHash("sha256").update(png).digest("hex");
       };
       const cameras: Record<
@@ -498,13 +499,13 @@ if (input && output) {
         await expect
           .poll(
             async () => {
-              png = await surface.screenshot({ timeout: 15000 });
+              png = await surface.screenshot({ timeout: 30000 });
               const hash = createHash("sha256").update(png).digest("hex");
               const stable = hash === last && hash !== previous;
               last = hash;
               return stable && (!expected || hash === expected);
             },
-            { timeout: 45000, intervals: [100, 200, 400] },
+            { timeout: 90000, intervals: [100, 200, 400] },
           )
           .toBe(true);
         previous = last;
