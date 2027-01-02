@@ -1582,7 +1582,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         def fit_every_row(size: float) -> list[tuple[float, float, str]] | None:
             """Put each item, longest first, whole on the row that it fills best. This gives up the reading order."""
             leading, gap = 1.36 * size, stringWidth("   ", font, size)
-            free = []
+            free: list[list[Any]] = []
             for band in (body, below_plan, beside_scale):
                 x, low, end, high = band
                 if end > x and not (band is body and heading < 10.0):
