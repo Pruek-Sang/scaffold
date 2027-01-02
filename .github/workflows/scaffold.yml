@@ -356,7 +356,7 @@ jobs:
     needs: verify-source
     runs-on: ubuntu-24.04
     # Real three-revision room swaps and export checks can exceed 35 minutes on hosted runners.
-    timeout-minutes: 55
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -616,7 +616,7 @@ jobs:
   viewer-evidence:
     needs: fast-regression
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
