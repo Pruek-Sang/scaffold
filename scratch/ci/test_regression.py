@@ -1,6 +1,7 @@
 """Negative controls for offline regression checks. No network or test DB required."""
 
 import json
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -40,6 +41,19 @@ def test_checked_in_test_inventory():
     assert len(records) >= ticket_gate.MINIMUM["round"]
     known = [entry for entry in records.values() if entry is not None]
     assert not known, "ROUND must be clean before ticket closeout"
+
+
+def test_backend_job_and_fast_groups_share_no_test_file():
+    """The summary job rejects a case that ran in both, but only after every other job has finished."""
+    script = (regression.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    listed = {
+        name for line in script.splitlines() if "--deselect" not in line
+        for name in re.findall(r"(?<![\w/])tests/[\w/]+\.py", line)
+    }
+    suites = json.loads((regression.ROOT / "scratch/ci/regression_suites.json").read_text(encoding="utf8"))
+    fast = {name.removeprefix("src/backend/") for name in suites["fast"]}
+    assert len(listed) > 100 and fast
+    assert not listed & fast
 
 
 @pytest.mark.parametrize(

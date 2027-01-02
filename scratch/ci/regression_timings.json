@@ -5,6 +5,7 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/unit/test_electrical_placement_model.py::test_panel_leaves_a_door_swing_when_another_wall_is_free",
         "tests/unit/test_opening_marks.py::test_opening_mark_keeps_its_printed_centre_with_baseline_only_attrib[0.0]",
         "tests/unit/test_opening_marks.py::test_opening_mark_keeps_its_printed_centre_with_baseline_only_attrib[35.0]",
         "tests/unit/test_opening_marks.py::test_opening_mark_keeps_its_printed_centre_with_baseline_only_attrib[90.0]",
