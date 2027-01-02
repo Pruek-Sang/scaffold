@@ -92,7 +92,7 @@ jobs:
           VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
           test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
-          test "$VISIBILITY" = private
+          test "$VISIBILITY" = public
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -139,7 +139,7 @@ jobs:
           VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
           test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
-          test "$VISIBILITY" = private
+          test "$VISIBILITY" = public
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           if [[ "$MODE" == preview ]]; then
             test "$AGY_REQUEST" = true
