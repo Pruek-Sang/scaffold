@@ -34,6 +34,7 @@ from app.services.bim_lapin import (
 from app.services.bim_lapin import scene_store
 from app.services.bim_lapin.preview_renderer import _build_scene_mesh
 from app.services.bim_lapin.scene_compiler import coordination_layers
+from app.services.calculators.stair_components import stair_part_codes
 from app.services.design_runs import get_calc_results_for_run
 from app.services.generators.artifact_render import design_run_source_time
 from app.services.house_source_ledger import _build_sanitary_ledger
@@ -95,6 +96,7 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     if takeoff := await run_in_threadpool(_viewer_takeoff, by_discipline, snapshot.get("architecture_geometry")):
         scene["takeoff"] = takeoff
+    scene["stair_codes"] = stair_part_codes(snapshot.get("architecture_geometry") or {}, scene)
     return scene, project_code
 
 
@@ -183,6 +185,8 @@ def _part_marks(scene: dict[str, Any]) -> dict[str, dict[str, str]]:
             marks[str(row["id"])] = {"mark": str(row["number"]), **({"type": str(row["code"])} if typed else {})}
     for part in scene.get("lintels") or []:
         marks[part["id"]] = {"mark": f"{part['code']} · {part['number']}"}
+    for key, code in (scene.get("stair_codes") or {}).items():
+        marks[key] = {"mark": code}
     return marks
 
 
@@ -205,6 +209,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
             show_site=False,
             show_furniture=not is_roof,
             element_meta_out=meta_by_oid,
+            stair_parts=True,
         )
         for a, b, c, style, _, oid in tris:
             key = f"roof/{style}" if is_roof else style

@@ -56,6 +56,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.site_storm_sheet import draw_storm_sheet, has_storm_sheet
 from app.services.generators.site_works_sheet import (
     draw_site_profiles,
     draw_site_system_views,
@@ -202,11 +203,16 @@ class PipeLayoutGenerator(BaseGenerator):
             drawing_scales.append([draw_fixture_connections(
                 self, c, w, h, input_data, [f for f in connections if f["floor_number"] == floor_number],
                 header, is_prelim, sheet_number=drawn_sheets)])
+        if site_works and has_storm_sheet(site_works):
+            drawn_sheets += 1
+            c.showPage()
+            drawing_scales.append([draw_storm_sheet(
+                self, c, w, h, input_data, site_works, header, is_prelim, sheet_number=drawn_sheets)])
         if site_works:
             c.showPage()
             drawing_scales.append([draw_site_works_sheet(
                 self, c, w, h, input_data, site_works, header, is_prelim,
-                sheet_number=drawn_sheets + 1,
+                    sheet_number=drawn_sheets + 1, segments=route_model.segments,
             )])
             c.showPage()
             draw_site_system_views(
@@ -260,6 +266,7 @@ class PipeLayoutGenerator(BaseGenerator):
                     room_view["name"]: room_view["findings"] for room_view in bathrooms if room_view["findings"]
                 }} if bathrooms else {}),
                 **({"connection_sheet_count": len(connection_floors)} if connection_floors else {}),
+                **({"storm_sheet_count": 1} if has_storm_sheet(site_works) else {}),
                 **({"parts_sheet_count": 1} if (site_works or {}).get("parts") else {}),
                 "sanitary_artifact_trace": artifact_trace,
                 **({"site_works": {key: register["site_works"].get(key) for key in ("status", "missing")}}
@@ -1382,6 +1389,7 @@ class PipeLayoutGenerator(BaseGenerator):
             "drain": HexColor("#7B4E41"),
             "soil": DRAFTING_INK,
             "vent": HexColor("#5C5675"),
+            "storm": HexColor("#4B6B45"),
         }
         return colors.get(system_class, DRAFTING_SECONDARY)
 

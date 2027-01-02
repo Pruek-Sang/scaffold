@@ -80,9 +80,10 @@ AVAILABLE_DOCUMENTS: list[dict[str, str]] = [
     {"code": "X2", "name": "Validation Report PDF"},
     {"code": "X3", "name": "Site Plan PDF"},
     {"code": "A-00", "name": "3D Project Cover & Drawing Index PDF"},
-    {"code": "A-11", "name": "Door & Window Graphic Schedule PDF"},
+    {"code": "A-11", "name": "Doors, Windows & Stairs PDF"},
     {"code": "A-12", "name": "3D Cutaway Plans & Stair Diagram PDF"},
     {"code": "A-24", "name": "Standard Stiffener Column & Lintel Detail PDF"},
+    {"code": "ASSUMPTION-REGISTER", "name": "Assumptions & Price Sources PDF"},
     {"code": "BIM-MODEL", "name": "3D BIM Model (IFC4)"},
 ]
 
@@ -196,6 +197,21 @@ async def list_exports(
     if batch_id is None:
         return await export_service.list_exports(db, run.id)
     return await export_service.list_exports(db, run.id, batch_id=batch_id)
+
+
+@router.get("/design-runs/{design_run_id}/exports/batches")
+async def export_batches(
+    background_tasks: BackgroundTasks,
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """List the batch of a run, so a page can follow documents that it did not ask for."""
+    batch = await export_service.current_batch(db, run.id)
+    if batch is None:
+        return []
+    if batch.pop("needs_worker") and not await document_jobs.hand_off("export", uuid.UUID(batch["batch_id"])):
+        background_tasks.add_task(document_jobs.run, "export", uuid.UUID(batch["batch_id"]))
+    return [batch]
 
 
 @router.get("/design-runs/{design_run_id}/exports/batches/{batch_id}")

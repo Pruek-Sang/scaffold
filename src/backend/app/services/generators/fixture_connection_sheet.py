@@ -21,6 +21,7 @@ from app.services.calculators.sanitary_wall_layout import RULE
 from app.services.generators.base import GeneratorInput
 from app.services.generators.drawing_conventions import MM_PER_M
 from app.services.generators.pdf_design_system import INK_PRIMARY, INK_SECONDARY, draw_go_eng_panel_table
+from app.services.generators.house_locator import LocatorTarget
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.sanitary_route_model import SanitaryRouteModel, SanitarySegment
 from app.services.generators.wet_room_details import detail_for, floor_section, number, service_for
@@ -330,9 +331,19 @@ def draw_fixture_connections(
     scale, (columns, cell_w, cell_h) = choice
     unit = MM_PER_M * mm / scale
     floor = fixtures[0]["floor_number"]
+    fix_targets = [
+        LocatorTarget(
+            code=str(f["tag"]),
+            kind="point",
+            floor_number=int(floor),
+            points_m=((float(f["ports"][0]["x_m"]), float(f["ports"][0]["y_m"])),),
+        )
+        for f in shown if f.get("ports")
+    ]
     (x, y, width, height), typo = _begin(
         c, w, h, input_data, header, is_prelim, title_th="รูปขยายจุดต่อสุขภัณฑ์",
-        title_en="FIXTURE CONNECTION DETAILS", scale=f"1:{scale}", sheet_number=sheet_number)
+        title_en="FIXTURE CONNECTION DETAILS", scale=f"1:{scale}", sheet_number=sheet_number,
+        locator_floor=int(floor), locator_targets=fix_targets)
     for index, fixture in enumerate(shown):
         left = x + (space_w / columns) * (index % columns)
         top = y + height - cell_h * (index // columns)

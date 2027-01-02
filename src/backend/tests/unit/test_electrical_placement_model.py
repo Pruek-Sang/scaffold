@@ -316,6 +316,46 @@ def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:
     assert swapped["room_id"] != source["room_id"]
 
 
+def test_panel_leaves_a_door_swing_when_another_wall_is_free() -> None:
+    from app.services.calculators.estimate_reference import preliminary_basis
+    from app.services.electrical_placement_model import locate_main_panel, review_panel_space
+
+    choice = preliminary_basis("central_bkk", "thai_standard_plugon")
+
+    def house(depth: float, columns: list[dict[str, object]]) -> tuple[dict[str, object], dict[str, object]]:
+        corners = [(0.0, 0.0), (2.0, 0.0), (2.0, depth), (0.0, depth)]
+        architecture: dict[str, object] = {
+            "design_run_id": "R", "floors": [{"id": "F", "level_z_m": 0.0}],
+            "walls": [{"id": f"w{i}", "room_id": "hall", "floor_id": "F", "start_x_m": x, "start_y_m": y,
+                       "end_x_m": corners[(i + 1) % 4][0], "end_y_m": corners[(i + 1) % 4][1],
+                       "thickness_m": 0.1, "height_m": 2.8} for i, (x, y) in enumerate(corners)],
+            "boundaries": [{"room_id": "hall", "vertex_order": i, "x_m": x, "y_m": y}
+                           for i, (x, y) in enumerate(corners)],
+            "openings": [{"id": "D1", "room_id": "hall", "wall_segment_id": "w0", "floor_id": "F", "opening_type": "door",
+                          "opening_subtype": "single_swing", "swing_direction": "inward", "swing_side": "left",
+                          "position_along_wall_m": 0.5, "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0.0}],
+            "ancillary_geometry": {"columns_v2": columns},
+        }
+        rooms = [{"id": "hall", "room_code": "ENTRY-01", "name": "Hall", "type": "foyer", "floor_number": 1,
+                  "floor_id": "F"}]
+        plain = locate_main_panel(rooms=rooms, architecture=architecture, panel_id="LP-1")
+        chosen = locate_main_panel(rooms=rooms, architecture=architecture, panel_id="LP-1", panel_choice=choice)
+        assert plain is not None and chosen is not None
+        return review_panel_space(plain, architecture, choice), review_panel_space(chosen, architecture, choice)
+
+    far = [{"id": "C1", "floor_id": "F", "design_run_id": "R", "x_m": 9.0, "y_m": 9.0,
+            "section_width_m": 0.2, "section_depth_m": 0.2}]
+    before, after = house(5.0, far)
+    assert "door_swing" in before["obstacles"]
+    assert after["status"] == "plan_screened" and not after["obstacles"]
+    # Without columns the place cannot be confirmed, yet it still stays clear of the door.
+    _, open_question = house(5.0, [])
+    assert open_question["status"] == "needs_data" and not open_question["obstacles"]
+    # A hall with no free wall keeps a position and says what is in the way.
+    _, blocked = house(1.5, far)
+    assert blocked["status"] == "review_obstruction" and blocked["obstacles"]
+
+
 def test_placement_model_hash_is_stable_across_design_run_ids() -> None:
     circuit = {
         "circuit_id": "C-L1",
@@ -721,7 +761,7 @@ def test_shower_heater_hangs_on_the_wall_of_the_tap(mirrored: bool, door: bool) 
 def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
     from types import SimpleNamespace
 
-    from app.services.mep_materializer import equipment_on_pipes, equipment_pipe_zones
+    from app.services.mep_materializer import equipment_beside_pipes, equipment_on_pipes, equipment_pipe_zones
 
     room = _room("bath", x_m=0., width_m=2.8)
     kwargs = {
@@ -741,6 +781,18 @@ def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
     moved = build_electrical_placement_model(**kwargs, pipe_zones_by_room=riser)
     assert equipment_on_pipes(moved, riser) == []
     assert (moved.placements[0].x_m, moved.placements[0].y_m) != (x, y) and moved.placements[0].id == heater.id
+    # A heater also keeps the space in front of it, where a pipe misses its conduit. Without a pipe nothing is named.
+    front = {"id": str(heater.id), "label": heater.label, "z_bottom_m": 1.4, "z_top_m": 2.2,
+             "polygon_m": [[x - .3, y - .3], [x + .3, y - .3], [x + .3, y + .3], [x - .3, y + .3]]}
+    prepared = build_electrical_placement_model(**kwargs), {"device_fronts": [front]}
+
+    def beside(*points: tuple[float, float, float]) -> list[str]:
+        axes = [{"id": "CW", "outside_mm": 20., "points": points}] if points else []
+        return equipment_beside_pipes(prepared, SimpleNamespace(axes=axes), {})
+
+    assert beside((x + .25, y, 0.), (x + .25, y, 2.4)) == [heater.label]
+    assert beside((x + .35, y, 0.), (x + .35, y, 2.4)) == beside((x + .25, y, 0.), (x + .25, y, 1.3)) == beside() == []
+    assert equipment_beside_pipes((prepared[0], {}), SimpleNamespace(axes=[]), riser) == [heater.label]
     # A pipe under the floor or over the conduit run leaves the equipment where it was.
     for level in (-.2, 2.9):
         clear = zones((x, y - 1, level), (x, y + 1, level))

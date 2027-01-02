@@ -21,6 +21,7 @@ from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff, has_preliminary_basis
 from app.services.generators.archive_serialization import write_archive_member
 from app.services.generators.artifact_render import (
+    CONSTRUCTION_NOTICE,
     artifact_render_scope, current_artifact_render, design_run_source_time, render_source_time,
 )
 from app.services.generators.cover_sheet_content import DOCUMENTS
@@ -86,11 +87,11 @@ OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
         "A2", "A3", "A4", "A6", "A7", "A-11", "A-12", "A-24", "C4", "E3", "E4",
         "PIPE-LAYOUT", "SLD", "BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC",
         "BOQ-DW", "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
-        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3",
+        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3", "ASSUMPTION-REGISTER",
     ),
-    "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
-    "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
-    "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
+    "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL", "ASSUMPTION-REGISTER"),
+    "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL", "ASSUMPTION-REGISTER"),
+    "contractor": ("A2", "A3", "A4", "A6", "A7", "C4", "E3", "E4", "PIPE-LAYOUT", "SLD", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL", "ASSUMPTION-REGISTER"),
 }
 
 PACKAGE_ROLE_ALLOWLIST: dict[str, set[str]] = {
@@ -119,6 +120,7 @@ DOC_DISCIPLINE: dict[str, str] = {
     "VALIDATION-REPORT": "validation",
     "AUDIT-PACK": "audit",
     "CALC-APPENDIX": "calculation",
+    "ASSUMPTION-REGISTER": "architecture",
     "A-00": "architecture",
     "A-11": "architecture",
     "A-12": "architecture",
@@ -301,6 +303,8 @@ def _generate_cover_pdf(
         page_width / 2, 20,
         "เอกสารนี้จัดทำโดยระบบ SCAFFOLD — ยังไม่ได้รับการรับรองจากวิศวกรผู้มีใบอนุญาต",
     )
+    c.setFont(font_name, 9)
+    c.drawCentredString(page_width / 2, 32, CONSTRUCTION_NOTICE)
 
     c.showPage()
     c.save()

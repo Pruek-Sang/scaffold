@@ -101,3 +101,41 @@ def test_a_room_tag_is_measured_as_it_is_drawn(document, content, lines):
     # The line pitch of MTEXT is 5/3 of the letter height.
     assert drawn.size.y == pytest.approx(150 * (1 + (lines - 1) * 5 / 3), rel=.35)
     assert tag.dxf.width == 0. and tag.text == content
+
+
+@pytest.mark.parametrize("field", ["DEVICE", "room_label_field=area"])
+def test_power_labels_keep_the_planned_width_in_fallback_fonts(document, field):
+    space = document.modelspace()
+    for layer, expected in [("E-POWER-F1-PWR", Align.FIT), ("E-POWER-F1-RCP", Align.LEFT)]:
+        label = space.add_text("R-C-05-3" if field == "DEVICE" else "12.0 m2", height=250.,
+                               dxfattribs={"layer": layer, "style": "SCAFFOLD-TEST"})
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings("DEVICE") if field == "DEVICE" else xdata_strings("ROOM", field))
+        before = ink(label)
+        hold_label_widths(document)
+        hold_label_widths(document)
+        assert label.get_placement()[0] == expected
+        assert ink(label) == pytest.approx(before, abs=1e-6)
+
+
+def test_power_room_clearance_includes_the_full_line_in_a_wider_font(document):
+    from app.services.generators.discipline_dxf_package import _room_ink_bounds
+
+    label = document.modelspace().add_mtext("Dining Room", dxfattribs={
+        "layer": "A-ROOM-F1-PWR", "char_height": 350., "style": "SCAFFOLD-TEST",
+        "attachment_point": 1, "insert": (100., 800.),
+    })
+    label.set_xdata(APPID_SCAFFOLD, xdata_strings("ROOM", "room_label_field=name"))
+    assert _room_ink_bounds([label])[2] >= 100. + 350. * len("Dining Room") * .85
+    assert label.text == "Dining Room" and label.dxf.char_height == 350.
+
+
+@pytest.mark.parametrize("field", ["name", "ceiling"])
+def test_rcp_width_preserves_manual_breaks_and_height_on_repeated_writes(document, field):
+    label = document.modelspace().add_mtext(r"Entry\PHall", dxfattribs={
+        "layer": "A-ANNO-F1-RCPFULLDETAIL", "char_height": 175., "style": "SCAFFOLD-TEST"})
+    label.set_xdata(APPID_SCAFFOLD, xdata_strings("RCP_ROOM", f"room_label_field={field}"))
+    hold_label_widths(document)
+    hold_label_widths(document)
+    assert label.text.count(r"\W") == 1
+    assert label.plain_text() == "Entry\nHall"
+    assert label.dxf.char_height == 175. and label.dxf.width == 0.

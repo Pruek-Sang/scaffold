@@ -99,6 +99,7 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     OpeningScheduleType,
     adaptive_sheet_viewport_mm,
+    draw_dated_issue_footer,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_table,
     draw_go_eng_view_title,
@@ -179,6 +180,8 @@ ROOM_AREA_FONT_SIZE_PT = 10.5
 ROOM_CAPTION_CLEARANCE_PT = 1.5
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
 ROOM_CAPTION_TOUCH_GAP_PT = 0.05
+# With the clearance of both labels this leaves a little more than one letter height between them.
+ROOM_MARK_SIDE_GAP_PT = 9.0
 SCALE_BAR_FONT_SIZE_PT = 10.5
 TITLE_BLOCK_ROW_COUNT = 6
 TITLE_BLOCK_FONT_SIZES_PT = (12.0, 11.0, 11.0, 11.0, 11.0, 10.5)
@@ -303,6 +306,12 @@ def _caption_center(
         if room_outline.covers(caption) and not occupied.query(caption, predicate="intersects").size:
             return x, y
     return None
+
+
+def _apart_on_line(shape: BaseGeometry) -> BaseGeometry:
+    """Widen a horizontal label by about one character, so that its neighbour never reads as the same number."""
+    x0, y0, x1, y1 = shape.bounds
+    return box(x0 - ROOM_MARK_SIDE_GAP_PT, y0, x1 + ROOM_MARK_SIDE_GAP_PT, y1) if x1 - x0 > y1 - y0 else shape
 
 
 def _clear_position(
@@ -812,7 +821,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             project_name=input_data.project_name or input_data.project_code or "SCAFFOLD PROJECT",
             project_code=input_data.project_code or "-",
             drawing_title_th=f"ผังพื้นชั้น {floor_layout.floor_number}",
-            drawing_title_en=floor_plan_drawing_title(sheet_index, sheet_count),
+            drawing_title_en=floor_plan_drawing_title(floor_layout.floor_number, sheet_count),
             scale_text=f"1:{scale}",
             sheet_no=f"{floor_plan_sheet_number(sheet_index)} ({sheet_index}/{sheet_count})",
             sheet_tag=sheet_tag,
@@ -830,7 +839,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             drawing_left,
             drawing_bottom + ph,
             f"แปลนพื้นชั้น {floor_layout.floor_number}",
-            floor_plan_drawing_title(sheet_index, sheet_count),
+            floor_plan_drawing_title(floor_layout.floor_number, sheet_count),
             f"1:{scale}",
             typo,
             max_width=drawing_w - 2.0 * mm,
@@ -931,7 +940,40 @@ class FloorPlanPDFGenerator(BaseGenerator):
         walk_spots = draw_furniture_gaps(
             pdf_canvas.Canvas(io.BytesIO()), furniture_gaps(walk), paper, _pdf_font_name(bold=True), label_obstacles,
         )
+        floor_level = next((getattr(f, "level_z_mm", None) for f in composition.floors
+                            if f.floor_number == floor_layout.floor_number), None) if composition else None
+        frozen = (input_data.spec_json or {}).get("architecture_geometry") or {}
+        if floor_level is None:
+            level_m = next((f.get("level_z_m") for f in frozen.get("floors") or []
+                            if f.get("floor_number") == floor_layout.floor_number), None)
+            if level_m is not None:
+                floor_level = float(level_m) * 1000
+        wall_names = {"wall_brick_150_nonbearing": "W150", "wall_brick_100": "W100"}
+        wall_tags: dict[str, set[str]] = {}
+        for wall in frozen.get("walls") or source_walls:
+            if mark := wall_names.get(wall.get("wall_type_code")):
+                wall_tags.setdefault(str(wall.get("room_id")), set()).add(mark)
+        from app.services.generators.wet_room_details import detail_for, floor_section
+
+        register = (((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {})
+        room_references = {}
+        wet_marks = set()
+        level_marks: list[BaseGeometry] = []
         for room in floor_layout.rooms:
+            room_key = str(room.room_id)
+            room_marks = sorted(wall_tags.get(room_key, set()))
+            if floor_level is not None:
+                detail = detail_for(register, str(input_data.design_run_id), room_key, floor_layout.floor_number)
+                section = floor_section(floor_level / 1000, detail)
+                if section["finish_m"] is not None:
+                    room_marks.insert(0, f"FFL {section['finish_m']:+.3f}")
+                    wet_marks.add("FFL")
+                elif section["concrete_m"] is not None:
+                    room_marks.insert(0, f"RC {section['concrete_m']:+.3f}")
+                    wet_marks.add("RC")
+                else:
+                    room_marks.insert(0, f"SL {floor_level / 1000:+.3f}")
+            start = len(captions)
             self._draw_room(
                 c,
                 origin_x,
@@ -947,8 +989,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 dim_obstacles=room_dim_obstacles,
                 furniture_ink=furniture_ink,
                 walk_labels=walk_spots,
-                captions=captions,
+                captions=captions, room_marks=room_marks,
             )
+            if room_marks:
+                printed = {label.text for label in captions[start:]}
+                level_marks.extend(_apart_on_line(label.footprint()) for label in captions[start:] if label.text in room_marks)
+                room_references[room_key] = [mark for mark in room_marks if mark not in printed]
         text_obstacles: list[BaseGeometry] = [label.footprint() for label in captions]
         label_obstacles.extend(text_obstacles)
         # Plot the same presentation furniture as the model under plan linework.
@@ -1017,7 +1063,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             [*text_obstacles, *grid_bubbles], label_obstacles, annotation_frame,
         )
         dimensions = self._room_dimensions(
-            dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, label_obstacles, annotation_frame,
+            dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, [*label_obstacles, *level_marks],
+            annotation_frame,
         )
         # A moved number needs a visible witness to the exact edge it measures.
         # Draw below the text backings so the leader never strikes the digits.
@@ -1091,6 +1138,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         # 2. Room Area Schedule
         room_rows: list[list[str]] = []
+        outside.record["schedule_references"] = {key: marks for key, marks in room_references.items() if marks}
         ceilings = room_ceilings(input_data)
         outside.record["ceilings"] = {str(rm.room_id): ceilings.get(str(rm.room_id), "-") for rm in floor_layout.rooms}
         floors_by_room = {str(rm.room_id): floor_code(getattr(rm, "room_type", None)) for rm in floor_layout.rooms}
@@ -1100,7 +1148,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         for rm in floor_layout.rooms:
             area_v = float(getattr(rm, "area_m2", 0.0) or 0.0)
             floor_total_area += area_v
-            room_rows.append([str(rm.name), floors_by_room[str(rm.room_id)] or "-",
+            # Put remaining references in the room schedule when there is no free floor ink.
+            name = " · ".join([str(rm.name), *room_references.get(str(rm.room_id), [])])
+            room_rows.append([name, floors_by_room[str(rm.room_id)] or "-",
                               ceilings.get(str(rm.room_id), "-"), f"{area_v:.2f}"])
         room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", "", "", f"{floor_total_area:.2f}"])
         open_rooms = [rm for rm in floor_layout.rooms if is_open_room(rm)]
@@ -1150,6 +1200,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         # 4. Wall Legend & Design Checks
         design_notes = list(outside.legend)
+        if floor_level is not None:
+            design_notes.append("SL ระดับชั้นอ้างอิง (ม.) ไม่รวมพื้นลด")
+        if "FFL" in wet_marks:
+            design_notes.append("FFL ระดับผิวสำเร็จหน้าประตู (ม.) ดูชั้นวัสดุใน PIPE-LAYOUT")
+        if "RC" in wet_marks:
+            design_notes.append("RC ระดับหลังพื้น คสล. (ม.) ไม่รวมชั้นวัสดุผิว")
+        drawn_codes = sorted({code for r in floor_layout.rooms for code in wall_tags.get(str(r.room_id), ())})
+        if drawn_codes:
+            design_notes.append(" · ".join(f"{code} ผนังก่ออิฐ {code[1:]} มม." for code in drawn_codes))
         spec_json = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
         ceiling_targets = spec_json.get("brief_ceiling_targets")
         if isinstance(ceiling_targets, list) and ceiling_targets:
@@ -1157,7 +1216,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             if ceiling_note:
                 design_notes.append(ceiling_note)
         parking_cl = spec_json.get("brief_parking_clearance")
-        if isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m"):
+        if (isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m")
+                and any(room.room_type == "parking" for room in floor_layout.rooms)):
             low_m = parking_cl.get("lowest_modeled_opening_or_ceiling_m")
             low_txt = f"{float(low_m):.2f} ม." if isinstance(low_m, (int, float)) else "รอตรวจ"
             label = "ระยะลอดโครงสร้าง" if parking_cl.get("vehicle_route") else "ช่องเปิดต่ำสุด"
@@ -1251,6 +1311,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         furniture_ink: tuple[BaseGeometry, ...] = (),
         walk_labels: Sequence[BaseGeometry] = (),
         captions: list[_PlanLabel],
+        room_marks: Sequence[str] = (),
     ) -> None:
         rx_mm = float(room.x - min_x_m) * 1000.0
         ry_mm = float(room.y - min_y_m) * 1000.0
@@ -1316,6 +1377,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
             fixed=(*door_clearances, *wall_ink), walk_labels=walk_labels,
             dimensions=dim_obstacles, furniture=furniture_ink,
         ) if room_outline.is_valid else None
+        # Supplement, never displace or shrink, the measured name and area.
+        if room_marks and labels:
+            taken = [*door_clearances, *wall_ink, *walk_labels, *map(_apart_on_line, dim_obstacles), *furniture_ink,
+                     *(label.footprint() for label in labels)]
+            for mark in room_marks:
+                block = _caption_block([(mark, _pdf_font_name(), ROOM_AREA_FONT_SIZE_PT)])
+                near = labels[-1].x, labels[-1].y - 12.0
+                if position := _clear_position(near, block, room_outline, taken):
+                    label = replace(block[0], x=position[0], y=position[1] + block[0].y)
+                    taken.append(label.footprint())
+                    labels.append(label)
         if labels is None:
             # Preserve the original full-name fallback and flag the sheet for visual review.
             logger.warning("No clear floor-plan caption fit for %s at 1:%s, check placement", room.name, scale)
@@ -1411,7 +1483,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         for label, name, gap in inside:
             notes.append(f"ตรวจ: เสา {label} ลอยใน {name} ห่างผนัง {gap:.0f} มม.")
         if level is not None:
-            notes.append(f"พื้นชั้นนี้ {level / 1000:+.3f} ม. ห้องน้ำยังไม่กำหนดระดับลด")
+            notes.append(f"พื้นชั้นนี้ {level / 1000:+.3f} ม. ระดับลดห้องน้ำดูแบบขยาย PIPE-LAYOUT")
         if composition is not None:
             codes = floor_code_note(
                 (getattr(rm, "room_type", None) for rm in floor_layout.rooms),
@@ -1465,18 +1537,19 @@ class FloorPlanPDFGenerator(BaseGenerator):
         body = (left + 2.0, bottom, right - 2.0, rule - 1.5)
         items = [*notes, *extra]
 
-        def fit(size: float) -> tuple[int, list[tuple[float, float, str]]]:
+        def fit(size: float, *, pack_legend: bool = False) -> tuple[int, list[tuple[float, float, str]]]:
             # Sarabun spans about 1.30 em including the Thai marks and descenders.
             leading = 1.36 * size
             placed: list[tuple[float, float, str]] = []
             count = 0
+            pending = sorted(extra, key=lambda text: -stringWidth(text, font, size)) if pack_legend else []
             for band in (body, below_plan, beside_scale):
                 x, low, end, high = band
                 width = end - x
                 if width <= 0 or high - low < leading or (band is body and heading < 10.0):
                     continue
                 lines: list[str] = []
-                for item in items[count:]:
+                for item in (notes if pack_legend else items)[count:]:
                     label = f"• {item}"
                     # Share long rows below the drawing, but keep a wrapped note in one box.
                     if (lines and band is not body
@@ -1489,11 +1562,50 @@ class FloorPlanPDFGenerator(BaseGenerator):
                             break
                         lines.extend(wrapped)
                     count += 1
+                # Once all setting-out notes are placed, fit independent legend entries
+                # by measured width. Keep each entry intact, including its bullet.
+                if pack_legend and count >= len(notes):
+                    while pending and (len(lines) + 1) * leading <= high - low:
+                        row = ""
+                        for item in pending.copy():
+                            candidate = f"{row}   • {item}" if row else f"• {item}"
+                            if stringWidth(candidate, font, size) <= width:
+                                row = candidate
+                                pending.remove(item)
+                                count += 1
+                        if not row:
+                            break
+                        lines.append(row)
                 placed.extend((x, high - 1.10 * size - i * leading, line) for i, line in enumerate(lines))
             return count, placed
 
+        def fit_every_row(size: float) -> list[tuple[float, float, str]] | None:
+            """Put each item, longest first, whole on the row that it fills best. This gives up the reading order."""
+            leading, gap = 1.36 * size, stringWidth("   ", font, size)
+            free: list[list[Any]] = []
+            for band in (body, below_plan, beside_scale):
+                x, low, end, high = band
+                if end > x and not (band is body and heading < 10.0):
+                    free += [[end - x + gap, x, high - 1.10 * size - i * leading, []] for i in range(int((high - low) / leading))]
+            for item in sorted(items, key=lambda text: -stringWidth(text, font, size)):
+                need = stringWidth(f"• {item}", font, size) + gap
+                row = min((r for r in free if r[0] >= need), key=lambda r: r[0], default=None)
+                if row is None:
+                    return None
+                row[0] -= need
+                row[3].append(f"• {item}")
+            return [(x, y, "   ".join(texts)) for _, x, y, texts in free if texts]
+
         size = max(10.0, font_size)
         count, rows = fit(size)
+        if count < len(items):
+            for trial in (size, 10.0):
+                packed_count, packed_rows = fit(trial, pack_legend=True)
+                if packed_count == len(items):
+                    size, count, rows = trial, packed_count, packed_rows
+                    break
+        if count < len(items) and (every := fit_every_row(10.0)) is not None:
+            size, count, rows = 10.0, len(items), every
         if count < len(items) and size > 10.0:
             compact_count, compact_rows = fit(10.0)
             if compact_count > count:
@@ -2264,6 +2376,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         drawing_scale: int = DEFAULT_DRAWING_SCALE,
     ) -> None:
         page_w, _page_h = page_size
+        draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
         tb_h = TITLE_BLOCK_HEIGHT_MM * mm
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w

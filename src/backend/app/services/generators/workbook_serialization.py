@@ -8,7 +8,7 @@ from openpyxl.workbook import Workbook
 from openpyxl.writer.excel import ExcelWriter
 
 from app.services.generators.archive_serialization import write_archive_member
-from app.services.generators.artifact_render import current_artifact_render
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, current_artifact_render
 from app.services.generators.document_labels import OPAQUE_ID, equipment_label, material_label, short_ids
 
 
@@ -122,6 +122,9 @@ def _reader_references(workbook: Workbook) -> None:
 
 def write_workbook(workbook: Workbook, output: BytesIO) -> None:
     _reader_references(workbook)
+    for sheet in workbook.worksheets:
+        # The footer prints on every page and leaves the cells that other readers address untouched.
+        sheet.oddFooter.center.text = CONSTRUCTION_NOTICE
     render = current_artifact_render.get()
     if render is None:
         workbook.save(output)

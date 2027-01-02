@@ -40,7 +40,7 @@ from app.services.generators.architectural_plan_geometry import (
     wall_key as _wall_key,
 )
 from app.services.generators.archive_serialization import write_archive_member
-from app.services.generators.artifact_render import render_source_time
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_time
 from app.services.generators.base import (
     BaseGenerator,
     DXFSiteBoundaryInput,
@@ -74,7 +74,7 @@ from app.services.generators.cad_package_contract import (
 from app.services.generators.cad_package_support import (
     build_assumptions_and_gaps_pdf,
     build_cad_cross_artifact_trace,
-    CAD_README, CAD_README_MEMBER, load_cad_support_assets,
+    CAD_README_MEMBER, cad_readme, load_cad_support_assets,
 )
 from app.services.generators.cad_standards_registry import (
     standards_registry_payload,
@@ -139,6 +139,7 @@ from app.services.generators.drawing_orientation import resolve_drawing_orientat
 from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.drawing_sheet_scorecard import (
     build_auxiliary_sheet_scorecards,
+    semantic_failure_reasons,
 )
 from app.services.generators.dxf_architectural_views import (
     ArchitecturalSheetView,
@@ -3048,7 +3049,7 @@ class DXFGenerator(BaseGenerator):
                 for package_path, asset_bytes in font_profile.package_assets().items():
                     zf.writestr(package_path, asset_bytes)
                 zf.writestr(PROFILE_MEMBER, font_profile_json)
-                zf.writestr(CAD_README_MEMBER, CAD_README.encode("utf-8-sig"))
+                zf.writestr(CAD_README_MEMBER, cad_readme(has_dwg=False))
                 zf.writestr(
                     drawing_set_proofs["validation"],
                     drawing_set_validation_json,
@@ -3583,7 +3584,9 @@ class DXFGenerator(BaseGenerator):
                 }
                 else CadGateResult.fail(
                     "semantic_presence",
-                    *scorecard_data.get("errors", []),
+                    *semantic_failure_reasons(
+                        scorecard_data, gap_review=gap_review, design_run_id=str(design_run_id),
+                    ),
                     score=semantic_score,
                     evidence_refs=(scorecard_path,),
                 )
@@ -4289,8 +4292,15 @@ class DXFGenerator(BaseGenerator):
             frozen_parapet_solids,
         )
 
+        from app.services.generators.terrace_projection import terrace_parts
+
+        guards = terrace_parts(input_data.spec_json) if (include_sections or include_elevations) and composition else []
         parapets = frozen_parapet_solids(input_data) if (include_sections or include_elevations) and composition else []
         if include_sections and composition and composition.section_lines:
+            from app.services.generators.elevation_material_sheets import ground_level
+            from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+
+            ground_scene = compile_plan_scene(input_data)
             section_views = draw_section_views(
                 asm.msp,
                 whole_building_floors,
@@ -4303,9 +4313,11 @@ class DXFGenerator(BaseGenerator):
                 stair_shafts=composition.stair_sources,
                 frame_reports=assessed,
                 beam_sources=section_framing_sources(input_data.spec_json),
+                outside_ground_mm=None if ground_scene is None else ground_level(ground_scene),
                 stair_body_sources=section_stair_body_sources(input_data),
                 grid_sources=section_grid_sources(input_data.spec_json),
                 parapet_solids=parapets,
+                guards=guards,
                 foundation_sources=section_foundation_sources(input_data.spec_json),
                 dimension_grids=section_dimension_grids(input_data.spec_json),
             )
@@ -4314,6 +4326,8 @@ class DXFGenerator(BaseGenerator):
                 cursor_x = section_views[-1].bounds[2] + aux_view_gap_mm
 
         if include_elevations and composition:
+            from app.services.generators.elevation_material_sheets import entry_scene
+
             elevation_views = draw_elevation_views(
                 asm.msp,
                 whole_building_floors,
@@ -4326,6 +4340,8 @@ class DXFGenerator(BaseGenerator):
                 stair_shafts=composition.stair_sources,
                 frame_reports=assessed,
                 parapet_solids=parapets,
+                guards=guards,
+                entry_scene=entry_scene(input_data),
             )
             views.extend(elevation_views)
 
@@ -4727,8 +4743,8 @@ class DXFGenerator(BaseGenerator):
             "WCS ORIGIN / ROTATION: SEE MANIFEST",
             f"{CONVENTION_VERSION} / SCALE {display_scale}",
         ]
-        if self.is_preliminary(input_data.spec_json):
-            delivery_notes.append("PRELIMINARY - PENDING ENGINEER SIGN-OFF")
+        pending = " - PENDING ENGINEER SIGN-OFF" if self.is_preliminary(input_data.spec_json) else ""
+        delivery_notes.append(CONSTRUCTION_NOTICE + pending)
         for index, note_value in enumerate(delivery_notes):
             note = psp.add_text(
                 note_value,

@@ -16,7 +16,8 @@ from shapely.geometry import LineString, Point, Polygon, box
 from app.services.bim_lapin.pipe_route_review import review_routes
 from app.services.calculators.disciplines.sanitary import _calc_sanitary
 from app.services.calculators.pipe_dimensions import pipe_size
-from app.services.calculators.sanitary_wall_layout import RULE, layout_room
+from app.services.calculators.sanitary_placement import fit_counters_to_columns
+from app.services.calculators.sanitary_wall_layout import RULE, kitchen_counters, layout_room
 from app.services.sanitary_route_design import _port_scope, design_routes
 
 DATA = json.loads((Path(__file__).parents[1] / "fixtures/sanitary_pilot_rooms_20261223.json").read_text())["houses"]
@@ -167,6 +168,56 @@ def test_kitchen_counters_leave_the_doors_free(house):
         for door_floor, sweep in _door_sweeps(source):
             if door_floor == floor:
                 assert sweep.intersection(counter).area < 1e-6
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_kitchen_corner_column_trims_the_back_without_losing_the_clear_return(mirror):
+    def rect(x0, y0, x1, y1):
+        return [-x1, y0, -x0, y1] if mirror else [x0, y0, x1, y1]
+
+    room = rect(6.725, 11.825, 8.45, 13.825)
+    sink = rect(7.85, 13.3, 8.45, 13.75)
+    column = box(*rect(6.50, 13.80, 6.75, 14.05))
+    before = kitchen_counters(room, sink, [])
+    after = kitchen_counters(room, sink, [column])
+    assert box(*before["back"]).intersection(column).area == pytest.approx(0.025**2)
+    assert after["back"] == rect(6.75, 13.225, 8.45, 13.825)
+    assert after["side"] == before["side"] and after["hob"] == before["hob"]
+    assert box(*after["back"]).covers(box(*sink))
+    assert box(*after["side"]).contains(Point(after["hob"]))
+    assert all(box(*after[k]).intersection(column).area == 0 for k in ("back", "side"))
+    deep_column = box(*rect(6.50, 13.80, 7.05, 14.05))
+    assert kitchen_counters(room, sink, [deep_column])["side"] is None
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_counters_follow_a_column_that_the_frame_design_enlarged(house):
+    source = deepcopy(DATA[house]["sanitary_spatial_source"])
+    source["layout_rule"] = deepcopy(RULE)
+    fixtures = _sanitary(house)["fixtures"]
+    sink = next(f for f in fixtures if f["fixture_type"] == "kitchen_sink")
+    before, fixed = deepcopy(sink), deepcopy([f for f in fixtures if f is not sink])
+    left, front, right, back = before["source_ref"]["layout_counters_m"]["back"]
+    free_right = right - before["source_ref"]["layout_body_m"][2] > before["source_ref"]["layout_body_m"][0] - left
+    floor = next(r["floor_id"] for r in source["rooms"] if r["id"] == sink["room_id"])
+    column = {"floor_id": floor, "x_m": right + 0.1 if free_right else left - 0.1, "y_m": back + 0.1,
+              "section_width_m": 0.2, "section_depth_m": 0.25}
+
+    fit_counters_to_columns(fixtures, source, [column, {**column, "floor_id": "other", "section_width_m": 3.0}])
+    assert sink == before
+
+    column["section_width_m"] = 0.25
+    solid = box(column["x_m"] - 0.125, column["y_m"] - 0.125, column["x_m"] + 0.125, column["y_m"] + 0.125)
+    assert box(left, front, right, back).intersection(solid).area == pytest.approx(0.025**2)
+    fit_counters_to_columns(fixtures, source, [column])
+    after = sink["source_ref"]["layout_counters_m"]
+    assert box(*after["back"]).intersection(solid).area == pytest.approx(0, abs=1e-9)
+    assert after["back"][2] - after["back"][0] == pytest.approx(right - left - 0.025)
+    assert box(*after["back"]).buffer(1e-6).covers(box(*sink["source_ref"]["layout_body_m"]))
+    assert not after["side"] or box(*after["side"]).intersection(solid).area == pytest.approx(0, abs=1e-9)
+    # Only the counters change. The products and their pipes stay where the plumbing design put them.
+    sink["source_ref"]["layout_counters_m"] = before["source_ref"]["layout_counters_m"]
+    assert sink == before and [f for f in fixtures if f is not sink] == fixed
 
 
 @pytest.mark.parametrize("model", ["hip", "muji"])

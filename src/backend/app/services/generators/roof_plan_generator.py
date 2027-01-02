@@ -43,6 +43,7 @@ from app.services.generators.pdf_design_system import (
     INK_PRIMARY,
     SLATE_HEADER,
     adaptive_sheet_viewport_mm,
+    draw_dated_issue_footer,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_notes,
     draw_go_eng_panel_table,
@@ -437,6 +438,10 @@ class RoofPlanGenerator(BaseGenerator):
             sheet_tag="A3P" if orientation == "portrait" else "A3L", short_ref=short_audit_ref(audit_tag),
             status_text="PRELIMINARY / REVIEW",
         )
+        from app.services.generators.house_locator import build_house_locator_context, draw_chrome_house_locator
+
+        loc_ctx = build_house_locator_context(data.spec_json, data.calc_results, data.dxf_composition)
+        draw_chrome_house_locator(c, page_size, loc_ctx, sheet_no=f"A7/{c.getPageNumber()}", floor_number=99)
         left, bottom, width, height = plan
 
         def project(p: Sequence[float]) -> tuple[float, float]:
@@ -461,6 +466,30 @@ class RoofPlanGenerator(BaseGenerator):
             c.setLineWidth((.18 if purlin else .32 if rafter else .55)*mm)
             a, b = member["axis_mm"]
             c.line(*project(a), *project(b))
+        # REF46: Draw gable crossed X-bracing rods (BR-01..) with exact start/end anchors, clearly distinct from concrete ring beams RB-*
+        from app.services.calculators.roof_structure import bracing_plan_rods
+
+        bracing_rods = bracing_plan_rods(roof, frame)
+        if bracing_rods:
+            c.saveState()
+            c.setStrokeColorRGB(0.06, 0.50, 0.36)
+            c.setFillColorRGB(0.06, 0.50, 0.36)
+            c.setLineWidth(0.35 * mm)
+            c.setDash(4, 2)
+            for rod in bracing_rods:
+                pa = project(rod["start_mm"])
+                pb = project(rod["end_mm"])
+                c.line(*pa, *pb)
+                c.setDash()
+                c.circle(pa[0], pa[1], 0.85 * mm, stroke=0, fill=1)
+                c.circle(pb[0], pb[1], 0.85 * mm, stroke=0, fill=1)
+                c.setDash(4, 2)
+            c.setDash()
+            c.setFont(_font(True), max(5.8, typo.min_label - 0.6))
+            for rod in bracing_rods[::2]:
+                pa, pb = project(rod["start_mm"]), project(rod["end_mm"])
+                c.drawCentredString((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 + 1.5 * mm, rod["code"])
+            c.restoreState()
         c.setStrokeColorRGB(.42, .18, .5)
         c.setLineWidth(.35*mm)
         grid = frame.get("upper_grid_mm") or [
@@ -498,7 +527,7 @@ class RoofPlanGenerator(BaseGenerator):
                      f'{solved["roof_family"].upper()}   /   {len(frame["members"])} AXES   /   {frame["steel_kg"]:.1f} kg')
         c.setFont(_font(), typo.min_label)
         c.drawString(left, bottom + height - 14*mm, f'SOURCE   {digest[:8]}   /   {x1-x0:.0f} x {y1-y0:.0f} mm')
-        c.drawString(left, bottom + 12*mm, "BLUE   Purlins     NAVY   Rafters     OCHRE   Carriers")
+        c.drawString(left, bottom + 12*mm, "BLUE   Purlins     NAVY   Rafters     OCHRE   Carriers" + ("     GREEN DASH   BR-01.. Bracing Ø12" if bracing_rods else ""))
         c.drawString(left, bottom + 5*mm, "PRELIMINARY   /   Confirm restraints, connections and load paths")
         c.restoreState()
         px, py, pw, ph = panel
@@ -524,6 +553,8 @@ class RoofPlanGenerator(BaseGenerator):
                 f'span {pchk["support_span_mm"]:.3f} / L {pchk["checked_length_mm"]:.3f} mm  /  '
                 f'u {pchk["governing_utilization"]:.4f}'
             )
+        if bracing_rods:
+            notes.append(f"Bracing {bracing_rods[0]['code']}–{bracing_rods[-1]['code']}  /  {len(bracing_rods)}x Ø12 SR24 rods (distinct from RC ring beams RB-*)")
         notes.extend([f'Screened members  /  max ratio {use:.3f}',
                       "Check section strength and deflection" if not all(r["passes"] for r in frame["checks"])
                       else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa',
@@ -592,10 +623,9 @@ class RoofPlanGenerator(BaseGenerator):
         ]
         for row in frame["checks"]:
             if "line_load_kn_m" in row:
-                from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+                from app.services.calculators.roof_uplift_review import line_beam_reaction_kn
 
-                own = row["plies"] * PURLIN_CATALOG[row["section"]].weight_kg_m * 9.80665e-3
-                reaction = (row["line_load_kn_m"]["0.9D-1.6Wu"] + .9 * own) * row["length_mm"] / 2000
+                reaction = line_beam_reaction_kn(row)
                 seat_notes.append(f'{row["role"].replace("_", " ")}  /  {reaction:.3f} kN per end, simple span')
         draw_go_eng_panel_notes(
             c, px, py+ph, pw, section_title="DESIGN BASIS",
@@ -612,6 +642,7 @@ class RoofPlanGenerator(BaseGenerator):
             "roof_plane_id": roof["id"], "sha256": digest, "scale": scale, "frame_page": plan_page,
             "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift,
             "support_notes": seat_notes,
+            **({"bracing_rods": bracing_rods} if bracing_rods else {}),
             **({"purlin_checks": list(purlin_checks)} if purlin_checks else {}),
         }
 
@@ -1505,6 +1536,7 @@ class RoofPlanGenerator(BaseGenerator):
                             note_size * printable_width / widest)
             c.showPage()
             self._draw_sheet_background(c, page_size)
+            draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
             c.setFillColor(INK_PRIMARY)
             c.setFont(_font(bold=True), typo.section_heading)
             c.drawString(12 * mm, page_h - 18 * mm, "A7 ROOF SOURCE NOTES - CONTINUATION")
@@ -1531,6 +1563,7 @@ class RoofPlanGenerator(BaseGenerator):
                 if column == 2:
                     c.showPage()
                     self._draw_sheet_background(c, page_size)
+                    draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
                     c.setFillColor(INK_PRIMARY)
                     c.setFont(_font(bold=True), typo.section_heading)
                     c.drawString(12 * mm, page_h - 18 * mm, "A7 RAINWATER SCHEDULE / PRELIMINARY")

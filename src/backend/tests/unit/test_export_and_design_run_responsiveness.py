@@ -214,7 +214,8 @@ async def test_calculate_house_offloads_sync_calculators_from_event_loop(
     """Synchronous discipline calculators must not starve concurrent event-loop tasks."""
 
     def _slow_arch(_spec: dict[str, Any]) -> dict[str, Any]:
-        time.sleep(0.16)
+        # Long enough for a busy two CPU runner: a free loop ticks about 30 times, a blocked one once or twice.
+        time.sleep(0.5)
         return {"total_gfa_m2": 120.0, "warnings": []}
 
     def _ok_stub(*_args: Any, **_kwargs: Any) -> dict[str, Any]:

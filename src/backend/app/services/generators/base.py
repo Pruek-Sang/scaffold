@@ -627,6 +627,8 @@ class GeneratorInput:
     drawing_index_files: tuple[tuple[str, str], ...] = ()
     drawing_index_sheets: dict[str, int | None] = field(default_factory=dict)
     design_source_time: datetime | None = None
+    # The files that this Run issued before X2. Only X2 opens them.
+    issued_files: dict[str, bytes] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GeneratorInput:

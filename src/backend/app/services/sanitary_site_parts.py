@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from app.services.sanitary_site_works import _Site
 
 VERSION = 1
+STORM = 1  # Revision of the rain drains. A Run without it was issued before they existed.
 XY = tuple[float, float]
 BYPASS = "SW-05"
 TANK_VENT = "SV-01"
@@ -54,13 +55,14 @@ def frozen_choice(configuration: Mapping[str, Any] | None) -> dict[str, Any]:
 
     fields = (configuration or {}).get("fields") or {}
     values = {key: (fields.get(path) or {}).get("value") for key, path in INPUT_FIELDS.items()}
-    return {"version": VERSION, "public_drain": (fields.get(PUBLIC_DRAIN_FIELD) or {}).get("value"),
+    return {"version": VERSION, "storm": STORM, "public_drain": (fields.get(PUBLIC_DRAIN_FIELD) or {}).get("value"),
             # The listed drain has its own odour seal, so a second trap must not follow it.
             "sealed_floor_drain": "floor_drain" in selected_codes(configuration),
             **{key: value for key, value in values.items() if value is not None}}
 
 
-def add_site_parts(site: _Site, works: dict[str, Any], sanitary: dict[str, Any], choice: dict[str, Any]) -> dict[str, Any]:
+def add_site_parts(site: _Site, works: dict[str, Any], sanitary: dict[str, Any], choice: dict[str, Any],
+                   rain: Mapping[str, float] | None = None) -> dict[str, Any]:
     """Extend the drafted works. The pipes that are already drafted keep their place."""
     if choice.get("version") != VERSION:
         raise ValueError("Unknown site parts revision")
@@ -81,11 +83,31 @@ def add_site_parts(site: _Site, works: dict[str, Any], sanitary: dict[str, Any],
         result["valves"] = [*(result.get("valves") or []), *part.get("valves", [])]
     cleanouts = _cleanouts(site)
     result["nodes"] += [row.pop("node") for row in cleanouts]
+    if "storm" in choice:
+        _add_storm(site, result, choice["storm"], rain or {})
     result["parts"] = {
         "version": VERSION, "cleanouts": cleanouts, "traps": _traps(site, choice), "flexible_joints": _joints(site, result),
         "missing": missing, "assumptions": ASSUMPTIONS, "holds": HOLDS, "under_house": _under_house(site, result),
     }
     return result
+
+
+def _add_storm(site: _Site, result: dict[str, Any], version: Any, rain: Mapping[str, float]) -> None:
+    """Rain drains of their own, after every other pipe has its place."""
+    from app.services.sanitary_site_works import SiteInputMissing
+    from app.services.site_storm_drainage import design_storm
+
+    if version != STORM:
+        raise ValueError("Unknown storm drainage revision")
+    try:
+        storm = design_storm(site, result, rain)
+    except (SiteInputMissing, NoRoute) as reason:
+        result["storm"] = {"version": STORM, "missing": str(reason)}
+        return
+    if storm is not None:
+        result["nodes"] += storm.pop("nodes")
+        result["pipes"] += storm.pop("pipes")
+        result["storm"] = storm
 
 
 def _ground(site: _Site) -> Any:

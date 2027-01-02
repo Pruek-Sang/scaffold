@@ -21,7 +21,16 @@
     "src/backend/tests/api/test_rbac.py",
     "src/backend/tests/unit/civil/test_civil_v2_boq_parity.py",
     "src/backend/tests/unit/test_opening_marks.py",
-    "src/backend/tests/unit/test_cad_label_width.py"
+    "src/backend/tests/unit/test_cad_label_width.py",
+    "src/backend/tests/test_automatic_documents.py",
+    "src/backend/tests/unit/test_house_locator.py",
+    "src/backend/tests/unit/test_companion_assumption_and_ref29.py",
+    "src/backend/tests/unit/test_construction_notice.py",
+    "src/backend/tests/unit/test_entry_stairs.py",
+    "src/backend/tests/unit/civil/test_stair_steel_sheets.py",
+    "src/backend/tests/unit/test_entry_elevation.py",
+    "src/backend/tests/unit/test_terrace_guard_alignment.py",
+    "src/backend/tests/unit/civil/test_secondary_beam_clear_spans.py"
   ],
   "full": [
     "src/backend/tests/api/test_hip_pilot.py",
@@ -76,6 +85,7 @@
     "src/backend/tests/unit/civil/test_framing_register.py",
     "src/backend/tests/unit/civil/test_rc_detailing_and_supports.py",
     "src/backend/tests/unit/test_roof_support_register.py",
+    "src/backend/tests/unit/test_engineering_adjudication_and_storm_boq.py",
     "src/backend/tests/unit/test_roof_site_wind.py",
     "src/backend/tests/unit/test_roof_joints_and_ceiling_zones.py",
     "src/backend/tests/unit/test_open_area_details.py",
@@ -91,6 +101,7 @@
     "src/backend/tests/unit/test_furniture_fit.py",
     "src/backend/tests/unit/test_cover_sheet_content.py",
     "src/backend/tests/unit/test_structural_basis_register.py",
+    "src/backend/tests/unit/test_structural_pile_centres.py",
     "src/backend/tests/generators/test_door_window_schedule_generator.py",
     "src/backend/tests/unit/test_section_dimensions.py",
     "src/backend/tests/unit/test_section_cut_model.py",
@@ -159,7 +170,13 @@
     "src/backend/tests/integration/test_phase28i_roof_drainage_delivery.py",
     "src/backend/tests/unit/test_export_and_design_run_responsiveness.py",
     "src/backend/tests/unit/test_list_exports_metadata_query.py",
-    "src/backend/tests/semantic/test_zip_packages.py"
+    "src/backend/tests/semantic/test_zip_packages.py",
+    "src/backend/tests/unit/civil/test_structural_report_basis.py",
+    "src/backend/tests/unit/test_dense_leader_budget.py",
+    "src/backend/tests/unit/test_finish_detail_sheets.py",
+    "src/backend/tests/unit/test_phase28i_semantic_failure_reasons.py",
+    "src/backend/tests/unit/test_power_plan_door_clearance.py",
+    "src/backend/tests/unit/test_sanitary_suction.py"
   ],
   "round": [
     "src/backend/tests/integration/test_phase28h_design_run_roundtrip.py",

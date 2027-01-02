@@ -9,7 +9,7 @@ import {
   fetchDesignRunIdentity,
   packageDownloadError,
 } from "../services/scaffoldApi";
-import { FILTERS } from "./documentsCatalog";
+import { FILTERS, inFilter, STAIR_FILTER } from "./documentsCatalog";
 import { DocumentCard } from "./DocumentCard";
 import {
   DocumentPreviewModal,
@@ -18,6 +18,7 @@ import {
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
+import { StairPanel } from "./StairPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import {
   BatchStoppedError,
@@ -106,6 +107,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     generateAllProgress,
     generateCategoryMutation,
     generateOneMutation,
+    isBackgroundBatch,
     lapin3dMutation,
     packageMutation,
     scheduleQuery,
@@ -208,9 +210,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
             >
               {filter}
               <span aria-hidden="true" className="filter-tally">
-                {filter === "All"
-                  ? documents.length
-                  : documents.filter((d) => d.category === filter).length}
+                {documents.filter((d) => inFilter(d, filter)).length}
               </span>
             </button>
           ))}
@@ -372,6 +372,14 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               </button>
             </p>
           )}
+          {activeFilter === STAIR_FILTER && designRunId && (
+            <StairPanel
+              documents={documents.filter((d) => inFilter(d, STAIR_FILTER))}
+              onOpen={(document, page) =>
+                setPreview({ document, page, state: "loading" })
+              }
+            />
+          )}
           {filteredDocuments.length === 0 && <p role="status">{t.noMatch}</p>}
           {[
             ...new Set(filteredDocuments.map((document) => document.category)),
@@ -421,7 +429,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                       className="rail-filter"
                       data-testid={`generate-category-${category}`}
                       disabled={
-                        generateAllMutation.isPending ||
+                        (generateAllMutation.isPending && !isBackgroundBatch) ||
                         generateCategoryMutation.isPending ||
                         generateOneMutation.isPending
                       }
@@ -451,6 +459,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                       document={document}
                       isGenerating={
                         (generateAllMutation.isPending &&
+                          !isBackgroundBatch &&
                           document.status !== "live" &&
                           document.generateAll !== false) ||
                         (generateCategoryMutation.isPending &&

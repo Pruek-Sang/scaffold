@@ -31,7 +31,7 @@ from app.services.opening_register import (
 )
 from unicodedata import category
 
-from app.services.generators.artifact_render import render_source_time
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_date_label, render_source_time
 from app.services.generators.document_labels import project_label
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from reportlab.lib import colors
@@ -657,12 +657,40 @@ def make_report_page_decorator(
         canvas.setFont(bold, 8.2)
         canvas.setFillColor(INK_SECONDARY)
         canvas.drawRightString(pw - m, 9.5 * mm, f"หน้า {doc.page}")
+        # A row of its own. The status label of a report can say anything, this row cannot.
+        canvas.setFillColor(STATUS_PRELIM_FG)
+        canvas.drawString(m, 5.5 * mm, CONSTRUCTION_NOTICE)
         canvas.restoreState()
 
     return _decorate
 
 
 # ── A3 Engineering Sheet Helpers (IngeTrazo Style) ────────────────────────
+
+
+def _issue_footer(c: Canvas, page_w: float, inset: float, font: str, size: float,
+                  short_ref: str, baseline: float) -> None:
+    """Leave accountable names and registration blank for actual signatures."""
+    fields = "รุ่น ____   ผู้เขียน __________   ผู้ตรวจ __________   ผู้รับรอง __________   เลขใบอนุญาต __________"
+    notice = f"SCAFFOLD PRELIMINARY · NOT FOR CONSTRUCTION — ENGINEER REVIEW REQUIRED · {short_ref}"
+    available = page_w - 2 * inset - 4 * mm
+    if c.stringWidth(notice + fields, font, size) > available:
+        notice = "PRELIMINARY · NOT FOR CONSTRUCTION · ENGINEER REVIEW REQUIRED"
+    if c.stringWidth(notice + fields, font, size) > available:
+        fields = "รุ่น ____   ผู้เขียน ______   ผู้ตรวจ ______   ผู้รับรอง ______   เลขใบอนุญาต ______"
+    if c.stringWidth(notice + fields, font, size) > available:
+        notice = "PRELIMINARY · NOT FOR CONSTRUCTION"
+    c.setFont(font, size)
+    c.setFillColor(INK_MUTED)
+    c.drawString(inset, baseline, notice)
+    c.drawRightString(page_w - inset, baseline, fields)
+
+
+def draw_dated_issue_footer(c: Canvas, page_w: float, inset: float, audit_tag: str, size: float = 7.5) -> None:
+    """Date the custom A2 and A6 frames using the same source clock as the other sheets."""
+    date = render_source_time().strftime("%d %b %Y").upper()
+    ref = f"{short_audit_ref(audit_tag)} · {render_source_date_label()} {date}"
+    _issue_footer(c, page_w, inset, get_pdf_font_name(), size, ref, 5.5 * mm)
 
 
 def draw_ingetrazo_sheet_frame(
@@ -768,13 +796,7 @@ def draw_ingetrazo_sheet_frame(
         c.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.32, disp_val)
 
     # Discreet bottom-left footer outside border
-    c.setFont(reg, 7.5)
-    c.setFillColor(INK_MUTED)
-    c.drawString(
-        inset,
-        5.5 * mm,
-        f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอวิศวกร/สถาปนิกผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_ref}",
-    )
+    _issue_footer(c, page_w, inset, reg, 7.5, short_ref, 5.5 * mm)
 
     c.restoreState()
 
@@ -1228,6 +1250,17 @@ def _draw_fitted_lines(
     return cur_y
 
 
+def _keep_header_room(c: Canvas, left: float, right: float) -> None:
+    """Remember the empty part of this page's header, so that a key plan never covers the sheet title."""
+    setattr(c, "_sheet_header_room", (c.getPageNumber(), left, right))
+
+
+def header_room(c: Canvas) -> tuple[float, float] | None:
+    """The empty part of the header on the current page, or None for a sheet without this header."""
+    page, left, right = getattr(c, "_sheet_header_room", (None, 0.0, 0.0))
+    return (left, right) if page == c.getPageNumber() else None
+
+
 def draw_go_eng_hybrid_sheet_chrome(
     c: Canvas,
     page_w: float,
@@ -1320,6 +1353,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         c.setFont(bold, pill_font)
         c.setFillColor(STATUS_PRELIM_FG)
         c.drawCentredString(pill_x + pill_w / 2.0, pill_y + pill_h * 0.28, pill_txt)
+        _keep_header_room(c, inset + 7.5 * k * mm + c.stringWidth(title_line, bold, typo.sheet_title), pill_x)
 
         # Full-Width Bottom Title Strip (42*k mm tall across full inner width)
         inner_w = page_w - 2.0 * inset
@@ -1491,6 +1525,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         while len(title_line) > 8 and c.stringWidth(title_line, bold, typo.sheet_title) > max_tw:
             title_line = title_line[:-2] + "…"
         c.drawString(inset + 7.5 * k * mm, header_y + header_h * 0.34, title_line)
+        _keep_header_room(c, inset + 7.5 * k * mm + c.stringWidth(title_line, bold, typo.sheet_title), main_right)
 
         # Right Vertical Sidebar container
         c.setFillColor(colors.white)
@@ -1618,13 +1653,7 @@ def draw_go_eng_hybrid_sheet_chrome(
             panel_rect = (body_x + body_w, body_y, 0.0, body_h)
 
     # Discreet bottom-left footer outside border (>= min_label = 10*k pt, strictly inside page!)
-    c.setFont(reg, typo.min_label)
-    c.setFillColor(INK_MUTED)
-    c.drawString(
-        inset,
-        3.2 * mm,
-        f"SCAFFOLD PRELIMINARY · NOT FOR CONSTRUCTION — ENGINEER REVIEW REQUIRED · {short_ref}",
-    )
+    _issue_footer(c, page_w, inset, reg, typo.min_label, short_ref, 4.5 * mm)
 
     c.restoreState()
     return plan_rect, panel_rect, typo

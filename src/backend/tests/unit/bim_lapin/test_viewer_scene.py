@@ -6,6 +6,8 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.bim_lapin import _plan_response, _viewer_response, get_bim_scene
+from app.services.calculators.eave_board import eave_board, follows_design
+from app.services.calculators.entry_stair import entry_basis, entry_flight, read_basis
 
 
 @pytest.mark.asyncio
@@ -316,6 +318,9 @@ def test_cp1_muji_architectural_geometry_left_and_right(monkeypatch) -> None:
     import math
     from functools import partial
 
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
     from app.services.bim_lapin import compile_bim_3d_scene, render_ifc4_step
     from app.services.bim_lapin.preview_renderer import render_scene_preview_png
     from app.services.calculators.roof_geometry import (
@@ -485,6 +490,44 @@ def test_cp1_muji_architectural_geometry_left_and_right(monkeypatch) -> None:
             assert post["center_m"][0] < entry["center_m"][0]
         else:
             assert post["center_m"][0] > entry["center_m"][0]
+        # A new Run hangs every eave board at the designed level, and the entry board stops where the eave board starts.
+        ruled = compile_bim_3d_scene(
+            design_run_id="00000000-0000-0000-0000-000000000999", project_name="MUJI CP1 Test", project_code="MUJI",
+            spec_id="00000000-0000-0000-0000-000000000888", input_snapshot={**snapshot, "eave_board_rule": "roof_design/1"},
+        )
+        before = {sf["id"]: sf for sf in scene["roof_soffit"]}
+        boards = {sf["id"]: sf for sf in ruled["roof_soffit"] if not sf["id"].startswith("soffit-carport")}
+        level = eave_board({"solved_geometry": r1_solved, "edge_trim": r1_trim})["level_mm"] / 1000
+        assert level == pytest.approx(r1_solved["eave_elevation_mm"] / 1000 - 0.2)
+        assert {sf["z_bottom_m"] for sf in boards.values()} == {round(level, 4)}
+        assert all(sf["z_bottom_m"] - level > 0.12 for key, sf in before.items() if key in boards)
+        entry_shape = Polygon(boards.pop("soffit-porch-recess-op-entry")["exterior_m"])
+        eaves = unary_union([Polygon(sf["exterior_m"]) for sf in boards.values()])
+        assert Polygon(before["soffit-porch-recess-op-entry"]["exterior_m"]).intersection(eaves).area > 0.5
+        assert entry_shape.intersection(eaves).area < 1e-6 and entry_shape.distance(eaves) < 1e-6
+        old_x = [p[0] for p in before["soffit-porch-recess-op-entry"]["exterior_m"]]
+        # From the wall face to the building outline, as wide as the way between the side walls.
+        assert entry_shape.area == pytest.approx((max(old_x) - min(old_x)) * (0.6 - wall_m / 2))
+        # The verge boards follow the roof slope at the same drop. Seen from below, all boards fill the billed outline once.
+        verges = [sf for sf in ruled["roof_soffit"] if sf["id"].startswith("soffit-verge")]
+        assert len(verges) == 4 and not any(sf["id"].startswith("soffit-verge") for sf in scene["roof_soffit"])
+        billed = eave_board({"solved_geometry": r1_solved, "edge_trim": r1_trim})["ring"].area / 1e6
+        assert eaves.area == pytest.approx(billed, abs=0.01)
+        assert sum(Polygon(sf["exterior_m"]).area for sf in boards.values()) == pytest.approx(billed, abs=0.01)
+        for sf in verges:
+            assert "ASSUMED" in sf["description"]
+            for x, y, z in sf["vertices_wcs_m"]:
+                run_in = min(y - r1_solved["boundary_mm"][0][1] / 1000, r1_solved["boundary_mm"][2][1] / 1000 - y)
+                assert z == pytest.approx(level + run_in * math.tan(math.radians(30)), abs=1e-3)
+        ruled_step = render_ifc4_step(ruled)
+        assert ruled_step.count("ASSUMED closed verge soffit") == 4
+        assert render_scene_preview_png(ruled)
+        porch = {p["id"]: p for p in ruled["entry_porch"]}
+        top = porch["porch-post-op-entry"]["z_bottom_m"] + porch["porch-post-op-entry"]["height_m"]
+        assert top == pytest.approx(level, abs=1e-4)
+        assert all(f["z_bottom_m"] < level < f["z_bottom_m"] + f["height_m"] for f in ruled["roof_fascia"])
+        with pytest.raises(ValueError, match="eave board rule"):
+            follows_design({"eave_board_rule": "other"})
         # 5. Clay solid geometry preview, IFC4 STEP, and single Viewer3D JSON all consume the same scene
         clay = render_scene_preview_png(scene, mode="clay_solid", width=320, height=200, supersample=1, show_site=False)
         assert clay.startswith(b"\x89PNG\r\n\x1a\n")
@@ -568,6 +611,36 @@ def test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfac
     assert wall_ranges[0]["start"] == 0
     assert wall_ranges[1]["start"] == wall_ranges[0]["count"]
     assert sum(r["count"] for r in wall_ranges) == len(wall_coords) // 9
+
+
+def test_viewer_names_each_stair_part_with_the_code_on_the_drawings() -> None:
+    import json
+
+    from app.services.bim_lapin import compile_bim_3d_scene
+    from app.services.bim_lapin.preview_renderer import _build_scene_mesh
+    from app.services.calculators.stair_components import stair_part_codes
+    from tests.unit.test_stair_details import _house
+
+    house = _house()
+    for opening in house["openings"]:
+        opening["opening_type"] = "window" if opening["id"] == "window" else "opening"
+    scene = compile_bim_3d_scene(
+        design_run_id="00000000-0000-0000-0000-000000000999", project_name="Stair", project_code="ST",
+        spec_id="00000000-0000-0000-0000-000000000888", input_snapshot={"architecture_geometry": house},
+    )
+    scene["stair_codes"] = stair_part_codes(house, scene)
+    body = json.loads(bytes(_viewer_response(scene, UUID(int=9)).body))
+    shown = {r["id"] for rows in body["element_ranges"].values() for r in rows if r["category"] == "stair"}
+    marks = {key: body["part_marks"][key]["mark"] for key in shown}
+    assert {"ST1-FLIGHT-1", "ST1-FLIGHT-2", "ST1-LANDING-TURN", "ST1-FLIGHT-1-RAIL"} <= set(marks.values())
+    assert len(set(marks.values())) == len(shown) and "shaft" not in shown
+    # The printed pictures keep the stair as one part, with the same faces.
+    whole: dict[int, dict[str, str | None]] = {}
+    parts: dict[int, dict[str, str | None]] = {}
+    first, _ = _build_scene_mesh(scene, mode="cover_shaded", element_meta_out=whole)
+    second, _ = _build_scene_mesh(scene, mode="cover_shaded", element_meta_out=parts, stair_parts=True)
+    assert {m["id"] for m in whole.values() if m["category"] == "stair"} == {"shaft"}
+    assert [t[3:] for t in first] == [t[3:] for t in second]
 
 
 def test_cp1_r03_declared_l_hip_roof_solver_and_negative_guards() -> None:
@@ -844,3 +917,44 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
     body = json.loads(bytes(_viewer_response(hip_scene, UUID(int=11)).body))
     glass_ids = {r["id"] for r in body["element_ranges"].get("glass", [])}
     assert "op-hip-balcony" in glass_ids and "op-hip-f2-win" in glass_ids
+
+    # 3. A new Run freezes its levels. Every step then stands on the ground and has the same rise.
+    canopy_snap = {"architecture_geometry": muji_snap["architecture_geometry"]}
+    hip_floor = min(f["level_z_m"] for f in hip_snap["architecture_geometry"]["floors"])
+    for snap, floor_m, drop_m in ((muji_snap, 0.5, 0.02), (canopy_snap, 0.5, 0.0), (hip_snap, hip_floor, 0.0)):
+        for height_m, steps in ((0.5, 2), (0.15, 0), (0.02, 0), (1.0, 5)):
+            ground = round(floor_m - height_m, 4)
+            scene = compile_bim_3d_scene(
+                design_run_id="00000000-0000-0000-0000-000000000905", project_name="Entry", project_code="E",
+                spec_id="00000000-0000-0000-0000-000000000906",
+                input_snapshot={**snap, "entry_stair": {**entry_basis(floor_m), "ground_level_m": ground}},
+            )
+            assert scene["ground_level_m"] == ground == scene["site_pad"]["z_top_m"]
+            (platform,) = [p for p in scene["entry_porch"] if p["id"].startswith("porch-slab-")]
+            top = platform["z_bottom_m"] + platform["height_m"]
+            assert top == pytest.approx(floor_m - drop_m) and platform["z_bottom_m"] <= ground
+            tops = [top]
+            for step in (p for p in scene["entry_porch"] if p["id"].startswith("porch-step-")):
+                assert step["z_bottom_m"] == ground
+                tops.append(step["z_bottom_m"] + step["height_m"])
+            assert len(tops) == steps + 1, (height_m, tops)
+            rises = [high - low for high, low in zip(tops, [*tops[1:], ground])]
+            assert rises == pytest.approx([(height_m - drop_m) / (steps + 1)] * (steps + 1), abs=2e-4)
+            assert max(rises) <= 0.175 + 1e-6
+
+
+def test_entry_levels_name_their_source_and_refuse_a_wrong_order() -> None:
+    filled = {"site": {"datum": "WCS_FILLED_GROUND"}}
+    assert (entry_basis(0.5, filled)["ground_level_m"], entry_basis(0.5, filled)["ground_source"]) == (
+        0.0, "house_draft_filled_ground")
+    assert (entry_basis(0.0)["ground_level_m"], entry_basis(0.0)["ground_source"]) == (-0.15, "assumed_ground")
+    level = entry_basis(0.0, filled)
+    assert entry_flight(level, 0.0).riser_count == 0 and entry_flight(level, 0.0).step_tops_m == []
+    assert entry_flight(level, 0.48).step_tops_m == [0.32, 0.16]
+    with pytest.raises(ValueError, match="below"):
+        entry_flight(level, -0.2)
+    with pytest.raises(ValueError, match="finite"):
+        entry_basis(float("nan"))
+    with pytest.raises(ValueError, match="Unknown"):
+        read_basis({"entry_stair": {"rule": "other"}})
+    assert read_basis({}) is None

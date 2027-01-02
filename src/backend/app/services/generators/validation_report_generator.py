@@ -10,7 +10,13 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
+from app.services.calculators.engineering_adjudication_register import (
+    ADJUDICATION_HEADERS, CROSS_FILE_HEADERS, adjudication_table_rows, build_cross_file_reconciliation,
+    build_engineer_adjudication_packets, cross_file_table_rows,
+)
+from app.services.calculators.roof_uplift_review import canopy_uplift_rows, uplift_review_items
 from app.services.calculators.structural_document import foundation_failures
+from app.services.calculators.sway_review import lateral_verdict, lateral_verdict_text
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -66,6 +72,7 @@ _DOCUMENT_SCOPE = {
     "A-00": "ปก สารบัญ สัญลักษณ์ และภาพสี่มุม",
     "A-11": "ขนาดบาน การยึด และรายละเอียดบันได",
     "A-12": "ภาพตัดจากแบบจำลองรอบนี้",
+    "ASSUMPTION-REGISTER": "ค่าสมมติ ที่มาของราคา และสิ่งที่แทนค่าได้",
     "A-24": "ระยะเสาเอ็นและทับหลังรอบช่องเปิด",
     "A3": "ชนิด ขนาด และจำนวนประตู",
     "A4": "ชนิด ขนาด และจำนวนหน้าต่าง",
@@ -96,6 +103,27 @@ _DOCUMENT_SCOPE = {
 }
 
 HEADING_ROOM = 45 * mm  # A section heading starts a new page unless the head and first row of its table fit too.
+
+
+def _current_civil_note(rule: str, civil_v2: dict[str, Any]) -> str:
+    """Reconcile historical assumptions with the frozen placement without dropping checks."""
+    loads = civil_v2.get("equipment_loads") or {}
+    units = (loads.get("hvac") or {}).get("units") or []
+    if rule.startswith("HVAC outdoor unit roof load ") and units and all(
+        u.get("placement") == "ground_bracket" for u in units
+    ):
+        return "คอยล์ร้อนตั้งบนฐานที่พื้น · ตรวจน้ำหนักและจุดรองรับที่ฐานแยกตาม V2"
+    tank = loads.get("water_tank") or {}
+    if rule.startswith("Water tank load ") and tank.get("placement") == "ground_pad":
+        return rule.split(" — ")[0] + " · ถังตั้งบนพื้น ตรวจฐานรับน้ำหนักถังเต็มตาม V2"
+    pads = civil_v2.get("foundations") or []
+    if pads and rule.startswith(("Preliminary foundation bearing at ", "Preliminary foundation source alignment: ")):
+        caps = sum(pad.get("foundation_type") == "pile_cap" for pad in pads)
+        return (f"ฐานราก V2 รวม {len(pads)} ฐาน บนเสาเข็ม {caps} ฐาน · "
+                "ตรวจผลสำรวจดิน แรงรายฐาน กำลังรับน้ำหนัก เหล็กเสริมและการทรุดตัวตาม C4 และ STR-CALC")
+    if pads and rule.startswith("Draft grade-beam bearing screen: "):
+        return "V1 เปรียบเทียบเท่านั้น · " + rule + " · ใช้ผลรายฐาน V2 ใน C4 และ STR-CALC"
+    return rule
 
 
 class ValidationReportGenerator(BaseGenerator):
@@ -152,6 +180,8 @@ class ValidationReportGenerator(BaseGenerator):
                                 outcome = "FAIL" if rule.startswith("RCD violation (") else "WARNING"
                             else:
                                 outcome = "INFO"
+                        if discipline.lower() == "civil" and outcome.upper() == "INFO":
+                            rule = _current_civil_note(rule, data.get("civil_v2") or {})
                         key = (discipline.upper(), rule.strip())
                         if key in seen_warnings:
                             continue
@@ -187,6 +217,14 @@ class ValidationReportGenerator(BaseGenerator):
                     *(["Civil", f"ฐานราก {code} ไม่ผ่าน: {', '.join(reasons)}", "FAIL"] for code, reasons in failures.items()),
                 ]
             )
+            lateral = (civil_data.get("civil_v2") or {}).get("lateral_analysis")
+            if lateral:
+                outcome = {True: "PASS", False: "FAIL", None: "WARNING"}[lateral_verdict(lateral)["passed"]]
+                rule_outcomes.append(["Civil", f"แรงด้านข้างและการเซ {lateral_verdict_text(lateral)}", outcome])
+        geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
+        ancillary = geometry.get("ancillary_geometry") or {}
+        uplift_items = uplift_review_items(ancillary)
+        rule_outcomes.extend(["Civil", f"{item[0]} {item[1]}", "WARNING"] for item in uplift_items)
         sanitary_data = input_data.calc_results.get("sanitary", {})
         if isinstance(sanitary_data, dict):
             rule_outcomes.extend(
@@ -337,8 +375,14 @@ class ValidationReportGenerator(BaseGenerator):
         )
         story.append(Spacer(1, 5 * mm))
 
+        compared = ("ใบนี้เทียบเฉพาะแรงยกคานริมโรงรถระหว่าง A7 กับจุดต่อใน STR-CALC จากค่าใน Run ไม่ได้เปรียบเทียบตัวเลขอื่นข้ามไฟล์ "
+                    if canopy_uplift_rows(ancillary) else "ใบนี้ไม่ได้เปรียบเทียบตัวเลขข้ามไฟล์ ")
+        structural = civil_data.get("civil_v2") if isinstance(civil_data, dict) else None
+        reviewed = isinstance(structural, dict) and bool(structural.get("profile") and structural.get("framing"))
+        if reviewed:
+            compared = "ข้อ 3.2 เทียบค่าข้ามไฟล์เฉพาะเจ็ดเรื่องที่ระบุ ช่องที่ขึ้นว่าตรวจไม่ได้ไม่นับว่าผ่าน "
         story.append(Paragraph(
-            "ทุกแผ่นอ่านจาก Run เดียวกัน ใบนี้ไม่ได้เปรียบเทียบตัวเลขข้ามไฟล์ "
+            f"ทุกแผ่นอ่านจาก Run เดียวกัน {compared}"
             "และผ่านเกณฑ์หมายถึงมีผลคำนวณครบ ไม่ใช่การรับรองของวิศวกร",
             styles["muted"],
         ))
@@ -351,12 +395,30 @@ class ValidationReportGenerator(BaseGenerator):
             story.append(
                 build_fullwidth_table(
                     PENDING_HEADERS,
-                    pending_rows(civil_v2, register),
+                    [*pending_rows(civil_v2, register), *uplift_items],
                     col_ratios=[26, 42, 32],
                     alignments=["LEFT", "LEFT", "LEFT"],
                     styles=styles,
                 )
             )
+            story.append(Spacer(1, 5 * mm))
+
+        if reviewed:
+            story.append(CondPageBreak(HEADING_ROOM))
+            story.append(Paragraph("3.2 เทียบค่าข้ามไฟล์ (Cross-File Comparison)", styles["h1"]))
+            story.append(build_fullwidth_table(
+                CROSS_FILE_HEADERS, cross_file_table_rows(
+                    build_cross_file_reconciliation(input_data, input_data.issued_files)),
+                col_ratios=[13, 16, 18, 15, 16, 22], alignments=["LEFT"] * 6, styles=styles,
+            ))
+            story.append(Spacer(1, 5 * mm))
+            story.append(CondPageBreak(HEADING_ROOM))
+            story.append(Paragraph("3.3 รายการที่วิศวกรต้องตัดสิน (Engineer Decisions)", styles["h1"]))
+            story.append(build_fullwidth_table(
+                ADJUDICATION_HEADERS, adjudication_table_rows(build_engineer_adjudication_packets(input_data)),
+                col_ratios=[12, 18, 28, 24, 18], alignments=["LEFT"] * 5, styles=styles,
+            ))
+            story.append(Paragraph("ทุกข้อคง HOLD จนวิศวกรลงคำตัดสิน ระบบไม่เลือกค่าแทน", styles["muted"]))
             story.append(Spacer(1, 5 * mm))
 
         # ── 4. Design Standards Cited ────────────────────────────────────

@@ -15,6 +15,8 @@ class ArtifactRender:
     export_id: UUID
 
 
+# No document of this program is released for construction. Every PDF page and every workbook sheet says so.
+CONSTRUCTION_NOTICE = "PRELIMINARY / NOT FOR CONSTRUCTION"
 current_artifact_render: ContextVar[ArtifactRender | None] = ContextVar("current_artifact_render", default=None)
 
 

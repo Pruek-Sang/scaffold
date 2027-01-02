@@ -165,6 +165,27 @@ def _box_triangles(
     return out
 
 
+def _sloped_prism_triangles(
+    verts: list[list[float]], thickness_m: float,
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """A sloped plate given by its underside, with plumb edges."""
+    pts_xy = [(float(v[0]), float(v[1])) for v in verts]
+    n_v = len(verts)
+    area2 = sum(pts_xy[i][0] * pts_xy[(i + 1) % n_v][1] - pts_xy[(i + 1) % n_v][0] * pts_xy[i][1] for i in range(n_v))
+    ordered_v = list(verts) if area2 >= 0 else list(reversed(verts))
+    bot = [np.array([float(v[0]), float(v[1]), float(v[2])], dtype=np.float64) for v in ordered_v]
+    top = [np.array([float(v[0]), float(v[1]), float(v[2]) + thickness_m], dtype=np.float64) for v in ordered_v]
+    tris: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for ia, ib, ic in _triangulate_polygon_2d([(float(v[0]), float(v[1])) for v in ordered_v]):
+        tris.append((top[ia], top[ib], top[ic]))
+        tris.append((bot[ia], bot[ic], bot[ib]))
+    for i in range(n_v):
+        j = (i + 1) % n_v
+        tris.append((bot[i], bot[j], top[j]))
+        tris.append((bot[i], top[j], top[i]))
+    return tris
+
+
 def _extruded_poly_z_triangles(
     poly_xy: list[list[float]], z0: float, hz: float
 ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
@@ -321,8 +342,12 @@ def _build_scene_mesh(
     show_site: bool = True,
     show_furniture: bool = True,
     element_meta_out: dict[int, dict[str, str | None]] | None = None,
+    stair_parts: bool = False,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], np.ndarray]:
-    """Convert compiled `scaffold.bim_3d_scene/1` into list of `(v0, v1, v2, style_key, alpha, obj_id)`."""
+    """Convert compiled `scaffold.bim_3d_scene/1` into list of `(v0, v1, v2, style_key, alpha, obj_id)`.
+
+    ``stair_parts`` names each flight, landing and rail in ``element_meta_out`` instead of the whole stair.
+    """
     tris: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
     obj_id = 1
     current_meta: dict[str, str | None] = {"id": None, "category": None, "floor_id": None}
@@ -360,8 +385,11 @@ def _build_scene_mesh(
 
     # ── Stairs (always included, or isolated when only_stairs=True) ────────
     for st_idx, st in enumerate(scene.get("stairs") or [], start=1):
-        _set_meta(st.get("id") or f"stair-{st_idx}", "stair", st.get("floor_id"))
+        stair_id = st.get("id") or f"stair-{st_idx}"
+        _set_meta(stair_id, "stair", st.get("floor_id"))
         for flt in st.get("flights") or []:
+            if stair_parts:
+                _set_meta(flt.get("id") or stair_id, "stair", st.get("floor_id"))
             waist = flt.get("waist")
             waists = flt.get("waist_segments", [waist] if waist else [])
             for part in waists:
@@ -385,6 +413,8 @@ def _build_scene_mesh(
                     if cz:
                         _emit(_extruded_poly_z_triangles(step["polygon_m"], cz[0], cz[1]), "stair")
         for ld in st.get("landings") or []:
+            if stair_parts:
+                _set_meta(ld.get("id") or stair_id, "stair", st.get("floor_id"))
             z0 = float(ld["z_top_m"]) - float(ld["thickness_m"])
             cz = _clip_stair_z(z0, float(ld["thickness_m"]))
             if cz:
@@ -392,6 +422,8 @@ def _build_scene_mesh(
         for rl in st.get("railings") or []:
             from app.services.bim_lapin.stair_guard import guard_members
 
+            if stair_parts:
+                _set_meta(rl.get("id") or stair_id, "stair", st.get("floor_id"))
             posts, bars = guard_members(rl)
             for post in posts:
                 px, py, pz = post["origin_m"]
@@ -613,23 +645,7 @@ def _build_scene_mesh(
             _set_meta(rp.get("id"), "roof", rp.get("floor_id"))
             verts = rp.get("vertices_wcs_m")
             if verts and len(verts) >= 3:
-                th = float(rp.get("thickness_m", 0.12))
-                pts_xy = [(float(v[0]), float(v[1])) for v in verts]
-                area2 = sum(pts_xy[i][0] * pts_xy[(i + 1) % len(pts_xy)][1] - pts_xy[(i + 1) % len(pts_xy)][0] * pts_xy[i][1] for i in range(len(pts_xy)))
-                ordered_v = list(verts) if area2 >= 0 else list(reversed(verts))
-                ordered_xy = [(float(v[0]), float(v[1])) for v in ordered_v]
-                bot = [np.array([float(v[0]), float(v[1]), float(v[2])], dtype=np.float64) for v in ordered_v]
-                top = [np.array([float(v[0]), float(v[1]), float(v[2]) + th], dtype=np.float64) for v in ordered_v]
-                r_tris: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
-                for ia, ib, ic in _triangulate_polygon_2d(ordered_xy):
-                    r_tris.append((top[ia], top[ib], top[ic]))
-                    r_tris.append((bot[ia], bot[ic], bot[ib]))
-                n_v = len(ordered_v)
-                for i in range(n_v):
-                    j = (i + 1) % n_v
-                    r_tris.append((bot[i], bot[j], top[j]))
-                    r_tris.append((bot[i], top[j], top[i]))
-                _emit(r_tris, "roof")
+                _emit(_sloped_prism_triangles(verts, float(rp.get("thickness_m", 0.12))), "roof")
             elif len(rp.get("polygon_m") or []) >= 3:
                 _emit(_extruded_poly_z_triangles(rp["polygon_m"], float(rp["eave_z_m"]), float(rp.get("thickness_m", 0.15))), "roof")
         for part in scene.get("roof_details") or []:
@@ -661,6 +677,9 @@ def _build_scene_mesh(
                 _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, float(fas["z_bottom_m"]), flen + 0.03, float(fas["thickness_m"]), float(fas["height_m"]), (ex - sx) / flen, (ey - sy) / flen), "frame")
         for sof in scene.get("roof_soffit") or []:
             _set_meta(sof.get("id"), "roof_soffit", sof.get("floor_id"))
+            if sof.get("vertices_wcs_m"):
+                _emit(_sloped_prism_triangles(sof["vertices_wcs_m"], float(sof["thickness_m"])), "soffit")
+                continue
             holes = sof.get("holes_m") or []
             if holes:
                 sof_poly = Polygon(sof["exterior_m"], holes)
@@ -691,6 +710,18 @@ def _build_scene_mesh(
 PILE_STUB_M = 0.70
 
 
+def _pile_triangles(pile: dict[str, Any]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Use the same schematic depth in sections and coordination drawings."""
+    shown = PILE_STUB_M if pile.get("length_requires_geotechnical_input") else float(pile["length_m"])
+    if pile.get("shape") == "circular":
+        radius = float(pile["diameter_m"]) / 2
+        ring = [[pile["x_m"] + radius * math.cos(angle), pile["y_m"] + radius * math.sin(angle)]
+                for angle in (math.tau * i / 16 for i in range(16))]
+        return _extruded_poly_z_triangles(ring, pile["top_z_m"] - shown, shown)
+    return _box_triangles(pile["x_m"], pile["y_m"], pile["top_z_m"] - shown,
+                          pile["diameter_m"], pile["diameter_m"], shown)
+
+
 def _ground_beams(scene: dict[str, Any]) -> list[dict[str, Any]]:
     ground = min((float(storey["elevation_m"]) for storey in scene.get("storeys") or []), default=0.0)
     return [beam for beam in scene.get("beams") or [] if float(beam["top_z_m"]) < ground]
@@ -718,9 +749,7 @@ def _structure_mesh(
         solids.append(("pedestal", str(pier["label"]), "footing", _box_triangles(
             pier["x_m"], pier["y_m"], pier["z_bottom_m"], pier["width_m"], pier["depth_m"], pier["height_m"])))
     for pile in scene.get("piles") or []:
-        shown = PILE_STUB_M if pile.get("length_requires_geotechnical_input") else float(pile["length_m"])
-        solids.append(("pile", str(pile["id"]), "footing", _box_triangles(
-            pile["x_m"], pile["y_m"], pile["top_z_m"] - shown, pile["diameter_m"], pile["diameter_m"], shown)))
+        solids.append(("pile", str(pile["id"]), "footing", _pile_triangles(pile)))
     for board in scene.get("ceilings") or []:
         thickness = float(board["thickness_m"])
         # Historical roof closures supply the slab outline but no finish specification.
@@ -806,7 +835,7 @@ def _coordination_overlay(
         for pipe in layers.get("site_routes", []):
             coords = [pixel(p) for p in pipe["points"]]
             draw.line(coords, "#ffffff", 5 * unit, joint="curve")
-            draw.line(coords, {"supply": "#0874ca", "vent": "#7a4a2b"}.get(pipe["system"], "#008379"), 3 * unit, joint="curve")
+            draw.line(coords, {"supply": "#0874ca", "vent": "#7a4a2b", "storm": "#5b6fb5"}.get(pipe["system"], "#008379"), 3 * unit, joint="curve")
         label = f"XYZ {len(layers['xyz'])}    XY ONLY {len(layers['xy'])}    MISSING Z {layers['missing_z']}"
     else:
         count = missing = 0
@@ -950,7 +979,11 @@ def render_scene_preview_png(
         if coordination_view not in COORDINATION_VIEWS:
             raise ValueError("Unknown coordination view")
         if coordination_view == "subgrade":
-            palette = {**palette, "footing": (.10, .48, .59), "ground_beam": (.45, .72, .78)}
+            palette = {**palette, "footing": (.10, .48, .59), "ground_beam": (.45, .72, .78),
+                       "pile": (.14, .30, .64)}
+            for idx, pile in enumerate(scene.get("piles") or [], 1):
+                for a, b, c in _pile_triangles(pile):
+                    tris.append((a, b, c, "pile", 1.0, -idx-30000))
             for idx, beam in enumerate(_ground_beams(scene), 1):
                 for a, b, c in _beam_triangles(beam):
                     tris.append((a, b, c, "ground_beam", 1.0, -idx-20000))

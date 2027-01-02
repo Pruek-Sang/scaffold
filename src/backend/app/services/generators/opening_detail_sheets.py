@@ -388,6 +388,14 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
             "posts": sum(r["lintel"]["posts"] for r in made),
             "concrete_m3": round(sum(r["lintel"]["concrete_m3"] for r in made), 3),
             "steel_kg": round(sum(r["lintel"]["steel_kg"] for r in made), 1)}
+        if not made:
+            detail_panel(c, side, typo, [{
+                "section_title": "ทับหลังแยกจากคาน", "headers": ("รายการ", "จำนวน"),
+                "col_ratios": (0.62, 0.38), "rows": [("ทับหลัง", "0"), ("เสาเอ็น", "0")],
+            }], ["ชั้นนี้ไม่มีทับหลังแยกจากคาน ตรวจหัวช่องและคานบนตามเลขช่องในตาราง"])
+            pages.append({"page": page, "floor": floor, "totals": totals, "openings": [
+                {key: r[key] for key in ("id", "number", "over", "sides", "lintel")} for r in here]})
+            continue
         wind_kpa = made[0]["lintel"]["wind_kpa"]
         kinds: dict[str, tuple[Row, list[Row]]] = {}
         for r in made:

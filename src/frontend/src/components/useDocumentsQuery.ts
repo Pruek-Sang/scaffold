@@ -15,6 +15,7 @@ import {
   fetchDesignRunExports,
   fetchExportBatchStatus,
   fetchProjectSchedule,
+  fetchRunExportBatches,
   generateAllDesignRunExports,
   generateDesignRunExport,
   type ExportRead,
@@ -25,6 +26,7 @@ import {
   GENERATE_ALL_CODES,
   downloadBlob,
   hasDownloadableExport,
+  inFilter,
 } from "./documentsCatalog";
 import { revisionText } from "./revisionLabels";
 
@@ -41,7 +43,7 @@ const GENERATE_BATCH_POLL_ATTEMPTS =
       BATCH_SLOW_INTERVAL_MS,
   );
 
-type TrackedBatch = { id: string; count: number };
+type TrackedBatch = { id: string; count: number; background?: boolean };
 class TerminalBatchError extends Error {}
 
 /** The batch ended, and the server named no single document as the cause. */
@@ -507,12 +509,32 @@ export function useDocumentsQuery(
     };
     tracking.current = scope;
     const key = batchKey(projectId, designRunId);
-    // Defer recovery so Strict Mode's setup/cleanup probe cannot start a poll.
-    const timer = window.setTimeout(() => {
-      const accepted = readBatch(key);
+    async function follow() {
+      let accepted = readBatch(key);
+      if (!accepted) {
+        const [batch] = await fetchRunExportBatches(
+          scope.run,
+          scope.controller.signal,
+        );
+        // A request for a few documents is shorter than the whole set.
+        if (
+          batch?.status === "processing" &&
+          batch.document_count >= GENERATE_ALL_CODES.length
+        )
+          accepted = {
+            id: batch.batch_id,
+            count: batch.document_count,
+            background: true,
+          };
+      }
       if (!scope.controller.signal.aborted && !scope.busy && accepted) {
         resumeBatch(accepted);
       }
+    }
+    // Defer recovery so Strict Mode's setup/cleanup probe cannot start a poll.
+    const timer = window.setTimeout(() => {
+      // Without an answer the page still lists the finished files.
+      follow().catch(() => undefined);
     }, 0);
     return () => {
       window.clearTimeout(timer);
@@ -636,8 +658,7 @@ export function useDocumentsQuery(
     return buildDocuments(exportsQuery.data ?? [], context);
   }, [exportsQuery.data, scheduleQuery.data, projectId, explicitRunId]);
   const filteredDocuments = documents.filter((document) => {
-    const matchesFilter =
-      activeFilter === "All" || document.category === activeFilter;
+    const matchesFilter = inFilter(document, activeFilter);
     const needle = search.trim().toLowerCase();
     const matchesSearch =
       !needle ||
@@ -645,6 +666,10 @@ export function useDocumentsQuery(
       document.code.toLowerCase().includes(needle);
     return matchesFilter && matchesSearch;
   });
+
+  const isBackgroundBatch =
+    generateAllMutation.isPending &&
+    Boolean(generateAllMutation.variables?.background);
 
   return {
     activeCategoryCodes,
@@ -659,6 +684,7 @@ export function useDocumentsQuery(
     generateAllProgress,
     generateCategoryMutation,
     generateOneMutation,
+    isBackgroundBatch,
     lapin3dMutation,
     packageMutation,
     scheduleQuery,

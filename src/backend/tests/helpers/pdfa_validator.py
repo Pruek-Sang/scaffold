@@ -13,7 +13,9 @@ VERAPDF_VERSION = "1.30.4"
 PDFA_PROFILE = "PDF/A-2b validation profile"
 
 
-def validate_pdfa_file(path: Path) -> dict[str, object]:
+def validate_pdfa_file(path: Path, part: int = 2) -> dict[str, object]:
+    """Part 3 is for a document that carries a data file. Every other document stays part 2."""
+    profile = PDFA_PROFILE.replace("2b", f"{part}b")
     content = path.read_bytes()
     digest = sha256(content).hexdigest()
     assert content.startswith(b"%PDF-"), f"PDFA_INVALID_MAGIC:{path.name}:{digest}"
@@ -24,7 +26,7 @@ def validate_pdfa_file(path: Path) -> dict[str, object]:
     env = dict(os.environ)
     env["JAVA_OPTS"] = env.get("JAVA_OPTS", "") + " -Duser.language=en -Duser.country=US"
     result = subprocess.run(
-        [str(tool), "--format", "xml", "--flavour", "2b", str(path.resolve())],
+        [str(tool), "--format", "xml", "--flavour", f"{part}b", str(path.resolve())],
         capture_output=True, text=True, encoding="utf-8", errors="strict", env=env,
         timeout=180, check=False,
     )
@@ -43,7 +45,7 @@ def validate_pdfa_file(path: Path) -> dict[str, object]:
     assert int(item.attrib["size"]) == len(content) and Path(item.findtext("name", "")).resolve() == path.resolve(), (
         "PDFA_WRONG_ARTIFACT", item.attrib, item.findtext("name"), str(path.resolve()))
     validation, = job.findall("validationReport")
-    assert validation.attrib["profileName"] == PDFA_PROFILE, ("PDFA_WRONG_PROFILE", validation.attrib)
+    assert validation.attrib["profileName"] == profile, ("PDFA_WRONG_PROFILE", validation.attrib)
     details, = validation.findall("details")
     rules = [{"clause": rule.attrib["clause"], "test": rule.attrib["testNumber"],
               "failed_checks": rule.attrib["failedChecks"],
@@ -51,7 +53,7 @@ def validate_pdfa_file(path: Path) -> dict[str, object]:
               "cause": rule.findtext("./check/errorMessage")}
              for rule in details.findall("rule[@status='failed']")]
     info = {"file": path.name, "sha256": digest, "validator": VERAPDF_VERSION,
-            "profile": PDFA_PROFILE, "exit_code": result.returncode,
+            "profile": profile, "exit_code": result.returncode,
             "failed_rules": rules, "report": str(report_path)}
     assert result.returncode == 0 and validation.attrib["isCompliant"] == "true" and (
         details.attrib["failedRules"] == "0" and details.attrib["failedChecks"] == "0"

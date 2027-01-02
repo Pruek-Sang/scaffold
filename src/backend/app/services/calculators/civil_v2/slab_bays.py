@@ -23,6 +23,12 @@ _BAY_RESULTS = (
 )
 
 
+def _demand(row: Row) -> tuple[bool, float, float]:
+    """When minimum steel ties, keep the moments of the more demanding span."""
+    return (not row["passed"], float(row["as_req_mm2_m"]),
+            max(abs(row["mu_pos_knm_m"]), abs(row["mu_neg_knm_m"])))
+
+
 def in_floor(beam: Row) -> bool:
     """A half landing beam lies between two storeys and carries no floor slab."""
     return beam.get("role") != "half landing"
@@ -134,8 +140,8 @@ def design_slabs_for_bays(slabs: list[Row], framing: Row, geometry: Row, profile
         room = design_rc_slab_panel({**sources[code], "thickness_m": thickness / 1000}, profile)
         checked = [(bay_requirement(cell, loaded, span["bay"], profile, thickness), span)
                    for cell, loaded, span in bays[code]]
-        need, span = max(checked, key=lambda item: (not item[0]["passed"], float(item[0]["as_req_mm2_m"])))
-        governs = (not need["passed"], need["as_req_mm2_m"]) > (not room["passed"], room["as_req_mm2_m"])
+        need, span = max(checked, key=lambda item: _demand(item[0]))
+        governs = _demand(need) > _demand(room)
         result.append({
             **room, **({key: need[key] for key in _BAY_RESULTS} if governs else {}),
             "min_thickness_mm": max(float(row["min_thickness_mm"]) for row in (room, *(n for n, _ in checked))),

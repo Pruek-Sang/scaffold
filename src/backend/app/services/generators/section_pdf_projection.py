@@ -17,7 +17,6 @@ from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
     BORDER_SUBTLE,
-    INK_MUTED,
     INK_PRIMARY,
     INK_SECONDARY,
     SLATE_HEADER,
@@ -27,7 +26,7 @@ from app.services.generators.pdf_design_system import (
     humanize_direction,
     humanize_status_label,
     fascia_budget_note, humanize_warning,
-    short_audit_ref,
+    draw_dated_issue_footer,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_structure_model import SECTION_AXIS_MARKER
@@ -177,6 +176,8 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
     def project(x: float, y: float) -> Point2:
         return (origin[0]+x/scale)*mm, (origin[1]+y/scale)*mm
 
+    earth_marker = ("SECTION_OUTSIDE_GROUND" if any("SECTION_OUTSIDE_GROUND" in _tags(row) for row in entities)
+                    else "SECTION_GROUND")
     # The canonical emitter has a controlled entity inventory. Unsupported
     # geometry fails rather than being silently discarded or approximated.
     for entity in sorted(entities, key=lambda row: row.dxftype() != "HATCH"):
@@ -193,6 +194,9 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         if "SECTION_GROUND" in markers:
             canvas.setStrokeGray(.32)
             canvas.setLineWidth(.18*mm)
+        if "SECTION_OUTSIDE_GROUND" in markers:
+            canvas.setStrokeGray(.2)
+            canvas.setLineWidth(.3*mm)
         if "SECTION_LEVEL" in markers:
             canvas.setStrokeGray(.48)
             canvas.setLineWidth(.13*mm)
@@ -212,6 +216,8 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         if "SECTION_STAIR_SURFACE" in markers:
             canvas.setStrokeColor(ACCENT_NAVY)
             canvas.setLineWidth(.38 * mm)
+        if "SECTION_TERRACE_GUARD" in markers:
+            canvas.setLineWidth((.13 if "part=glass" in markers else .25) * mm)
         if "SECTION_BEAM" in markers:
             canvas.setLineWidth(.35 * mm)
         if markers & {"SECTION_PEDESTAL", "SECTION_PILE"}:
@@ -234,8 +240,8 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
             p0 = project(start.x, start.y)
             p1 = project(end.x, end.y)
             canvas.line(*p0, *p1)
-            # Architectural ground-earth diagonal hatch beneath SECTION_GROUND datum (P4-02)
-            if "SECTION_GROUND" in markers and abs(p1[0] - p0[0]) > 8.0 * mm:
+            # Architectural ground-earth diagonal hatch beneath the outside ground, or the datum without one (P4-02)
+            if earth_marker in markers and abs(p1[0] - p0[0]) > 8.0 * mm:
                 canvas.saveState()
                 canvas.setStrokeGray(0.55)
                 canvas.setLineWidth(0.12 * mm)
@@ -339,21 +345,27 @@ def draw_canonical_section_pdf(
         section_framing_sources,
         section_grid_sources,
     )
+    from app.services.generators.elevation_material_sheets import ground_level
+    from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
     from app.services.generators.roof_material_presentation import frozen_parapet_solids
     from app.services.generators.section_dimensions import section_dimension_grids
     from app.services.generators.section_foundations import section_foundation_sources
     from app.services.generators.stair_presentation import section_stair_body_sources
+    from app.services.generators.terrace_projection import terrace_parts
 
+    scene = compile_plan_scene(source)
+    outside_ground = None if scene is None else ground_level(scene)
     assembler = CompositeAssembler()
     views = draw_section_views(assembler.msp, composition.floors, composition.roof, composition.footings,
         composition.section_lines, offset_x=0., offset_y=0., audit_tag=audit_tag,
         stair_shafts=composition.stair_sources, frame_reports=assessed_roofs(composition),
         beam_sources=section_framing_sources(source.spec_json),
+        outside_ground_mm=outside_ground,
         stair_body_sources=section_stair_body_sources(source),
         grid_sources=section_grid_sources(source.spec_json),
         foundation_sources=section_foundation_sources(source.spec_json),
         dimension_grids=section_dimension_grids(source.spec_json),
-        parapet_solids=frozen_parapet_solids(source))
+        parapet_solids=frozen_parapet_solids(source), guards=terrace_parts(source.spec_json))
     if len(views) != len(composition.section_lines) or len({v.layout_name for v in views}) != len(views):
         raise ValueError("A6: incomplete or duplicate canonical section cuts")
 
@@ -500,16 +512,22 @@ def draw_canonical_section_pdf(
 
         # Bottom-left Section Notes card + exact 5m scale bar
         canvas.saveState()
+        guard_codes = sorted({tag.partition("=")[2] for row in entities if "SECTION_TERRACE_GUARD" in _tags(row)
+                              for tag in _tags(row) if tag.startswith("guard_code=")})
         note_rows = [
             "PRELIMINARY - NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม",
-            "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m",
+            "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m"
+            + (f" · ราวระเบียง {', '.join(guard_codes)}" if guard_codes else ""),
             f"สถานะ: {humanize_warning(status)} ({status_th})"
             + (" · บ้านชั้นเดียว ไม่มีบันได (single storey, no stair)" if len(composition.floors) == 1 else ""),
         ]
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
             ceiling_key = (" · CH = ความสูงฝ้าจาก FFL (m)"
                            if any("SECTION_CEILING_HEIGHT" in _tags(row) for row in entities) else "")
-            note_rows.append(f"Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด){ceiling_key}")
+            split = any("SECTION_OUTSIDE_GROUND" in _tags(row) for row in entities)
+            note_rows.append((f"DATUM 0.000 = ระดับอ้างอิงของแบบ · FFL = ผิวพื้นสำเร็จ · ดินร่าง {outside_ground / 1000:+.3f} ม. ใช้ค่าเดียวกับ X3 ไม่ใช่ระดับรังวัด"
+                              if split and outside_ground is not None
+                              else "Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด)") + ceiling_key)
         if any("SECTION_VEHICLE_CLEARANCE" in _tags(row) for row in entities):
             note_rows.append("CLEAR = ความสูงใต้ชิ้นส่วนที่แนวตัดผ่าน (m) ไม่รวมท่อ โคม และทางลาด")
         if any("SECTION_GABLE_WALL" in _tags(row) for row in entities):
@@ -578,13 +596,7 @@ def draw_canonical_section_pdf(
             disp_val = val if len(val) <= 40 else val[:39] + "…"
             canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.32, disp_val)
 
-        canvas.setFont(get_pdf_font_name(), 7.5)
-        canvas.setFillColor(INK_MUTED)
-        canvas.drawString(
-            inset,
-            5.5 * mm,
-            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
-        )
+        draw_dated_issue_footer(canvas, page_w, inset, audit_tag)
         canvas.restoreState()
         sections.append({"layout_name": view.layout_name, "scale": scale, "source_status": status, "gaps": gaps})
     canvas.save()

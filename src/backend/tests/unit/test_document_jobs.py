@@ -117,6 +117,15 @@ async def test_only_a_stored_job_of_a_known_kind_is_accepted(jobs, monkeypatch):
 async def test_the_gateway_holds_its_own_request_while_the_work_runs(jobs, monkeypatch):
     """A real server and a real connection. The caller goes on as soon as the job was accepted."""
     known, started = jobs
+    checked = asyncio.Event()
+
+    async def run(kind, job_id, *, seconds=None):
+        started.append((kind, job_id, seconds))
+        # The work cannot end before the test has looked at it, however slow the machine is.
+        await checked.wait()
+        started.append("ended")
+
+    monkeypatch.setattr(document_jobs, "run", run)
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
@@ -130,7 +139,8 @@ async def test_the_gateway_holds_its_own_request_while_the_work_runs(jobs, monke
         assert started == [("draft", known, settings.JOB_RUNNER_SECONDS)]
         # The open request is what keeps the CPU on.
         assert server.server_state.connections
-        async with asyncio.timeout(5):
+        checked.set()
+        async with asyncio.timeout(30):
             while document_jobs._tasks:
                 await asyncio.sleep(0.02)
         assert started[-1] == "ended"

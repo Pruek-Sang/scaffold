@@ -15,6 +15,7 @@ import pytest
 from shapely.geometry import LineString, Point, Polygon, box
 
 from app.services.generators.document_labels import material_label
+from tests.helpers.construction_notice import places_without_notice
 
 # Owner policy keeps CAD export callable but outside automated acceptance.
 RECORD_ONLY = {"FLR-PLAN-DXF"}
@@ -100,6 +101,32 @@ def _pdf(content):
     import pymupdf
 
     return pymupdf.open(stream=content, filetype="pdf")
+
+
+def _plan_schedule_rows(drawn, geometry, record, register, run_id):
+    """Check displaced marks against this room before comparing the complete printed cells."""
+    from app.services.generators.wet_room_details import detail_for, floor_section
+
+    floor = record["floor_number"]
+    datum, = (float(f["level_z_m"]) for f in geometry["floors"] if f["floor_number"] == floor)
+    rooms = {key: room for key, room in drawn.items() if room["floor"] == floor}
+    displaced = record["schedule_references"]
+    assert displaced.keys() <= rooms.keys(), (floor, displaced.keys() - rooms.keys())
+    wall_codes = {"wall_brick_100": "W100", "wall_brick_150_nonbearing": "W150"}
+    rows = Counter()
+    for key, room in rooms.items():
+        section = floor_section(datum, detail_for(register, run_id, key, floor))
+        level = f"SL {datum:+.3f}"
+        if section["finish_m"] is not None:
+            level = f"FFL {section['finish_m']:+.3f}"
+        elif section["concrete_m"] is not None:
+            level = f"RC {section['concrete_m']:+.3f}"
+        walls = {wall_codes[w["wall_type_code"]] for w in geometry["walls"]
+                 if str(w.get("room_id")) == key and w.get("wall_type_code") in wall_codes}
+        marks = displaced.get(key, [])
+        assert marks == [mark for mark in [level, *sorted(walls)] if mark in marks], (key, marks, level, walls)
+        rows[(" · ".join([room["name"], *marks]), f"{room['area_m2']:.2f}")] += 1
+    return rows
 
 
 def _register_pages(rcp):
@@ -247,6 +274,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     def opens(code):
         content = files[code]
         assert len(content) > 100
+        silent = places_without_notice(content)
+        assert not silent, f"{code} does not say NOT FOR CONSTRUCTION on {silent[:5]}"
         if content.startswith(b"%PDF"):
             with _pdf(content) as document:
                 text = " ".join(" ".join(page.get_text().split()) for page in document)
@@ -836,9 +865,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         rows = {row["segment_id"]: row for row in register["rows"]}
         assert rows.keys() == facts["lengths"].keys()
         assert {key: row["length_m"] for key, row in rows.items()} == pytest.approx(facts["lengths"], abs=0.001)
+        drains = {p["id"]: p["points"] for p in scene["sanitary"]["pipes"]
+                  if rows[p["id"]]["system"] in {"drain", "soil"}}
+
+        def drops_into_a_main(key):
+            """A fixture right above its main drain falls straight, and its foot is a point of that main."""
+            points = drains[key]
+            return (all(a[:2] == b[:2] and a[2] > b[2] for a, b in pairwise(points))
+                    and any(math.dist(points[-1], p) <= 0.001 for other, line in drains.items() if other != key for p in line))
+
         steep = {key: row["grade_review"] for key, row in rows.items()
                  if row["system"] in {"drain", "soil"} and row["grade_review"] != (
-                     "vertical" if row.get("from_floor") != row.get("to_floor") else "consistent")}
+                     "vertical" if row.get("from_floor") != row.get("to_floor") or drops_into_a_main(key) else "consistent")}
         assert not steep, steep
         sanitary_book = load_workbook(io.BytesIO(files["BOQ-SAN"]))
         sheet = sanitary_book["แนวท่อรอตรวจ"]
@@ -881,8 +919,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             cleanouts = {row["id"] for row in parts["cleanouts"]}
             assert cleanouts == {n["id"] for n in works["nodes"] if n["kind"] == "cleanout"} and cleanouts
             for item in (*works["nodes"], *works["pipes"]):
-                assert item["id"] in outside_book and (item["id"] in site_plan or item["id"] in cleanouts)
-            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"] if node["id"] not in cleanouts)
+                assert item["id"] in outside_book
+                assert item["system"] == "storm" or item["id"] in site_plan or item["id"] in cleanouts
+            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"]
+                       if node["id"] not in cleanouts and node["system"] != "storm")
+            # Every rain pit of the roof falls to the frontage in a system of its own.
+            storm = works["storm"]
+            assert not storm.get("missing") and storm["receiver"] == "UNDECIDED", storm
+            rain_nodes = {n["id"]: n for n in works["nodes"] if n["system"] == "storm"}
+            rain_pipes = [p for p in works["pipes"] if p["system"] == "storm"]
+            assert {n["pit_id"] for n in rain_nodes.values() if n["kind"] == "rain_inlet"} == {
+                part["source_id"] for part in scene["roof_details"] if part["kind"] == "rain_pit"}
+            assert all(p["from"] in rain_nodes and p["to"] in rain_nodes and p["points"][0][2] > p["points"][-1][2]
+                       for p in rain_pipes)
+            assert {p["from"] for p in rain_pipes} == {k for k, n in rain_nodes.items() if n["kind"] != "storm_outfall"}
+            assert all(row["flow_lpm"] <= row["capacity_lpm"] for row in storm["lines"])
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                rain_page, = [text for page in plan if "SITE STORM DRAINAGE" in (
+                    text := " ".join(page.get_text().split()))]
+            assert all(item["id"] in rain_page for item in (*rain_nodes.values(), *rain_pipes))
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 parts_page, = [text for page in plan if "SITE PARTS AND CLEANOUTS" in (
                     text := " ".join(page.get_text().split())) and "บายพาส ท่ออากาศ และข้อต่ออ่อน" in text]
@@ -923,9 +978,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             ports = {(p["fixture_id"], p["system"]): p for p in register["fixture_ports"]}
             with _pdf(files["PIPE-LAYOUT"]) as plan:
                 levels = sorted(f["floor_number"] for f in geometry["floors"])
-                details = [" ".join(plan[i].get_text().split()) for i in range(-3 - len(levels), -3)]
-                last = -3 - len(levels)
-                printed = [" ".join(plan[i].get_text().split()) for i in range(last - 2 * len(wet), last)]
+                # A lot with rain drains has one more site page, so the pages are found by their titles.
+                pages = [" ".join(page.get_text().split()) for page in plan]
+                details = [text for text in pages if "FIXTURE CONNECTION DETAILS" in text]
+                printed = [text for text in pages
+                           if "BATHROOM PLAN AND CONNECTIONS" in text or "BATHROOM WALL ELEVATIONS" in text]
+                assert (len(details), len(printed)) == (len(levels), 2 * len(wet))
             # The schedule, the details and the frozen layout list the same fixtures with the same levels.
             schedule_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
             tagged = json.loads(dict(schedule_book["metadata"].values)["fixture_ids_by_tag"])
@@ -1163,9 +1221,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["FLR-PLAN-PDF"]) as document:
             for floor in sorted({room["floor"] for room in drawn.values()}):
                 page = document[floor - 1]
-                expected = Counter(
-                    (room["name"], f"{room['area_m2']:.2f}")
-                    for room in drawn.values() if room["floor"] == floor
+                record, = (r for r in metadata["FLR-PLAN-PDF"]["setting_out"] if r["floor_number"] == floor)
+                expected = _plan_schedule_rows(
+                    drawn, geometry, record, calculations["sanitary"]["route_measurements"], run_id,
                 )
                 (heading,) = page.search_for("ROOM AREA")
                 # The table underline and row rules share the same panel width.
@@ -1433,6 +1491,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4, PR5
 
         listed, open_lines = Decimal(0), 0
+        # When every row has a comparable rate, the forms carry the estimate in their editable columns.
+        estimate = review["boq_budget"] if (review.get("boq_budget") or {}).get("pricing_summary") else None
+        if estimate:
+            assert estimate["status"] == "PROVISIONAL" and not estimate["unmatched"], estimate["unmatched"]
         provisional = {r["ref"]: r for r in (review.get("boq_budget") or {}).get("items", [])
                        if r["group"] == "measured"}
         connected = set()
@@ -1453,8 +1515,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for row in book[PR4].values:
                 if type(row[0]) is not int:
                     continue
-                if row[8] == PRICE_PENDING_LABEL:
-                    assert row[4] is None and row[6] is None, (code, row[1])
+                if row[8] == PRICE_PENDING_LABEL or (estimate and len(row) > 12 and row[12] in provisional):
+                    if estimate:
+                        assert type(row[8]) in (int, float), (code, row[1], "an estimated row reads as pending")
+                        assert (row[4], row[6]) == tuple(provisional[row[12]][k] for k in ("material_thb", "labor_thb"))
+                        parts = [Decimal(str(row[k])) for k in (5, 7)]
+                        assert Decimal(str(row[8])) == sum(parts), (code, row[1])
+                        assert all(part == (Decimal(str(row[2])) * Decimal(str(row[k]))).quantize(
+                            Decimal(".01"), rounding="ROUND_HALF_UP") for part, k in zip(parts, (4, 6))), (code, row[1])
+                    else:
+                        assert row[4] is None and row[6] is None, (code, row[1])
                     if provisional:
                         assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
                         item = provisional[row[12]]
@@ -1488,11 +1558,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         page = Decimal(str(review["subtotal_thb"]))
         with _pdf(files["OWNER-SUMMARY"]) as pdf:
             text = " ".join(" ".join(part.get_text().split()) for part in pdf)
-        assert page == listed == Decimal(str(house)) == Decimal(str(boq["grand_total_thb"]))
-        assert f"{page:,.2f}" in text
+        assert page == Decimal(str(boq["grand_total_thb"]))
         matched = [row for row in review["pending"] if row.get("regional_reference")]
         no_rate = [row for row in review["pending"] if not row.get("regional_reference")]
-        assert f"REF {len(matched)}/{open_lines}" in text and f"OPEN {len(no_rate)}" in text
+        if estimate:
+            # The five forms hold the project rates and the measured estimates. The house sheet adds the other work.
+            assert listed == page + sum(Decimal(str(r["total_price_thb"])) for r in provisional.values())
+            assert Decimal(str(house)) == page + Decimal(str(estimate["subtotal_thb"]))
+            assert f"{estimate['budget_total_thb']:,.2f}" in text and "PROVISIONAL" in text
+            assert f"{len(review['prices']) + len(estimate['items'])} รายการ" in text
+            assert "รอราคา" not in text, "The summary shows a complete estimate and still names pending prices"
+        else:
+            assert page == listed == Decimal(str(house))
+            assert f"{page:,.2f}" in text
+            assert f"REF {len(matched)}/{open_lines}" in text and f"OPEN {len(no_rate)}" in text
         if review.get("preliminary_estimate"):
             matched.extend(row for row in review["scope"] if row.get("regional_reference"))
         workbook = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)
@@ -1566,8 +1645,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                    lambda m: m[0][:8].upper(), original, flags=re.I)
                     assert basis == material_label(short)
                     basis = original
-                assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
-                    "name", "unit", "project_state", "budget_state", "basis"))
+                assert (unit, state, decision, basis) == tuple(line[k] for k in (
+                    "unit", "project_state", "budget_state", "basis"))
+                # A complete estimate assumes the bathroom door type. Its printed name says so.
+                assert name == (line["name"].replace("รอยืนยันชนิด ", "สมมติชนิด ") if estimate else line["name"])
                 assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
                 if quantity is None:
                     assert line["quantity"] is None
@@ -1579,15 +1660,34 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
+            works = calculations["sanitary"]["route_measurements"]["site_works"]
+            # Each pit below a downpipe is measured once. No checked source prices an open 300 mm inlet yet.
+            inlets = unbilled.pop("unbilled.rain_inlet")
+            pits = {point["id"] for plane in geometry["ancillary_geometry"]["roof_planes"]
+                    for point in plane["properties"]["drainage_hydraulics"]["conveyance"]["receiver_points"]}
+            assert pits and set(inlets["source_ids"]) == pits and inlets["quantity"] == len(pits)
+            assert inlets["status"] == "EXCLUDED" and "ยังไม่รวมในงบ" in inlets["reason"]
+            drawn_pits = {n["pit_id"] for n in works.get("nodes") or () if n.get("kind") == "rain_inlet"}
+            assert not drawn_pits or drawn_pits == pits
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
                                        "unbilled.site_supply", "unbilled.site_incoming",
-                                       "unbilled.porch", "unbilled.cladding"} | (
+                                       "unbilled.porch", "unbilled.cladding",
+                                       "unbilled.roof_ridge_cap", "unbilled.junction_box"} | (
+                {"unbilled.pile"} if (piles := sum(f.get("pile_count") or 0 for f in calculations["civil"]["civil_v2"][
+                    "foundations"] if f["foundation_type"] == "pile_cap")) else set()) | (
+                {"unbilled.site_storm"} if any(p.get("system") == "storm" for p in works.get("pipes") or ()) else set()) | (
+                {"unbilled.site_storm_chamber"} if any(n.get("kind") == "storm_chamber" for n in works.get("nodes") or ()) else set()) | (
                 # Pits stand at the tank, so that lot has no chamber on the way to the road.
                 set() if case.endswith("-right") else {"unbilled.site_chamber"}) | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {
-                    "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal"})
+                    "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal", "unbilled.roof_valley_gutter"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
+            assert not piles or unbilled["unbilled.pile"]["quantity"] == piles
+            ceiling_items = [r for r in budget["items"] if r["ref"].startswith("boq.ceiling.")]
+            assert any(r["code"] == "CEIL-GYP9-STD" and r["unit_price_thb"] == 364 for r in ceiling_items)
+            assert any(r["code"] == "CEIL-GYP9-MOIST" and r["unit_price_thb"] == 407 for r in ceiling_items)
+            assert budget.get("pricing_summary") and budget["pricing_summary"]["unmatched_count"] == 0
             allowed = {r["ref"]: r for r in budget["items"] if r["group"] == "unbilled"}
             assert allowed.keys() == unbilled.keys()
             assert all(r["source"] and r["total_price_thb"] > 0 and r["quantity"] == unbilled[key]["quantity"]
@@ -1713,12 +1813,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                  if r["group"] not in {"measured", "tank", "device", "equipment", "unbilled"}
                  and not r["ref"].startswith("valves.")} | {r["ref"] for r in budget["covered"]})
         rates_sheet = workbook["ราคากลาง 6 ภาค"]
-        start = text.index(f"OPEN {len(no_rate)}")
+        start = 0 if estimate else text.index(f"OPEN {len(no_rate)}")
         for col, region in enumerate(("central_bkk", "north", "northeast", "east", "west", "south"), 7):
             amount = sum(Decimal(str(r["regional_reference"]["totals"][region])) for r in matched)
             assert Decimal(str(rates_sheet.cell(7 + len(matched), col).value)) == amount, region
+            if estimate:
+                continue  # The regional comparison stays in the workbook once every row has a rate.
             start = text.index(f"{amount:,.2f}", start) + len(f"{amount:,.2f}")
-        for row in no_rate:
+        for row in [] if estimate else no_rate:
             if circuit := re.search(r"C-\d+", row["name"]):
                 assert circuit[0] in text
         return f"{page} THB on the page, in Excel and in the PDF, {open_lines} open lines"
@@ -1870,9 +1972,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["OWNER-SUMMARY"]) as pdf:
             text = " ".join(" ".join(page.get_text().split()) for page in pdf)
             assert public["version"] in pdf.metadata["keywords"] and review["edition"] in pdf.metadata["keywords"]
-        assert public["version"] not in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
-        assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
-        assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
+        assert public["version"] not in text.replace(" ", "")
+        assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"]))
+        complete = bool((review.get("boq_budget") or {}).get("pricing_summary"))
+        named = text
+        if complete:
+            # The summary shows one estimate. The models and sources behind it are in the register it names.
+            assert "ASSUMPTION-REGISTER" in text
+            with _pdf(files["ASSUMPTION-REGISTER"]) as pdf:
+                named = " ".join(" ".join(page.get_text().split()) for page in pdf)
+        else:
+            assert f"{review['priced_total_thb']:,.2f}" in text and f"{steel:,.2f}" in text
+        assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in named
         sanitary = calculations["sanitary"]
         duty = sanitary["pump_basis"]["duty"]
         held, = [r for r in review["pending"] if by_id.get(r["ref"], {}).get("kind") == "pump"]
@@ -1880,13 +1991,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         compact = "".join(text.split())
         for expected in (
             f"กำลังปั๊มคำนวณ ณ จุดออกแบบ: {sanitary['pump_power_w']:.0f} W",
-            f"ปั๊มรุ่นประมาณการ {duty['code']} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W",
-            held["reason"],
+            *(() if complete else (
+                f"ปั๊มรุ่นประมาณการ {duty['code']} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W",
+                held["reason"],
+            )),
         ):
             assert "".join(expected.split()) in compact, (case, expected)
         assert "รอรุ่นปั๊ม" not in compact
         if case.startswith("hip"):
-            assert "RMUTT-PU" in text
+            assert "RMUTT-PU" in named
         return f"{len(rates)} rates via {public['origin']}, {len(matches)}/{len(links)} candidates only"
 
     if case.startswith(("hip", "muji")):
@@ -1992,6 +2105,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert all(number == plan_numbers[key] for key, number in named.items())
         ground = 1000 * min([0.0, *(float(p["z_bottom_m"]) for p in scene["entry_porch"])])
         assert {v["ground_mm"] for v in views} == {round(ground)}
+        # The elevations, the sections and the site sheet print one draft ground.
+        for code in ("A2", "A6", "X3") if ground < -1 else ("X3",):
+            with _pdf(files[code]) as pdf:
+                assert f"ดินร่าง {ground / 1000:+.3f}" in " ".join(page.get_text() for page in pdf), code
         for part in ("porch", "canopy") if scene["entry_porch"] else ():
             assert any(part in v["visible_area_m2"] for v in views), part
         gable = {v["direction"]: v["visible_area_m2"].get("gable", 0) for v in views}
@@ -2059,12 +2176,28 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     def plan_references():
         """The plan sends the reader to the right page of A2 and A6 and repeats the ceilings of E3."""
         from openpyxl import load_workbook
+        from shapely.geometry import Polygon
 
         from tests.helpers.floor_plan_marks import badge_gaps_mm
 
         sides = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
         elevations = {sides[view["direction"]]: page for page, view in enumerate(metadata["A2"]["pages"], 1)}
         zones = {zone["id"]: zone for page in metadata["E3"]["ceiling_zones"]["pages"] for zone in page["zones"]}
+        # The model hangs the eave boards where E3 draws them. Runs issued before the rule keep their own boards.
+        if run["input_snapshot"].get("eave_board_rule"):
+            eaves = [zone for zone in zones.values() if zone["kind"] == "eave"]
+            boards = [s for s in scene["roof_soffit"] if not s["id"].startswith("soffit-carport")]
+            assert eaves and boards and all(1000 * s["z_bottom_m"] == pytest.approx(zone["level_mm"], abs=0.1)
+                                            for s in boards for zone in eaves), (eaves, boards)
+            entry = sum(zone["bill_m2"] for zone in eaves if zone["id"].startswith("void:"))
+            assert sum(Polygon(s["exterior_m"]).area for s in boards
+                       if s["id"].startswith("soffit-porch")) == pytest.approx(entry, abs=0.01), (entry, boards)
+            # Seen from below, the boards of the model fill the area that E3 and BOQ-ARCH count.
+            assert sum(Polygon(s["exterior_m"], s["holes_m"]).area for s in boards) == pytest.approx(
+                sum(zone["bill_m2"] for zone in eaves), abs=0.02), (eaves, boards)
+        with _pdf(files["FLR-PLAN-PDF"]) as plan:
+            printed = " ".join(" ".join(page.get_text() for page in plan).split())
+        assert "Counter ในแบบ 3 มิติซ้อนเสา" not in printed, "a kitchen counter runs into a column"
         cuts = 0
         with _pdf(files["FLR-PLAN-PDF"]) as plan, _pdf(files["A6"]) as sections:
             for page, record in zip(plan, metadata["FLR-PLAN-PDF"]["setting_out"], strict=True):
@@ -2967,7 +3100,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         soil = v2["profile"]["soil"]
         qa = soil["allowable_bearing_kpa"]
         if case.startswith(("hip", "muji")):
-            assert qa == 80 and soil["basis"] == "gross"
+            # These Briefs name no province and have no soil report. The price book must not matter.
+            assert run["input_snapshot"]["draft_soil_basis"]["region_code"] == "central_bkk"
+            assert qa == 50 and soil["basis"] == "gross"
             assert soil["source_status"] == "profile_assumed" and soil["soil_test_required"] is True
             with _pdf(files["OWNER-SUMMARY"]) as summary:
                 stated = " ".join(" ".join(p.get_text().split()) for p in summary)
@@ -2995,31 +3130,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     check("FOUNDATION-PRESSURE", foundation_pressures)
 
     def pile_foundations_fit():
-        """The test web puts these houses on Bangkok soil and piles. Size those caps from the loads of this run."""
-        from app.services.calculators.civil_v2.pile_cap import design_pile_cap_aci318
-        from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
-        from app.services.calculators.estimate_reference import preliminary_basis
+        """These houses stand on the draft soil of Bangkok, so every support is a pile cap that carries its load."""
         from app.services.calculators.structural_document import foundation_failures
-        from app.services.runtime_spec import apply_regional_soil
 
         v2 = calculations["civil"]["civil_v2"]
-        spec = {}
-        apply_regional_soil(spec, preliminary_basis("central_bkk", "full_rcbo_din_rail"))
-        profile = resolve_civil_v2_profile(spec)
-        assert (profile["soil"]["allowable_bearing_kpa"], profile["framing_policy"]["foundation_mode"]) == (50, "pile_cap")
-        ground = min(c["floor_number"] for c in v2["framing"]["columns"]) if v2["framing"].get("columns") else 1
-        sections = {c["column_label"]: c for c in geometry["ancillary_geometry"]["columns_v2"] if c["floor_number"] == ground}
-        caps = []
-        for pad in v2["foundations"]:
-            assert pad["foundation_type"] == "isolated", pad["footing_code"]
-            post, column = pad["pedestals"][0], sections[pad["column_label"]]
-            caps.append(design_pile_cap_aci318(
-                cap_code=pad["footing_code"], column_label=pad["column_label"], grid_ref=pad["grid_ref"],
-                x_m=pad["center_x_m"], y_m=pad["center_y_m"], col_c1_m=column["section_width_m"],
-                col_c2_m=column["section_depth_m"], service_p_kn=pad["service_p_kn"], service_mx_knm=0, service_my_knm=0,
-                factored_pu_kn=pad["factored_pu_kn"], factored_mux_knm=0, factored_muy_knm=0, profile=profile,
-                cover_height_m=post["height_m"], pedestal_m=post["side_m"]))
-        assert foundation_failures({"foundations": caps}) == {}
+        caps = v2["foundations"]
+        assert caps and {row["foundation_type"] for row in caps} == {"pile_cap"}
+        assert foundation_failures(v2) == {}
         assert all(row["passed"] and max(row["pile_reactions_service_kn"]) <= row["pile_safe_load_kn"] for row in caps)
         most = max(caps, key=lambda row: row["pile_utilization"])
         return (f"{sum(row['pile_count'] for row in caps)} piles, highest use {most['pile_utilization']:.3f} "
@@ -3388,12 +3505,48 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("E3-LEADERS", lighting_leaders_stay_clear)
 
+    def general_requirements_follow_the_run(doc, required):
+        """The last sheets of A-11 print the values of this Run and leave the unknown ones open."""
+        rows = {r["item"]: r for p in required for r in p["rows"]}
+        printed = {p["page"]: "".join(doc[p["page"] - 1].get_text().split()) for p in required}
+        for p in required:
+            assert all("".join(r[key].split()) in printed[p["page"]] for r in p["rows"] for key in ("item", "text"))
+        text = "".join(printed.values())
+        # No standard is named, because no clause was checked against its full text.
+        assert "GENERALCONSTRUCTIONREQUIREMENTS" in text and not any(name in text for name in ("ACI", "มอก.", "วสท.", "มยผ."))
+        assert {r["status"].split(" · ")[0] for r in rows.values()} == {"ค่าจากแบบ", "สมมติ", "รอข้อมูล"}
+        v2 = calculations["civil"]["civil_v2"]
+        covers, material = v2["profile"]["covers_mm"], v2["profile"]["materials"]
+        assert f"{material['concrete_grade_ksc']:g} KSC" in rows["คอนกรีตโครงสร้าง คสล."]["text"]
+        assert sorted(float(r["text"].split()[0]) for name, r in rows.items() if name.startswith("ระยะหุ้ม")) == sorted(covers.values())
+        assert f"{v2['profile']['soil']['allowable_bearing_kpa']:g} kPa" in rows["ดินรับน้ำหนัก"]["text"]
+        piles = sum(int(f.get("pile_count") or 0) for f in v2["foundations"])
+        assert ("เสาเข็ม" in rows) == bool(piles) and (not piles or rows["เสาเข็ม"]["text"].startswith(f"{piles} ต้น"))
+        circuits = calculations["electrical"]["circuits"]
+        lighting = {float(c["wire_mm2"]) for c in circuits if c["load_type"] == "lighting"}
+        assert all(f"สาย {wire:g} ตร.มม." in rows["วงจร แสงสว่าง"]["text"] for wire in lighting)
+        floors = {i["description"].removeprefix("วัสดุปูพื้น ").split(" · ")[0] for i in calculations["boq"]["items"]
+                  if i["quantity_evidence_id"].startswith("boq.floor_finish.")}
+        assert {f"พื้น {use}" for use in floors} == {name for name in rows if name.startswith("พื้น FL")}
+
     def open_areas_match():
         """A-11 details name the frozen terrace openings and the devices of the utility room."""
         pages = metadata["A-11"]["open_area_details"]
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
-            later = len(metadata["A-11"].get("stair_details", [])) + len(metadata["A-11"]["opening_plans"])
+            later = sum(len(metadata["A-11"].get(key, [])) for key in ("stair_details", "entry_stair_details"))
+            later += len(metadata["A-11"]["opening_plans"])
+            finishes = metadata["A-11"].get("finish_sheets", [])
+            assert [p["page"] for p in finishes] == list(range(
+                pages[-1]["page"] + later + 1, pages[-1]["page"] + later + 1 + len(finishes)))
+            for p in finishes:
+                label = "FLOOR FINISH" if p["kind"] == "finish_plan" else "WALL ELEVATIONS"
+                assert label in doc[p["page"] - 1].get_text()
+            later += len(finishes)
+            required = metadata["A-11"]["general_requirements"]
+            assert [p["page"] for p in required] == list(range(pages[-1]["page"] + later + 1, len(doc) + 1))
+            general_requirements_follow_the_run(doc, required)
+            later += len(required)
             assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + later
             texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
         utility = pages[-1]
@@ -3425,7 +3578,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         shafts = geometry["ancillary_geometry"].get("stair_shafts") or []
         if not case.startswith("hip"):
             assert not shafts and "stair_details" not in metadata["A-11"]
-            return "single storey, no stair sheet"
+            entries = metadata["A-11"].get("entry_stair_details", [])
+            for page in entries:
+                assert abs(sum(page["rises_m"]) - (page["platform_m"] - page["ground_m"])) < 1e-3, page["rises_m"]
+                assert page["ground_m"] == run["input_snapshot"]["entry_stair"]["ground_level_m"]
+                with _pdf(files["A-11"]) as doc:
+                    text = " ".join(doc[page["page"] - 1].get_text().split())
+                assert all(f"{step['top_m']:+.3f}" in text and step["code"] in text for step in page["steps"])
+            return f"single storey, {len(entries)} entry stair sheets"
         (page,), (shaft,) = metadata["A-11"]["stair_details"], shafts
         stair, clearance = shaft["properties"]["stair_geometry"], run["input_snapshot"]["hip_stair_clearance"]
         assert page["shaft_id"] == str(shaft["id"]) and page["geometry_sha256"] == stair["geometry_sha256"]

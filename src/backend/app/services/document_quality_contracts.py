@@ -395,6 +395,8 @@ DOCUMENT_QUALITY_CONTRACTS.update(
         "E4": _advanced("E4", "Receptacle Plan", "pdf", "electrical", ("SLD", "LOAD-SCHEDULE")),
         "X2": _advanced("X2", "Validation Report", "pdf", "validation", PHASE27_CURRENT_DOCUMENT_CODES),
         "X3": _advanced("X3", "Site Plan", "pdf", "architecture", ("FLR-PLAN-PDF",)),
+        "ASSUMPTION-REGISTER": _advanced(
+            "ASSUMPTION-REGISTER", "Assumptions and Price Sources", "pdf", "architecture", ("OWNER-SUMMARY", "BOQ-ARCH")),
         "BIM-MODEL": _contract(
             code="BIM-MODEL", title="3D BIM Model (IFC4)", file_format="ifc",
             audience="owner", category="BIM", discipline="architecture",

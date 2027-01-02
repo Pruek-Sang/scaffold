@@ -166,7 +166,30 @@ def splice_m(diameter, materials):
     return max(300, 10 * math.ceil(length / 10 - 1e-9)) / 1000
 
 
-def _cuts(stock, dimensions, materials, design, place):
+def hooked_bars_mm(model, beam_designs):
+    """Smallest beam bar that hooks in each column, found from the plan: a beam end with no beam on its other side."""
+    columns = model["columns_v2"]
+    ground = min(c["floor_number"] for c in columns)
+    found = defaultdict(list)
+    ends = [(b["floor_number"], b["axis"], (b[f"{end}_x_m"], b[f"{end}_y_m"]), b["id"])
+            for b in model["beams_v2"] for end in ("start", "end")]
+    size = {d["beam_id"]: d["main_bar_diameter_mm"] for d in beam_designs}
+    for column in columns:
+        spot = column["x_m"], column["y_m"]
+        # The joint of a beam belongs to the storey below its floor.
+        for floor in {column["floor_number"] + 1} | ({ground} if column["floor_number"] == ground else set()):
+            for axis in "XY":
+                here = {key for number, way, end, key in ends
+                        if (number, way) == (floor, axis) and math.dist(end, spot) <= .02}
+                if len(here) == 1:
+                    found[column["id"]].append(size[here.pop()])
+    for ring in (model.get("roof_structure_v2") or {}).get("ring_beams") or ():
+        for key in ring["column_ids"]:
+            found[key].append(ring["design"]["bar_mm"])
+    return {key: min(sizes) for key, sizes in found.items()}
+
+
+def _cuts(stock, dimensions, materials, design, place, hooked_mm=None):
     """Replay the scheduled column lengths. `place` is "through", "top", "below_stub" or "stub"."""
     width, depth, height = dimensions
     by_role = _unique(stock, "role")
@@ -177,8 +200,11 @@ def _cuts(stock, dimensions, materials, design, place):
     assert design["passed"] and (design["width_mm"] / 1000, design["depth_mm"] / 1000) == pytest.approx((width, depth))
     ratio = design["bar_count"] * math.pi * design["bar_diameter_mm"] ** 2 / 4 / (design["width_mm"] * design["depth_mm"])
     assert .01 <= ratio <= .04
+    # ACI 318-19 25.4.3.3: ties at most eight diameters apart confine a hook, in 5 mm steps. Other columns keep 150 mm.
+    pitch = min(150, 5 * (8 * int(hooked_mm) // 5)) if hooked_mm else 150
+    assert design["tie_spacing_mm"] == pitch, (tie["mark"], design["tie_spacing_mm"], pitch)
     assert (tie["qty"], tie["diameter_mm"], tie["grade"]) == (
-        max(6, math.ceil(height / .15) + 1), 9, materials["tie_rebar_grade"])
+        max(6, math.ceil(height * 1000 / pitch - 1e-9) + 1), 9, materials["tie_rebar_grade"])
     perimeter = 2 * ((width - .08) + (depth - .08))
     lap = splice_m(main["diameter_mm"], materials) if place in ("through", "stub") else 0
     cover = .04 if place != "through" else 0  # A bar without a column above stops one cover below the head.
@@ -279,6 +305,8 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
     marks, groups = _stock(books["REBAR-SCHEDULE"], books["BOQ-CONC"], civil["rebar_takeoff"])
     assert marks.keys() == by_label.keys() == products.keys() and marks
     links = []
+    hooked = (hooked_bars_mm(input_model, civil["beam_designs"])
+              if civil["profile"]["framing_policy"].get("edge_hook_rule") else {})
     designs = _unique(civil["column_designs"], "column_label")
     assert designs.keys() == by_label.keys()
     upper = {(c["stack_id"], c["floor_number"]): c for c in columns.values()}
@@ -302,7 +330,7 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
         links.append(dict(member_id=label, column_id=key, stack_id=column["stack_id"], floor=floor, grid=product["grid"],
                           footing=supports[0], xyz_m=product["xyz"], dimensions_m=product["dimensions"],
                           ifc_guid=product["guid"], bars=stock,
-                          cuts=_cuts(stock, product["dimensions"], civil["profile"]["materials"], designs[label], place)))
+                          cuts=_cuts(stock, product["dimensions"], civil["profile"]["materials"], designs[label], place, hooked.get(key))))
     foundations = _unique(input_model["foundations_v2"], "footing_code")
     assert foundations == _unique(civil["foundations"], "footing_code")
     ground, = [s for s in storeys.values() if s["floor_number"] == 1]

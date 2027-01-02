@@ -108,8 +108,9 @@ def _known(values: Iterable[float | str]) -> float | str:
     return sum_thb(amounts) if amounts else PRICE_PENDING_LABEL
 
 
-def _sum_formula(cells: str, value: float | str) -> str:
-    if isinstance(value, str):
+def _sum_formula(cells: str, value: float | str, editable: bool = False) -> str:
+    """Rates that a person may clear need the guard too, so an empty group reads as pending and not as zero."""
+    if editable or isinstance(value, str):
         return f'=IF(COUNT({cells})=0,"{PRICE_PENDING_LABEL}",SUM({cells}))'
     return f"=SUM({cells})"
 
@@ -300,11 +301,19 @@ def add_thai_boq_forms(
     if (quotes or missing) and len(refs) != len(set(refs)):
         raise ValueError("Duplicate BOQ measurement in discipline")
     show_reference = any(key in quotes or key in missing for key in refs)
+    # Only a complete, replayed comparable-price edition may prefill editable figures.
+    estimates = bool(budget and budget.get("pricing_summary") and not missing and not budget.get("equipment_gaps")
+                     and all(key in quotes for key in refs))
+    projected: dict[str, dict[str, Any]] = {}
+    estimate_included: list[float] = []
     _header(detail, title, header, 12 if show_reference else 10)
     if show_reference:
         detail.merge_cells(start_row=6, start_column=1, end_row=6, end_column=12)
         _text(detail, 6, 1, "คอลัมน์ E–I ราคาโครงการ • K–L ราคาตั้งงบจาก Run เดิม เฉพาะส่วนที่ยังไม่มีราคาโครงการ "
               "รวมในงบทั้งหลังแล้ว ห้ามบวกซ้ำหรือใช้เรียกเก็บ")
+        if estimates:
+            _text(detail, 6, 1, "E–I ใช้ราคาโครงการและราคาเทียบที่แก้ไขได้ • K–L แสดงราคาเทียบตั้งต้น "
+                  "รวมในประมาณการแล้ว ห้ามบวกซ้ำหรือใช้เรียกเก็บ")
         detail.row_dimensions[6].height = 30
         _text(detail, 7, 11, "งบต่อหน่วย (บาท)")
         _text(detail, 7, 12, "งบรายการ (บาท)")
@@ -392,6 +401,19 @@ def add_thai_boq_forms(
                     price_cell.number_format = MONEY
                     price_cell.fill = PatternFill("solid", fgColor="EAF4F2")
                 detail.cell(row, 13, ref).data_type = "s"
+                if estimates:
+                    material = frozen["material_thb"]
+                    labor = frozen["labor_thb"]
+                    if (material < 0 or labor < 0
+                            or abs(material + labor - frozen["unit_price_thb"]) > 1e-7):
+                        raise ValueError(f"Provisional components disagree with unit rate for {ref}")
+                    detail.cell(row, 5).value = material
+                    detail.cell(row, 7).value = labor
+                    projected[ref] = frozen
+                    if frozen["vat_basis"] == "VAT_INCLUDED":
+                        estimate_included.append(frozen["total_price_thb"])
+                        included_cells.append(f"N('{PR4}'!I{row})")  # A cleared rate leaves text here.
+                    pending = False
             elif ref in missing:
                 if not pending:
                     raise ValueError(f"Unresolved BOQ rate on a priced row {ref}")
@@ -404,7 +426,7 @@ def add_thai_boq_forms(
                 remark += (f" · รอราคาโครงการ · ราคากลางอ้างอิง วัสดุ {central['material']:,.2f} + แรง {central['labour']:,.2f} บาท"
                            " ยังไม่รวมในยอด")
             remark = f"{remark} · สเปกอ้างอิง {reference}" if reference else remark
-            if not pending and includes_vat(item):
+            if frozen is None and not pending and includes_vat(item):
                 remark += " · รวมภาษีแล้ว"
                 included_cells.append(f"'{PR4}'!I{row}")
             snapshot = item.get("price_snapshot") or {}
@@ -415,17 +437,24 @@ def add_thai_boq_forms(
             if isinstance(source_url, str) and source_url.startswith("https://"):
                 detail.cell(row, 10).hyperlink = source_url
             detail.row_dimensions[row].height = max(32, 15 * math.ceil(max(len(name) / 48, len(remark) / 40)))
-            if pending:
-                # The amount appears as soon as a rate is typed in. Until then it reads as pending.
-                for col, expression in (
-                    ("F", f'IF(ISNUMBER(E{row}),ROUND(C{row}*E{row},2),"{PRICE_PENDING_LABEL}")'),
-                    ("H", f'IF(ISNUMBER(G{row}),ROUND(C{row}*G{row},2),"{PRICE_PENDING_LABEL}")'),
-                    ("I", _sum_formula(f"F{row},H{row}", PRICE_PENDING_LABEL)[1:]),
+            if pending or ref in projected:
+                # The amount appears as soon as a rate is typed in. Until then, or once cleared, it reads as pending.
+                shown: tuple[float | str, float | str, float | str] = (PRICE_PENDING_LABEL,) * 3
+                if not pending:
+                    cost, wage = line_total_thb(quantity, material), line_total_thb(quantity, labor)
+                    line = sum_thb((cost, wage))
+                    shown = (cost, wage, line)
+                    if projected[ref]["vat_basis"] == "VAT_INCLUDED":
+                        included_delta.append(sum_thb((projected[ref]["total_price_thb"], -line)))
+                for col, expression, value in (
+                    ("F", f'IF(ISNUMBER(E{row}),ROUND(C{row}*E{row},2),"{PRICE_PENDING_LABEL}")', shown[0]),
+                    ("H", f'IF(ISNUMBER(G{row}),ROUND(C{row}*G{row},2),"{PRICE_PENDING_LABEL}")', shown[1]),
+                    ("I", _sum_formula(f"F{row},H{row}", PRICE_PENDING_LABEL)[1:], shown[2]),
                 ):
                     detail[f"{col}{row}"] = "=" + expression
                     detail[f"{col}{row}"].number_format = MONEY
-                    detail_cache[f"{col}{row}"] = PRICE_PENDING_LABEL
-                amounts.append((PRICE_PENDING_LABEL, PRICE_PENDING_LABEL, PRICE_PENDING_LABEL))
+                    detail_cache[f"{col}{row}"] = value
+                amounts.append(shown)
                 continue
             part1, part2 = line_total_thb(quantity, material), line_total_thb(quantity, labor)
             combined = sum_thb((part1, part2))
@@ -440,6 +469,9 @@ def add_thai_boq_forms(
             amounts.append((part1, part2, combined))
         # Separate computed source-rounding differences from the physical quantity rows.
         delta = sum_thb(item["total_price_thb"] for item in rows if not item.get("unpriced"))
+        projected_totals = [projected[row["quantity_evidence_id"]]["total_price_thb"] for row in rows
+                            if row.get("unpriced") and row.get("quantity_evidence_id") in projected]
+        delta = sum_thb((delta, *projected_totals))
         delta = sum_thb((delta, -sum_thb(item[2] for item in amounts if not isinstance(item[2], str))))
         if delta:
             row = detail.max_row + 1
@@ -453,7 +485,7 @@ def add_thai_boq_forms(
         totals = tuple(_known(values) for values in zip(*amounts, strict=True))
         _text(detail, subtotal, 2, f"รวม {label}")
         for col, total in zip("FHI", totals, strict=True):
-            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", total)
+            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", total, bool(projected))
             detail[f"{col}{subtotal}"].number_format = MONEY
             detail_cache[f"{col}{subtotal}"] = total
         section_links.append((label, subtotal, totals))
@@ -464,7 +496,8 @@ def add_thai_boq_forms(
         values = [linked[index] for _, _, linked in section_links]
         cells = [f"{col}{row}" for _, row, _ in section_links]
         pending_section = any(isinstance(value, str) for value in values)
-        detail[f"{col}{direct}"] = (_sum_formula(",".join(cells), _known(values)) if pending_section
+        detail[f"{col}{direct}"] = (_sum_formula(",".join(cells), _known(values), bool(projected))
+                                    if pending_section or projected
                                     else "=" + "+".join(cells))
         detail[f"{col}{direct}"].number_format = MONEY
         detail_cache[f"{col}{direct}"] = _known(values)
@@ -495,7 +528,7 @@ def add_thai_boq_forms(
         (label, tuple(f"='{PR4}'!{col}{row}" for col in "FHI"), amounts)
         for label, row, amounts in section_links
     ]
-    included = included_amount(items)
+    included = sum_thb((included_amount(items), *estimate_included))
     correction = sum_thb(included_delta)
     if correction:
         included_cells.append(str(correction))
@@ -504,6 +537,8 @@ def add_thai_boq_forms(
     if whole_house:
         house = book.create_sheet(HOUSE)
         _header(house, "สรุปเฉพาะรายการที่มีราคาทุกหมวด", header, 5)
+        if estimates:
+            _text(house, 1, 1, "ปร.5 ประมาณการทั้งหลัง • PROVISIONAL • ไม่ใช้สำหรับเรียกเก็บ")
         if missing:
             _text(house, 5, 1, f"PRELIMINARY · INCOMPLETE · ขาดอัตรา {len(missing)} แถว · ดูชีตขอบเขตงาน")
             house.row_dimensions[5].height = 36
@@ -526,9 +561,22 @@ def add_thai_boq_forms(
                 house_rows.append((label, discipline_totals, discipline_totals))
         other_included = included_amount([row for row in all_items if row.get("discipline") in DISCIPLINES
                                          and row["discipline"] != "architecture"])
+        if estimates and budget is not None:
+            # The architecture estimates already reached the first row via PR.5.
+            leftovers = [quote for quote in budget["items"] if quote["ref"] not in projected]
+            if leftovers:
+                rest = sum_thb(row["total_price_thb"] for row in leftovers)
+                wages = sum_thb(line_total_thb(row["quantity"], row["labor_thb"]) for row in leftovers)
+                added = (sum_thb((rest, -wages)), wages, rest)
+                house_rows.append(("งานเพิ่มและค่าเผื่อที่ยังไม่รวมในแถวข้างต้น", added, added))
+                other_included = sum_thb((other_included, *(q["total_price_thb"] for q in leftovers
+                                                           if q["vat_basis"] == "VAT_INCLUDED")))
         links = [f"'{PR5}'!E{summary_total + 6}", str(other_included)] if included_cells else [str(other_included)]
         cached[HOUSE], _ = _summary(house, house_rows, sum_thb((included, other_included)),
-                                    links if included_cells or other_included else [], True)
+                                    links if included_cells or other_included else [], not estimates)
+        if estimates and budget is not None:
+            if cached[HOUSE][f"E{len(house_rows) + 13}"] != budget["budget_total_thb"]:
+                raise ValueError("The issued whole-house estimate does not reconcile with the frozen budget")
     return cached
 
 

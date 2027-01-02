@@ -416,3 +416,58 @@ def test_narrow_bathroom_keeps_its_number_and_a_readable_area(mirrored):
     # It was printed at 9 pt with an area of 8.5 pt.
     assert min(size for _, size in name) >= 10
     assert area == "4.1 m\u00b2" and area_size >= 8.5
+
+
+@pytest.mark.asyncio
+async def test_floor_marks_use_the_frozen_level_and_typed_walls_only():
+    floor = _floor(2, canonical_muji_spans(10.35, 10.35, 3.3, 5.8), muji=True)
+    for wall in floor.wall_segments:
+        if wall["id"].startswith("LIV-01-"):
+            wall["wall_type_code"] = "wall_brick_150_nonbearing"
+    source = _source([floor])
+    wet = [room["id"] for room in floor.rooms if room["room_type"] == "bathroom"]
+    assert len(wet) == 2
+    source.calc_results["sanitary"] = {"route_measurements": {
+        "model_hash": "frozen",
+        "wet_room_details": {key: {
+            "design_run_id": str(source.design_run_id) if i == 0 else "different-run",
+            "room_id": key, "floor_number": 2, "model_hash": "frozen", "source_ref": "P04",
+            "slab_drop_mm": 80, "layers": [{"material": "tile", "thickness_mm": 20}],
+        } for i, key in enumerate(wet)},
+    }}
+    result = await FloorPlanPDFGenerator().generate(source)
+    with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+        page = pdf[0]
+        assert "W100" not in page.get_text()
+        assert "FLOOR PLAN - LEVEL 2" in page.get_text()
+        assert len(page.search_for("SL +3.000")) == len(floor.rooms) - 1
+        assert len(page.search_for("FFL +2.940")) == 1
+        living = next(r for r in floor.rooms if r["id"] == next(
+            w["room_id"] for w in floor.wall_segments if w["id"] == "LIV-01-0"))
+        rect = next(r for room, r in _room_rects(page, floor, result.metadata["drawing_scales"][0])
+                    if room["id"] == living["id"])
+        assert any(rect.contains(hit) for hit in page.search_for("W150"))
+        assert any(rect.contains(hit) for hit in page.search_for("SL +3.000"))
+
+
+def test_level_mark_beside_a_dimension_reads_as_a_separate_number():
+    from app.services.generators import floor_plan_pdf_generator as plan
+
+    font = plan._pdf_font_name()
+    number = plan._PlanLabel("3750 mm", font, plan.ROOM_AREA_FONT_SIZE_PT, 300, 400)
+    room = box(150, number.footprint().bounds[1], 450, number.footprint().bounds[3])
+    block = plan._caption_block([("SL +0.500", font, plan.ROOM_AREA_FONT_SIZE_PT)])
+
+    def lines(obstacle):
+        x, y = plan._clear_position((260, 403), block, room, [obstacle])
+        content = BytesIO()
+        canvas = Canvas(content)
+        replace(block[0], x=x, y=400).draw(canvas)
+        number.draw(canvas)
+        canvas.save()
+        with pymupdf.open(stream=content.getvalue(), filetype="pdf") as pdf:
+            return sorted("".join(span["text"] for span in line["spans"]).strip()
+                          for part in pdf[0].get_text("dict")["blocks"] for line in part.get("lines", ()))
+
+    assert lines(number.footprint()) != ["3750 mm", "SL +0.500"]
+    assert lines(plan._apart_on_line(number.footprint())) == ["3750 mm", "SL +0.500"]

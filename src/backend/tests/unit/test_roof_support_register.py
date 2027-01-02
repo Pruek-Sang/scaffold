@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import io
+import math
 import uuid
 from collections import Counter
 from dataclasses import replace
@@ -14,7 +15,7 @@ import pymupdf
 import pytest
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
@@ -365,6 +366,44 @@ def test_the_ring_beam_note_names_every_column_head_at_another_level(houses: dic
         assert other_column_heads(raised) == "" and "ยกเว้น" not in " ".join(structure_notes(raised))
 
 
+@pytest.mark.parametrize("rule", [None, "scaffold.edge_hook/1"], ids=["first-section", "hook-section"])
+def test_a_column_that_grows_for_a_hook_stays_out_of_the_drafted_roof_steel(rule: str | None) -> None:
+    from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+
+    civil = {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground", **({"edge_hook_rule": rule} if rule else {})}
+    result = run_civil_v2_pipeline(spec={"civil": civil}, architecture_geometry=_asymmetric_one_storey_gable_with_canopy())
+    designs = {c["column_label"]: c for c in result["civil_v2"]["column_designs"]}
+    spec = {"roof_review_version": 1, "architecture_geometry": result["updated_geometry"]}
+    roof = roof_supports(spec)
+    assert [item for plane in roof["planes"] for item in plane["open"]] == []
+    grown = {k for k, c in designs.items() if (c["width_mm"], c["depth_mm"]) != (200, 200)}
+    assert bool(grown) == bool(rule)
+    # The carport beam lies in the face of one column. That side stays, and the register asks the engineer about its hook.
+    assert {k: c["hook_side_blocked_mm"] for k, c in designs.items() if c.get("hook_side_blocked_mm")} == (
+        {"C-C1": [0, 250]} if rule else {})
+    # Measured again in plan and height, without the register: no column head shares space with a roof member.
+    geometry = result["updated_geometry"]["ancillary_geometry"]
+    tops = roof["structure"]["column_tops_m"]
+    compared = 0
+    for plane in geometry["roof_planes"]:
+        for member in plane["properties"]["draft_design"]["members"]:
+            section, (a, b) = PURLIN_CATALOG[member["section"]], member["axis_mm"]
+            line = LineString([a[:2], b[:2]])
+            body = line.buffer(section.flange_mm * member["plies"] / 2, cap_style="flat")
+            for column in geometry["columns_v2"]:
+                x, y = 1000 * column["x_m"], 1000 * column["y_m"]
+                w, d = (500 * column[k] for k in ("section_width_m", "section_depth_m"))
+                shared = body.intersection(box(x - w, y - d, x + w, y + d))
+                if shared.area <= 1:
+                    continue
+                compared += 1
+                slope = (b[2] - a[2]) / line.length
+                axis = min(a[2] + slope * line.project(Point(p)) for p in shared.exterior.coords)
+                soffit = axis - section.depth_mm / 2 * math.hypot(1, slope)
+                assert 1000 * tops[column["id"]] <= soffit + 1, (member["id"], column["column_label"])
+    assert compared
+
+
 def test_views_show_every_part_once_from_opposite_sides(houses: dict[str, dict[str, Any]]) -> None:
     assert abs(AZIMUTHS[0] - AZIMUTHS[1]) == 180
     # A viewer in the south-west sees east on the right, and the south-west corner in front.
@@ -397,7 +436,7 @@ def test_equal_neighbours_share_a_row_and_no_number_is_lost(houses: dict[str, di
 def test_sheets_print_every_number_or_name_the_missing_one(
     houses: dict[str, dict[str, Any]], name: str, size: tuple[float, float],
 ) -> None:
-    data: Any = SimpleNamespace(spec_json=houses[name], project_name="Roof", project_code="RF")
+    data: Any = SimpleNamespace(spec_json=houses[name], project_name="Roof", project_code="RF", calc_results={}, dxf_composition=None)
     buffer = io.BytesIO()
     canvas = pdf_canvas.Canvas(buffer, pagesize=size)
     canvas.drawString(20, 20, "existing page")
@@ -489,3 +528,33 @@ def test_workbook_sheet_lists_quantities_apart_from_prices(houses: dict[str, dic
         empty = openpyxl.Workbook()
         roof_support_book_sheet(empty, SimpleNamespace(spec_json={}))  # type: ignore[arg-type]
         assert SHEET_NAME not in empty.sheetnames
+
+
+def test_ring_beam_sheet_and_budget_state_the_same_steel(houses: dict[str, dict[str, Any]]) -> None:
+    """C4 prints the bars of the RB beams that the budget bills once, apart from the bar schedule (REF06)."""
+    from app.services.calculators.civil_v2 import resolve_civil_v2_profile
+    from app.services.generators.structural_steel_sheets import gable_steel_kg, ring_rows
+    from app.services.generators.unbilled_work import _roof_structure
+
+    for name, spec in houses.items():
+        geometry = spec["architecture_geometry"]
+        profile = resolve_civil_v2_profile(spec)
+        rings = ring_rows(geometry, {"profile": profile})
+        frozen = geometry["ancillary_geometry"]["roof_structure_v2"]["ring_beams"]
+        assert [r["code"] for r in rings] == [r["code"] for r in frozen] and rings, name
+        billed = _roof_structure(SimpleNamespace(calc_results={"civil": {"civil_v2": {"profile": profile}}}), geometry)["bars"]  # type: ignore[arg-type]
+        assert sum(r["kg"] for r in rings) + gable_steel_kg(geometry) == pytest.approx(sum(kg for _, kg in billed)), name
+
+
+def test_roof_braces_have_their_own_codes_and_end_on_the_rafters(houses: dict[str, dict[str, Any]]) -> None:
+    ancillary = houses["gable"]["architecture_geometry"]["ancillary_geometry"]
+    plane = next(p for p in ancillary["roof_planes"] if p["plane_label"] == "R1")
+    row, = ancillary["roof_structure_v2"]["bracing"]
+    rafters = [m["axis_mm"] for m in plane["properties"]["draft_design"]["members"] if m["role"] == "rafter"]
+    corners = [(round(x, 1), round(y, 1)) for axis in rafters for x, y, *_ in (axis[0], axis[-1])]
+    assert [r["code"] for r in row["rods"]] == [f"BR-{n:02d}" for n in range(1, row["count"] + 1)]
+    for rod in row["rods"]:
+        assert tuple(rod["start_mm"]) in corners and tuple(rod["end_mm"]) in corners
+        assert abs(rod["start_mm"][0] - rod["end_mm"][0]) == pytest.approx(row["bay_mm"], abs=1)
+    assert not {r["code"] for r in row["rods"]} & {r["code"] for r in ancillary["roof_structure_v2"]["ring_beams"]}
+    assert houses["hip"]["architecture_geometry"]["ancillary_geometry"]["roof_structure_v2"]["bracing"] == []

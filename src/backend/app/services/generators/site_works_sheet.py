@@ -28,9 +28,10 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.sanitary_site_works import grease_coordination, site_quantities, treatment_coordination
+from app.services.site_storm_drainage import PRICE_NOTE, storm_lines
 
 TEXT = 10.5
-SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "vent": "ท่ออากาศ"}
+SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง", "vent": "ท่ออากาศ", "storm": "น้ำฝน"}
 # The parts sheet lists these. A site plan with every code would be unreadable.
 PARTS_SHEET = {"cleanout", "soakaway_pit"}
 MISSING = {"water": "น้ำดีนอกบ้าน", "drainage": "ระบายน้ำทิ้งนอกบ้าน"}
@@ -79,11 +80,55 @@ class _Labels:
         raise ValueError(f"No readable place for {text}")
 
 
+def _house_links(works: dict[str, Any], segments: list[Any]) -> list[tuple[Any, str]]:
+    """Reuse indoor routes on the site plan without adding them to site quantities."""
+    traps = {n["fixture_id"]: n["id"] for n in works["nodes"]
+             if n["kind"] == "grease_trap" and n.get("fixture_id")}
+    tank = next((n for n in works["nodes"] if n["kind"] == "treatment_tank"), None)
+    links = []
+    for seg in segments:
+        if seg.system_class not in ("drain", "soil") or len(seg.points) < 2:
+            continue
+        if seg.fixture_id in traps:
+            links.append((seg, traps[seg.fixture_id]))
+        elif tank and not seg.fixture_id and not seg.is_interfloor_riser:
+            gap = math.dist(seg.points[-1], (tank["x_m"], tank["y_m"]))
+            if abs(gap - tank["diameter_m"] / 2) <= 0.002:
+                links.append((seg, tank["id"]))
+    return links
+
+
+def _draw_links(sheet: Any, c: pdf_canvas.Canvas, links: list[tuple[Any, str]], at: Any, labels: _Labels) -> None:
+    c.saveState()
+    c.setLineWidth(1.6)
+    for seg, endpoint in links:
+        colour = sheet._system_color(seg.system_class)
+        c.setStrokeColor(colour)
+        c.setFillColor(colour)
+        legs = [(at(*a), at(*b)) for a, b in pairwise(seg.points)]
+        for a, b in legs:
+            c.line(*a, *b)
+        a, b = max(legs, key=lambda pair: math.dist(*pair))
+        if math.dist(a, b) >= 38:
+            _arrow(c, a, b)
+        tag = f"{seg.display_id or seg.segment_id} DN{seg.diameter_mm} / {endpoint}"
+        labels.put((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, tag, 5)
+        if not seg.fixture_id and seg.elevations_m:
+            for i in (0, -1):
+                if seg.elevations_m[i] is not None:
+                    px, py = at(*seg.points[i])
+                    labels.put(px, py, _level(seg.elevations_m[i]), 6)
+    c.restoreState()
+
+
 def draw_site_works_sheet(
     sheet: Any, c: pdf_canvas.Canvas, w: float, h: float, input_data: GeneratorInput, works: dict[str, Any],
     header: dict[str, str], is_prelim: bool, *, sheet_number: int,
+    segments: list[Any] | None = None,
 ) -> int:
-    """Draw the lot, every site pipe with its flow and the complete level and length tables."""
+    """Draw the lot, every water and drain pipe with its flow and the complete level and length tables."""
+    # Rain has a sheet of its own. Both systems on one plan would hide the codes.
+    works = {**works, **{key: [row for row in works[key] if row["system"] != "storm"] for key in ("nodes", "pipes")}}
     geometry = input_data.spec_json.get("architecture_geometry") or {}
     rows = sorted((geometry.get("ancillary_geometry") or {}).get("site_boundary_vertices") or [],
                   key=lambda row: row["vertex_order"])
@@ -120,6 +165,8 @@ def draw_site_works_sheet(
     labels.hold(x + width - 22, y + height - 52, 22)
     labels.hold(x + width / 2, low - 10, 34)
     nodes = [node for node in works["nodes"] if node["kind"] != "cleanout"]
+    links = _house_links(works, segments or [])
+    _draw_links(sheet, c, links, at, labels)
     _draw_nodes(sheet, c, nodes, at, unit, labels)
     _draw_pipes(sheet, c, works, at, labels)
     for node in nodes:
@@ -151,6 +198,17 @@ def draw_site_works_sheet(
               for system, material, dn, count, length in site_quantities(works)],
         col_ratios=(46, 74, 34, 34, 52), right_align_cols={2, 3, 4}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
+    # Earlier snapshots only measured cover after the tank. Do not mutate their register.
+    for seg, _ in links:
+        if not seg.fixture_id and seg.elevations_m and None not in seg.elevations_m:
+            radius = seg.diameter_mm / 2000
+            if (seg.source_ref.get("route_design") or {}).get("pipe_dimension_profile"):
+                from app.services.calculators.pipe_dimensions import pipe_size
+                radius = pipe_size(seg.material, seg.diameter_mm).outside_mm / 2000
+            cover = -max(seg.elevations_m) - radius
+            recorded = works.get("shallowest_drain_cover_m")
+            if recorded is not None and cover < recorded:
+                works = {**works, "shallowest_drain_cover_m": cover}
     _draw_notes(c, works, side_x, top - 22, side_w, side_y)
     return scale
 
@@ -285,7 +343,8 @@ def draw_site_system_views(
             for a, b in pairwise(axis):
                 c.line(*at(a), *at(b))
         labels = _Labels(c, (cx + 3, cy + 3, cx + cell_w - 3, cy + cell_h - 22))
-        points = [(at((n["x_m"], n["y_m"], n["level_m"])), n) for n in works["nodes"] if n["kind"] != "cleanout"]
+        points = [(at((n["x_m"], n["y_m"], n["level_m"])), n) for n in works["nodes"]
+                  if n["kind"] != "cleanout" and n["system"] != "storm"]
         for (px, py), node in points:
             c.setStrokeColor(sheet._system_color(node["system"]))
             c.setFillColor(white)
@@ -296,13 +355,16 @@ def draw_site_system_views(
         c.restoreState()
     cursor = x + 4
     c.setFont(get_pdf_font_name(), TEXT)
-    for system, name in (("supply", "น้ำดี"), ("drain", "น้ำทิ้ง"), ("soil", "น้ำโสโครก"), ("vent", "ท่ออากาศ")):
+    legend = [("supply", "น้ำดี"), ("drain", "น้ำทิ้ง"), ("soil", "น้ำโสโครก"), ("vent", "ท่ออากาศ")]
+    if any(pipe["system"] == "storm" for pipe in works["pipes"]):
+        legend.append(("storm", "น้ำฝน"))
+    for system, name in legend:
         c.setStrokeColor(sheet._system_color(system))
         c.setLineWidth(2.4)
         c.line(cursor, y + 12, cursor + 26, y + 12)
         c.setFillColor(INK_PRIMARY)
         c.drawString(cursor + 31, y + 8, name)
-        cursor += 104
+        cursor += 104 if len(legend) < 5 else 84
     grease = grease_coordination(works)
     if grease:
         note = "ดักไขมัน · HOLD · ตรวจรหัสซิงก์"
@@ -648,7 +710,8 @@ def site_works_sheet(book: Any, works: dict[str, Any]) -> None:
     for text in (*(treatment_lines(works) if works.get("treatment") else ()), *_coordination_notes(works),
                  *(works.get("valves") or ()),
                  *(f"ยังไม่ได้ร่าง{MISSING[k]}: {v}" for k, v in sorted(works["missing"].items())),
-                 *works["holds"]):
+                 *works["holds"], *storm_lines(works),
+                 *((PRICE_NOTE,) if (works.get("storm") or {}).get("lines") else ())):
         line((text,))
         page.merge_cells(start_row=page.max_row, end_row=page.max_row, start_column=1, end_column=8)
         page.row_dimensions[page.max_row].height = 36

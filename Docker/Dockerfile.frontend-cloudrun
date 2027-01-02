@@ -34,6 +34,8 @@ RUN if [ -z "$VITE_SCAFFOLD_API_BASE_URL" ]; then \
     fi
 ARG VITE_AGY_TEST=false
 RUN npm run build && if [ "$VITE_AGY_TEST" = true ]; then sed -i 's|<title>SCAFFOLD|<title>[AGY TEST] SCAFFOLD|' dist/index.html; fi
+COPY Docker/precompress-web.mjs /tmp/precompress-web.mjs
+RUN node /tmp/precompress-web.mjs
 
 # ---------------------------------------------------------------------------
 # Stage 2: production — nginx serving static SPA

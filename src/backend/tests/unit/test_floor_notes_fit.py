@@ -125,3 +125,78 @@ def test_no_space_cannot_silently_drop_a_record_note():
         FloorPlanPDFGenerator._draw_floor_notes(
             canvas.Canvas(io.BytesIO()), NOTES, [], panel=empty, below_plan=empty, beside_scale=empty, font_size=10.5,
         )
+
+
+@pytest.mark.parametrize("column_notes", [0, 2], ids=["clear", "columns"])
+def test_muji_legend_keeps_the_final_field_check_at_print_size(column_notes):
+    # Measured free bands below the two MUJI schedules, plan and beside the scale.
+    notes = [
+        "เดินได้หลังวางเครื่องเรือน แคบสุด 0.90 ม. ที่ช่องผนังหรือประตู",
+        NOTES[1], NOTES[2], "พื้นชั้นนี้ +0.500 ม. ระดับลดห้องน้ำดูแบบขยาย PIPE-LAYOUT",
+        "พื้น FL1 แห้ง FL2 ใช้น้ำ FL3 รถ ดูวัสดุใน BOQ-ARCH", NOTES[-1],
+        # Larger columns add these two, and reading order alone leaves no row for the last legend items.
+        *("ตรวจ: Kitchen Counter ในแบบ 3 มิติซ้อนเสา C-B3", "ตรวจ: Basin L01-LAV-01 ในแบบ 3 มิติซ้อนเสา C-C3")[:column_notes],
+    ]
+    extra = [
+        "เส้นทึบหนา: ผนัง", "เส้นประเทา: ขอบเขตพื้นที่เปิดโล่งไม่มีผนังกั้น",
+        "สี่เหลี่ยมทึบ: เสาโครงสร้าง", "เลขมี mm วัดกึ่งกลางผนัง", "เลขรอบนอกไม่มีหน่วย: มม. ถึงแนวเสาและขอบช่อง",
+        "เครื่องเรือนขนาดสมมติ (ม.): เตียง 1.80×2.00 เก้าอี้เดี่ยว 0.85×0.85 โต๊ะอาหาร 0.90×1.50",
+        "SL ระดับชั้นอ้างอิง (ม.) ไม่รวมพื้นลด", "ฝ้าหลัก 2.80 ม. เป้า 2.80 ม. ใต้คาน 2.645 ม. ต่ำกว่าเป้า",
+        "ที่จอดรถ · เป้าฝ้า 2.80 ม. · ช่องเปิดต่ำสุด 2.80 ม.", "ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง",
+    ]
+    stream = io.BytesIO()
+    page = canvas.Canvas(stream, pagesize=(420 * mm, 297 * mm))
+    unprinted = FloorPlanPDFGenerator._draw_floor_notes(
+        page, notes, extra, panel=(685.99, 144.57, 958.11, 260.73),
+        below_plan=(45.36, 82.21, 668.97, 121.89), beside_scale=(324.65, 39.69, 668.97, 82.20),
+        font_size=10.5,
+    )
+    page.save()
+    assert unprinted == []
+    with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as pdf:
+        text = " ".join(pdf[0].get_text().split())
+        for note in notes + extra:
+            assert text.count(note) == 1, note
+        spans = [s for b in pdf[0].get_text("dict")["blocks"] for line in b.get("lines", ()) for s in line["spans"]]
+        assert all(s["size"] >= 10 for s in spans)
+        boxes = [pymupdf.Rect(s["bbox"]) for s in spans]
+        assert not any(rect.intersects(other) for i, rect in enumerate(boxes) for other in boxes[:i])
+        bands = [pymupdf.Rect(x0, 297 * mm - y1, x1, 297 * mm - y0) + (-.1, -.1, .1, .1) for x0, y0, x1, y1 in (
+            (685.99, 144.57, 958.11, 260.73), (45.36, 82.21, 668.97, 121.89), (324.65, 39.69, 668.97, 82.20))]
+        assert all(any(band.contains(rect) for band in bands) for rect in boxes)
+
+
+def test_a_full_sheet_names_what_it_cannot_print_and_never_drops_a_required_note():
+    page = canvas.Canvas(io.BytesIO(), pagesize=(420 * mm, 297 * mm))
+    bands = {"panel": (685.99, 144.57, 958.11, 260.73), "below_plan": (45.36, 82.21, 668.97, 121.89),
+             "beside_scale": (324.65, 39.69, 668.97, 82.20), "font_size": 10.5}
+    notes = [f"{i:02d} ตรวจระยะช่องเปิดและทางเดินตามแบบก่อนเริ่มงาน" for i in range(40)]
+    unprinted = FloorPlanPDFGenerator._draw_floor_notes(page, notes[:4], notes[4:], **bands)
+    assert unprinted and set(unprinted) < set(notes[4:])
+    with pytest.raises(ValueError, match="of 40 notes fit"):
+        FloorPlanPDFGenerator._draw_floor_notes(page, notes, [], **bands)
+
+
+def test_schedule_references_must_belong_to_the_room_and_run():
+    from tests.helpers.run_consistency import _plan_schedule_rows
+
+    drawn = {"A": {"floor": 1, "name": "Kitchen", "area_m2": 4.73},
+             "B": {"floor": 1, "name": "Bathroom 1", "area_m2": 3.87}}
+    geometry = {"floors": [{"floor_number": 1, "level_z_m": .5}],
+                "walls": [{"room_id": "A", "wall_type_code": "wall_brick_150_nonbearing"}]}
+    register = {"model_hash": "m", "wet_room_details": {
+        "B": {"design_run_id": "run", "room_id": "B", "floor_number": 1, "model_hash": "m",
+              "source_ref": "P04", "slab_drop_mm": 80, "layers": [{"material": "tile", "thickness_mm": 20}]},
+    }}
+
+    def read(refs, run="run"):
+        return _plan_schedule_rows(drawn, geometry, {"floor_number": 1, "schedule_references": refs}, register, run)
+
+    valid = {"A": ["SL +0.500", "W150"], "B": ["FFL +0.440"]}
+    assert read(valid) == {("Kitchen · SL +0.500 · W150", "4.73"): 1, ("Bathroom 1 · FFL +0.440", "3.87"): 1}
+    with pytest.raises(AssertionError):
+        read(valid, "different-run")
+    for refs in ({"B": ["W150"]}, {"A": ["SL +0.501"]}, {"C": ["W100"]}, {"A": ["W150", "W150"]},
+                 {"B": ["SL +0.500"]}, {"A": ["unexpected"]}):
+        with pytest.raises(AssertionError):
+            read(refs)

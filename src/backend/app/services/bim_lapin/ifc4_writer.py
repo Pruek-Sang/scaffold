@@ -597,6 +597,21 @@ def ifc_source_utc(source_time: datetime | None) -> datetime | None:
     return source_time.astimezone(timezone.utc)
 
 
+def _sloped_profile(
+    surface: list[list[float]], normal: list[float],
+) -> tuple[list[list[float]], tuple[float, float, float], tuple[float, float, float]]:
+    """Outline of a sloped face in its own plane, with the two axes of that plane."""
+    origin = surface[0]
+    nx, ny, nz = (float(value) for value in normal)
+    edge = [surface[1][i] - origin[i] for i in range(3)]
+    length = math.hypot(*edge)
+    ex, ey, ez = (value / length for value in edge)
+    x_axis = (ex, ey, ez)
+    y_axis = (ny * ez - nz * ey, nz * ex - nx * ez, nx * ey - ny * ex)
+    profile = [[sum((point[i] - origin[i]) * axis[i] for i in range(3)) for axis in (x_axis, y_axis)] for point in surface]
+    return profile, x_axis, y_axis
+
+
 def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = None) -> str:
     """Serialize a compiled 3D scene graph into deterministic IFC4 STEP text."""
     _validate_ceiling_hosts(scene)
@@ -1002,6 +1017,31 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             f"{description},$,#{p_pl},#{p_shape},$,.{pile_enum}.,$)"
         )
         storey_elements[ground_sid].append(p_ent)
+        if pile_enum == "DRIVEN":
+            # The square solid only locates the pile. No flange/web dimensions
+            # are available for a physical section or a concrete takeoff.
+            assumed_type = pl.get("assumed_pile_type")
+            labels = {
+                "PileType": assumed_type or "UNSPECIFIED",
+                "TypeStatus": "ASSUMED" if assumed_type else "UNCONFIRMED",
+                "GeometryRole": "ENVELOPE_ONLY",
+                "SectionStatus": "HOLD",
+            }
+            props = [
+                b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCLABEL({_step_str(value)}),$)")
+                for key, value in labels.items()
+            ]
+            props.extend(
+                b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCLENGTHMEASURE({float(pl['diameter_m']):.6f}),$)")
+                for key in ("EnvelopeWidth", "EnvelopeDepth")
+            )
+            refs = ",".join(f"#{prop}" for prop in props)
+            key = "pile-envelope:" + pl["id"]
+            ps = b.add(
+                f"IFCPROPERTYSET('{b.guid(key)}',#{owner},'SCAFFOLD_PileEnvelope',"
+                f"'Outer envelope only. Verify section with engineer and manufacturer.',({refs}))"
+            )
+            b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{p_ent}),#{ps})")
 
     # ── Roof assemblies and their individual covering plates ──
     roof_plates_by_group: dict[tuple[str, str, str, str], list[int]] = {}
@@ -1014,18 +1054,8 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
         extrude_dir = (0.0, 0.0, 1.0)
         extrude_depth = float(rp["thickness_m"])
         if surface:
-            origin = surface[0]
-            normal = tuple(float(value) for value in rp["normal"])
-            nx, ny, nz = normal
-            edge = [surface[1][i] - origin[i] for i in range(3)]
-            length = math.hypot(*edge)
-            ex, ey, ez = (value / length for value in edge)
-            x_axis = (ex, ey, ez)
-            y_axis = (ny * ez - nz * ey, nz * ex - nx * ez, nx * ey - ny * ex)
-            profile = [
-                [sum((point[i] - origin[i]) * axis[i] for i in range(3)) for axis in (x_axis, y_axis)]
-                for point in surface
-            ]
+            profile, x_axis, y_axis = _sloped_profile(surface, rp["normal"])
+            origin, (nx, ny, nz) = surface[0], (float(value) for value in rp["normal"])
             rp_pl = b.placement(
                 (origin[0], origin[1], origin[2] - roof_floor_z),
                 rel_to=storey_pl_by_id[roof_sid],
@@ -1119,13 +1149,24 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
     for sof in scene.get("roof_soffit") or []:
         sid = sof["floor_id"] if sof["floor_id"] in storey_pl_by_id else top_sid
         st_elev = storey_elev_by_id[sid]
-        s_pl = b.placement((0.0, 0.0, float(sof["z_bottom_m"]) - st_elev), rel_to=storey_pl_by_id[sid])
-        s_shape = b.extruded_polygon_shape(
-            geom_ctx, sof["exterior_m"], float(sof["thickness_m"]), sof.get("holes_m"), style_key="soffit"
-        )
+        surface = sof.get("vertices_wcs_m")
+        if surface:
+            profile, x_axis, y_axis = _sloped_profile(surface, sof["normal"])
+            nx, ny, nz = (float(value) for value in sof["normal"])
+            s_pl = b.placement((surface[0][0], surface[0][1], surface[0][2] - st_elev), rel_to=storey_pl_by_id[sid],
+                               x_dir=x_axis, z_dir=(nx, ny, nz))
+            s_shape = b.extruded_polygon_shape(
+                geom_ctx, profile, float(sof["thickness_m"]), extrude_dir=(x_axis[2], y_axis[2], nz), style_key="soffit"
+            )
+        else:
+            s_pl = b.placement((0.0, 0.0, float(sof["z_bottom_m"]) - st_elev), rel_to=storey_pl_by_id[sid])
+            s_shape = b.extruded_polygon_shape(
+                geom_ctx, sof["exterior_m"], float(sof["thickness_m"]), sof.get("holes_m"), style_key="soffit"
+            )
+        note = _step_str(sof["description"]) if sof.get("description") else "$"
         s_ent = b.add(
             f"IFCCOVERING('{b.guid('soffit:' + sof['id'])}',#{owner},{_step_str(sof['name'])},"
-            f"$,$,#{s_pl},#{s_shape},$,.CEILING.)"
+            f"{note},$,#{s_pl},#{s_shape},$,.CEILING.)"
         )
         storey_elements[sid].append(s_ent)
 
@@ -1637,11 +1678,14 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
     )
     b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid('rel-pset-bldg')}',#{owner},$,$,(#{bldg}),#{pset})")
 
+    from app.services.generators.artifact_render import CONSTRUCTION_NOTICE
+
     header = "\n".join(
         [
             "ISO-10303-21;",
             "HEADER;",
-            "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');",
+            "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]',"
+            f"{_step_str(CONSTRUCTION_NOTICE)}),'2;1');",
             f"FILE_NAME({_step_str(lineage['project_code'] + '.ifc')},{_step_str(file_time)},('SCAFFOLD'),('SCAFFOLD'),'PurePython-IFC4-Bridge','SCAFFOLD','');",
             "FILE_SCHEMA(('IFC4'));",
             "ENDSEC;",

@@ -34,9 +34,12 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
+from app.core.config import settings
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.boq_selection import FLOOR_DEFAULTS
 from app.services.house_traits import has_fixed_frame, is_multi_storey
+from app.services.calculators.eave_board import KEY as EAVE_BOARD, RULE as EAVE_BOARD_RULE
+from app.services.calculators.entry_stair import KEY as ENTRY_STAIR, entry_basis
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
 from app.services.calculators.foundation_source import (
@@ -690,7 +693,8 @@ async def create_design_run(
     spec_json = getattr(project_spec, "spec_json", None)
     # A request that chose a region, panel or price book also saved auto_panel. Without it the
     # source run derived its panel reference itself. This run derives it again from the same
-    # rules, so no regional soil or price book appears that the source run did not use.
+    # rules, so no price book appears that the source run did not use. The draft soil follows the
+    # site for every new run, also for a revision of a run from before that rule.
     inherited_basis = (
         inherit_from_snapshot.get("preliminary_basis")
         if isinstance(inherit_from_snapshot, dict) and "auto_panel" in inherit_from_snapshot
@@ -746,6 +750,9 @@ async def create_design_run(
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
+    from app.services.calculators.civil_v2.profile_v2 import EDGE_HOOK_RULE
+    from app.services.runtime_spec import draft_soil_basis
+
     run = DesignRun(
         project_id=project_id,
         spec_id=spec_id,
@@ -759,8 +766,15 @@ async def create_design_run(
             "regional_cost_reference": regional_snapshot(),
             "floor_plate_policy": FLOOR_PLATE_RULE,
             "foundation_policy": FOUNDATION_RULE,
+            # The soil follows the site. It must not depend on which price book this run uses.
+            "draft_soil_basis": draft_soil_basis(
+                spec_json, region_code or ((inherited_basis or {}).get("region") or {}).get("region_code"),
+            ),
+            "edge_hook_rule": EDGE_HOOK_RULE,
             "wall_datum_policy": WALL_DATUM_RULE,
             "civil_method_version": "TH_RESIDENTIAL_RC_LEVEL2/2",
+            # Every new run screens the space in front of its panel, also when no cabinet is chosen yet.
+            "panel_space_review_version": 1,
         },
     )
     if reserved_id is not None:
@@ -1060,6 +1074,8 @@ async def execute_design_run(
         # choice, and a derived reference with no regional or price selection.
         if isinstance(initial_snapshot, dict) and "auto_panel" in initial_snapshot:
             runtime_snapshot["auto_panel"] = initial_snapshot["auto_panel"]
+        if (initial_snapshot or {}).get("panel_space_review_version") == 1:
+            runtime_snapshot["panel_space_review_version"] = 1
         if "brief_configuration" in spec.spec_json:
             runtime_snapshot["brief_configuration"] = deepcopy(spec.spec_json["brief_configuration"])
         if "professional_inputs" in spec.spec_json:
@@ -1125,6 +1141,11 @@ async def execute_design_run(
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
         runtime_snapshot["wall_identity_rule"] = "source_only/1"
+        runtime_snapshot[EAVE_BOARD] = EAVE_BOARD_RULE
+        from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
+
+        ground_floor = min(architecture_snapshot["floors"], key=lambda floor: int(floor["floor_number"]))
+        runtime_snapshot[ENTRY_STAIR] = entry_basis(ground_floor["level_z_m"], frozen_defaults(spec.spec_json))
         if ancillary_geometry.get("stair_shafts"):
             runtime_snapshot["landing_switch_rule"] = "wall_face/1"
         pilot_config = spec.spec_json.get("brief_configuration") or {}
@@ -1133,7 +1154,6 @@ async def execute_design_run(
             if pilot_config["pilot_layout"]["archetype_id"] == "SC-1F-MUJI":
                 # Only newly captured designs opt into the reflected service anchor.
                 runtime_snapshot["electrical_site_anchor_rule"] = "muji_template_axis/1"
-        from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         draft = frozen_defaults(spec.spec_json)
         hip_fixed = ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
@@ -1392,17 +1412,26 @@ async def execute_design_run(
                     "statement": statement})
             runtime_snapshot["derived_floor_assumptions"] = floor_assumptions
         selected = (initial_snapshot or {}).get("preliminary_basis")
-        if selected:
-            from app.services.runtime_spec import apply_regional_soil
+        if hook_rule := (initial_snapshot or {}).get("edge_hook_rule"):
+            house_spec["civil"] = {**(house_spec.get("civil") or {}), "edge_hook_rule": hook_rule}
+            runtime_snapshot["edge_hook_rule"] = hook_rule
+            runtime_snapshot["civil"] = deepcopy(house_spec["civil"])
+        soil_basis = (initial_snapshot or {}).get("draft_soil_basis")
+        if selected or soil_basis:
+            from app.services.runtime_spec import apply_draft_soil, apply_regional_soil
 
-            note = apply_regional_soil(house_spec, selected)
-            runtime_snapshot["preliminary_basis"] = deepcopy(selected)
+            # A run created before the soil rule keeps the soil of its price selection.
+            note = apply_draft_soil(house_spec, soil_basis) if soil_basis else apply_regional_soil(house_spec, selected or {})
+            if soil_basis:
+                runtime_snapshot["draft_soil_basis"] = deepcopy(soil_basis)
             if note:
                 runtime_snapshot["civil"] = deepcopy(house_spec["civil"])
                 wall_assumptions.append(note)
+        if selected:
+            runtime_snapshot["preliminary_basis"] = deepcopy(selected)
         elif draft:
             # A paid price book must not remove the draft panel from the coordination review.
-            # Never substitute a regional soil assumption or change the bound price book here.
+            # Never change the bound price book here.
             from app.services.calculators.estimate_reference import preliminary_basis
 
             selected = preliminary_basis("central_bkk", "thai_standard_plugon")
@@ -1617,6 +1646,12 @@ async def execute_design_run(
         if runtime_snapshot.get("sanitary_layout_rule"):
             from app.services.sanitary_fixture_bodies import freeze_layout
 
+            final_columns = (runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY].get("ancillary_geometry") or {}).get("columns_v2")
+            if final_columns:
+                from app.services.calculators.sanitary_placement import fit_counters_to_columns
+
+                fit_counters_to_columns(plumbing.get("fixtures") or [],
+                                        runtime_snapshot["mep_design_basis"]["sanitary_spatial_source"], final_columns)
             # Every view of this Run draws these bodies instead of its own bathroom furniture.
             fixture_layout = freeze_layout(plumbing.get("fixtures") or [], str(run.id))
             if fixture_layout is not None:
@@ -1767,8 +1802,10 @@ async def execute_design_run(
             # origin is frozen and used by geometry enrichment and the materializer.
             envelope = selected if electrical.get("preliminary_panel") else None
             reference_profile = None
-            if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
-                    and electrical.get("phase_count") in (1, 3) and panel_id == "LP-1"):
+            space_review = runtime_snapshot.get("panel_space_review_version") == 1
+            hip_review = runtime_snapshot.get("hip_placement_review_version") == 1
+            if (not envelope and electrical.get("phase_count") in (1, 3)
+                    and (space_review or (hip_review and panel_id == "LP-1"))):
                 from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
 
                 # Reserve physical space without changing any price or soil rule.
@@ -1801,7 +1838,7 @@ async def execute_design_run(
 
                     panel["placement_review"] = review_panel_space(
                         panel, architecture, envelope,
-                        detail_sweeps=runtime_snapshot.get("hip_placement_review_version") == 1,
+                        detail_sweeps=space_review or hip_review,
                     )
                     if "mounting_center_above_floor_m" in panel["placement_review"]:
                         panel.update(
@@ -1812,19 +1849,24 @@ async def execute_design_run(
                     if panel["placement_review"]["status"] == "review_obstruction":
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
+                            + (" · HOLD ไม่มีผนังชั้นล่างที่ว่างพอตามขนาดตู้อ้างอิง" if space_review else "")
                         )
                         zones = panel["placement_review"].get("door_swing_zones")
                         if zones:
                             names = {"cabinet": "ตัวตู้", "working_space": "พื้นที่ทำงานหน้าตู้"}
                             conflict = "และ".join(names[z] for z in zones)
                             electrical["warnings"].append(
-                                f"วงเปิดประตูทับ{conflict} LP-1 ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
+                                f"วงเปิดประตูทับ{conflict} {panel_id} ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
                             )
+                    elif space_review and panel["placement_review"]["status"] == "needs_data":
+                        electrical.setdefault("warnings", []).append(
+                            "ยังยืนยันพื้นที่ว่างหน้าตู้ไฟไม่ได้ ข้อมูลผนังหรือเสาชั้นล่างไม่ครบ · HOLD"
+                        )
                 electrical["service_panel_placement"] = panel
 
         from app.services.mep_materializer import (
             branch_devices,
-            equipment_on_pipes,
+            equipment_beside_pipes,
             equipment_pipe_zones,
             plan_electrical_devices,
         )
@@ -1862,12 +1904,19 @@ async def execute_design_run(
                     draft_pipes, run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
                 if pipes:
                     zones = equipment_pipe_zones(pipes.axes, list(rooms), architecture["floors"], run_levels)
-                    if equipment_on_pipes(prepared[0], zones):
+                    if equipment_beside_pipes(prepared, pipes, zones):
                         # The pipes only keep clear of switches, outlets and fans, so the other equipment moves.
                         prepared = await asyncio.to_thread(
                             plan_electrical_devices,
                             run, list(rooms), room_boundary_vertices, calc_dict, pipe_zones=zones)
                         devices = branch_devices(prepared[0], list(rooms))
+                        if left := equipment_beside_pipes(prepared, pipes, zones):
+                            # The pipes were drawn around the first places. Draw them again around the final ones.
+                            redrawn = await asyncio.to_thread(
+                                draft_pipes, run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                            if redrawn and len(equipment_beside_pipes(prepared, redrawn, equipment_pipe_zones(
+                                    redrawn.axes, list(rooms), architecture["floors"], run_levels))) < len(left):
+                                pipes = redrawn
                 # The frame has already lowered the ceilings at its beams, so these are the final levels.
                 electrical["branch_obstacles"] = freeze_obstacles(
                     architecture, pipes.axes if pipes else [],
@@ -2205,8 +2254,8 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                breaker_price_snapshot, equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot,
-                masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
+                breaker_price_snapshot, ceiling_price_snapshot, equipment_price_snapshot, fan_price_snapshot,
+                floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
                 septic_price_snapshot, site_parts_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
             )
 
@@ -2216,9 +2265,12 @@ async def execute_design_run(
             runtime_snapshot["panel_price_reference"] = panel_price_snapshot()
             runtime_snapshot["breaker_price_reference"] = breaker_price_snapshot()
             runtime_snapshot["floor_price_reference"] = floor_price_snapshot()
+            runtime_snapshot["ceiling_price_reference"] = ceiling_price_snapshot()
             runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["equipment_price_reference"] = equipment_price_snapshot()
             runtime_snapshot["unbilled_price_reference"] = unbilled_price_snapshot()
+            runtime_snapshot["comparable_pricing_version"] = 1
+            runtime_snapshot["roof_steel_check_version"] = 1
             if runtime_snapshot.get("site_parts"):
                 runtime_snapshot["site_parts_price_reference"] = site_parts_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
@@ -2272,6 +2324,8 @@ async def execute_design_run(
                 all_warnings.append("ยังวางอุปกรณ์ท่อนอกบ้านไม่ได้: " + " · ".join(site_works["parts"]["missing"].values()))
             if (site_works.get("soakaway") or {}).get("status") in {"HOLD", "NOT_FEASIBLE"}:
                 all_warnings.append("ปลายน้ำทิ้ง: " + site_works["soakaway"]["reason"])
+            if (site_works.get("storm") or {}).get("missing"):
+                all_warnings.append("ยังร่างท่อน้ำฝนนอกบ้านไม่ได้: " + site_works["storm"]["missing"])
             if site_works.get("meets_design_head") is False:
                 all_warnings.append("เฮดที่รวมท่อจากถังน้ำถึงบ้านเกินค่าออกแบบของปั๊ม ต้องทวนรุ่นปั๊มหรือขนาดท่อ")
         elif runtime_snapshot.get("pilot_pipe_study_version"):
@@ -2422,6 +2476,11 @@ async def execute_design_run(
             await layout_drafts.apply_geometry(db, run.project_id, active_geometry)
         if latest_before is not None:
             await _refuse_changed_plan(db, run, latest_before)
+        if settings.AUTO_ISSUE_DOCUMENTS and layout_draft is None:
+            # The check of a draft asks for its own documents.
+            from app.services.exports import ExportService
+
+            await ExportService().queue_documents(db, run.id)
         await db.commit()
         await db.refresh(run)
 

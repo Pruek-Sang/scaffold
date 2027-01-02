@@ -26,7 +26,7 @@ def _book(book, lineage):
 
 def _site_index(lines, routes):
     data = _unique((r[0], (i, r)) for i, r in enumerate(lines, 1)
-                   if isinstance(r[0], str) and re.fullmatch(r"S[DWV]-\d+", r[0]))
+                   if isinstance(r[0], str) and re.fullmatch(r"(?:S[DWV]|RD)-\d+", r[0]))
     assert Counter(route["id"] for route in routes) == Counter(data.keys())
     for route in routes:
         _, row = data[route["id"]]
@@ -76,9 +76,12 @@ def check_items(files, viewer, register, run_id, pdf):
         output.append(dict(source=route, book="BOQ-ELEC", sheet=wiring, row=i, unit="m",
                            drawing="E4", circuit_pages=hits, view="A-12/5", scope="route_register"))
     for route in layers["site_routes"]:
-        assert route["id"] in details[len(details) - 2]
+        # Rain has a sheet of its own before the three site sheets.
+        page = (next(n for n, text in details.items() if "SITE STORM DRAINAGE" in text) if route["system"] == "storm"
+                else len(details) - 2)
+        assert route["id"] in details[page]
         output.append(dict(source=route, book="BOQ-SAN", sheet=supply, row=site[route["id"]], unit="m",
-                           drawing="PIPE-LAYOUT", page=len(details) - 2, view="A-12/4", scope="excluded_from_price"))
+                           drawing="PIPE-LAYOUT", page=page, view="A-12/4", scope="excluded_from_price"))
     fixtures = layers["fixtures"]
     groups = _fixture_groups(books["BOQ-SAN"]["BOQ-SAN"].values, fixtures)
     tagged = json.loads(meta["FIXTURE-SCHEDULE"]["fixture_ids_by_tag"])

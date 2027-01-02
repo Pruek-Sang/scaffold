@@ -30,6 +30,7 @@ from app.services.generators.pdf_design_system import (
     fit_go_eng_panel_table_rows,
     short_audit_ref,
 )
+from app.services.generators.house_locator import build_house_locator_context, draw_chrome_house_locator
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_frame_views import draw_frame_views
 from app.services.generators.roof_joint_sheets import SCALE as JOINT_SCALE, draw_joint_page, joint_pages
@@ -242,13 +243,19 @@ def draw_roof_support_sheets(c: pdf_canvas.Canvas, size: Size, audit_tag: str, d
         c.setPageSize(size)
         page = c.getPageNumber()
         sheets.append({"kind": kind, "page": page, "roof": label, "scale": scale})
-        return draw_go_eng_hybrid_sheet_chrome(
+        res = draw_go_eng_hybrid_sheet_chrome(
             c, *size, project_name=data.project_name or data.project_code or "SCAFFOLD PROJECT",
             project_code=data.project_code or "-", drawing_title_th=titles[0], drawing_title_en=titles[1],
             scale_text=scale, sheet_no=f"A7/{page}", sheet_tag="A3P" if size[1] > size[0] else "A3L",
             status_text="PRELIMINARY / REVIEW", short_ref=short_audit_ref(audit_tag),
             plan_width_ratio=PLAN_RATIO, show_side_panel=side,
         )
+        loc_ctx = build_house_locator_context(data.spec_json, data.calc_results, data.dxf_composition)
+        tie_codes = [str(t["code"]) for t in roof.get("ties", ())[:4]]
+        sheets[-1]["locator"] = draw_chrome_house_locator(
+            c, size, loc_ctx, sheet_no=f"A7/{page}", floor_number=99, target_codes=tie_codes,
+        )
+        return res
 
     def table(kind: str, titles: tuple[str, str], headers: tuple[str, ...], ratios: tuple[float, ...],
               rows: list[tuple[str, ...]], label: str | None = None) -> None:
@@ -402,6 +409,32 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
         for member in members:
             if member["layer"] == name:
                 c.line(*at(*member["axis_mm"][0][:2]), *at(*member["axis_mm"][1][:2]))
+    # REF46: Draw gable crossed X-bracing rods (BR-01..) on rafter framing plan with distinct BR code & anchor dots
+    if plane and layer == "rafter":
+        from app.services.calculators.roof_structure import bracing_plan_rods
+
+        raw_plane = {"plane_label": plane["label"], "properties": {"solved_geometry": {"roof_family": plane.get("family") or ("gable" if structure.get("bracing") else "")}}}
+        br_rods = bracing_plan_rods(raw_plane, {"members": members})
+        if br_rods:
+            c.saveState()
+            c.setStrokeColor(PURLIN_INK)
+            c.setFillColor(PURLIN_INK)
+            c.setLineWidth(0.95)
+            c.setDash(4, 2)
+            for rod in br_rods:
+                pa, pb = at(*rod["start_mm"]), at(*rod["end_mm"])
+                c.line(*pa, *pb)
+                c.setDash()
+                c.circle(pa[0], pa[1], 1.8, fill=1, stroke=0)
+                c.circle(pb[0], pb[1], 1.8, fill=1, stroke=0)
+                c.setDash(4, 2)
+            c.setDash()
+            c.restoreState()
+            for rod in br_rods[::2]:
+                mx = (rod["start_mm"][0] + rod["end_mm"][0]) / 2.0
+                my = (rod["start_mm"][1] + rod["end_mm"][1]) / 2.0
+                px_r, py_r = at(mx, my)
+                place(rod["code"], [(px_r, py_r + dy, 0) for dy in (0, 8, -8, 15, -15)], PURLIN_INK, True)
     for column in columns:
         px, py = at(column["x_mm"], column["y_mm"])
         w, h = max(column["width_mm"] * unit, 2.4 * mm), max(column["depth_mm"] * unit, 2.4 * mm)
@@ -564,7 +597,7 @@ def append_c200_comparison(detail: Any, quotes: list[tuple[Any, ...]]) -> None:
         cell.alignment = Alignment(wrap_text=True, vertical="center")
         detail.row_dimensions[row].height = 36
 
-    note(first, f"เทียบค่าวัสดุ {section} · PRELIMINARY · รหัสชิ้นงานตามแบบ · ห้ามบวกซ้ำกับงบโครงหลังคา")
+    note(first, f"เทียบค่าวัสดุ {section} · PRELIMINARY · รวมน้ำหนักในงบโครงหลังคา (frame) แล้วครั้งเดียว · ห้ามบวกซ้ำ")
     note(first + 1, f"Wongguru 29 ธ.ค. 2569 · {_C200_BAHT:,.2f} บาท/เส้น น้ำหนัก {_C200_KG} กก. "
          f"· เทียบตามน้ำหนักแบบ {kg_m} กก./ม. · ยังไม่ยืนยันเกรด ภาษี ค่าตัด ค่าส่ง และราคาสั่งยาว")
     detail.cell(first + 1, 2).hyperlink = _C200_SOURCE

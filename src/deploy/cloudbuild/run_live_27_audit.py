@@ -43,6 +43,7 @@ EXPECTED_CODES: tuple[str, ...] = (
     "A4",
     "A6",
     "A7",
+    "ASSUMPTION-REGISTER",
     "BIM-MODEL",
     "BOQ-ARCH",
     "BOQ-CONC",
@@ -79,6 +80,7 @@ PDF_CODES = {
     "A2",
     "A6",
     "A7",
+    "ASSUMPTION-REGISTER",
     "C3",
     "C4",
     "E3",
@@ -92,6 +94,8 @@ PDF_CODES = {
     "X2",
     "X3",
 }
+# This file carries its values as JSON. Only PDF/A-3 allows such an attachment.
+PDFA3_CODES = {"ASSUMPTION-REGISTER"}
 XLSX_CODES = {
     "A3",
     "A4",
@@ -194,12 +198,13 @@ def check_pdf_bytes(code: str, data: bytes, tmp_dir: Path, verapdf_bin: str | No
         return False, f"{code}: visible internal IDs on page(s) {internal_id_pages}"
     if not verapdf_bin:
         return False, f"{code}: no veraPDF evidence"
+    flavour = "3b" if code in PDFA3_CODES else "2b"
     pdf_file = tmp_dir / "files" / f"{code}.pdf"
     if not pdf_file.is_file():
         pdf_file.parent.mkdir(exist_ok=True)
         pdf_file.write_bytes(data)
     proc = subprocess.run(
-        [verapdf_bin, "--flavour", "2b", "--format", "mrr", str(pdf_file.resolve())],
+        [verapdf_bin, "--flavour", flavour, "--format", "mrr", str(pdf_file.resolve())],
         capture_output=True,
         text=True,
         timeout=120,
@@ -207,7 +212,7 @@ def check_pdf_bytes(code: str, data: bytes, tmp_dir: Path, verapdf_bin: str | No
     )
     (tmp_dir / f"{code}.verapdf.xml").write_text(proc.stdout, encoding="utf-8")
     if proc.returncode != 0 or 'isCompliant="true"' not in proc.stdout:
-        return False, f"{code}: veraPDF PDF/A-2b failed (rc={proc.returncode})"
+        return False, f"{code}: veraPDF PDF/A-{flavour} failed (rc={proc.returncode})"
     return True, f"pages={page_count}, chars={total_chars}, pdfa=2b"
 
 
@@ -1327,7 +1332,7 @@ def main() -> int:
         "--mode",
         choices=("ephemeral", "production", "smoke"),
         default="ephemeral",
-        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 30-doc house + RBAC on live Cloud Run; "
+        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 31-doc house + RBAC on live Cloud Run; "
              "smoke: 1 house, one file of each format + access checks after a release",
     )
     args = parser.parse_args()

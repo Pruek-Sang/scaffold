@@ -75,7 +75,8 @@ async def test_pdf_exports_validate_against_pdfa_profile(document_code: str, tmp
     assert asdict(source) == before and fixture.read_bytes() == raw
     path = tmp_path / f"{document_code}.pdf"
     path.write_bytes(result.content)
-    validate_pdfa_file(path)
+    # The assumptions document carries its values as a JSON file, which only part 3 allows.
+    validate_pdfa_file(path, part=3 if document_code == "ASSUMPTION-REGISTER" else 2)
 
 
 @pytest.mark.asyncio

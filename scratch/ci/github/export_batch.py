@@ -33,7 +33,13 @@ async def issued_exports(run, codes, *, get, start, pause=asyncio.sleep):
 
     for attempt in range(64):
         state = await get(f"{path}/batches/{batch}")
-        check(state["batch_id"] == batch and state["failed_codes"] == [])
+        if state["batch_id"] != batch:
+            raise ValueError(f"Export batch changed for run {run}, expected batch {batch}")
+        if state["failed_codes"] != []:
+            failed = state["failed_codes"]
+            known = sorted(code for code in required if isinstance(failed, list) and code in failed)
+            raise ValueError(f"Export batch {batch} failed for run {run}, "
+                             f"requested documents affected {known or 'unknown'}")
         if state["status"] == "completed":
             break
         check(state["status"] == "processing")

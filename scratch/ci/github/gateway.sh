@@ -111,6 +111,7 @@ docker run -d --name "$GW_NAME" --network "$NET_NAME" \
   -e DATABASE_SSL=false \
   -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@${PG_NAME}:5432/scaffold_live" \
   -e SECRET_KEY="$(openssl rand -hex 32)" \
+  -e AUTO_ISSUE_DOCUMENTS=false \
   scaffold-gateway-live:local
 
 echo "=== Waiting for isolated Gateway /health/startup ==="
@@ -126,7 +127,7 @@ docker run --rm --network "$NET_NAME" -e GW_NAME="$GW_NAME" scaffold-live-audito
   exit 1
 '
 
-echo "=== Executing 2-House 30-Doc Export Audit (North 50 sq.w. + East 60 sq.w.) ==="
+echo "=== Executing 2-House 31-Doc Export Audit (North 50 sq.w. + East 60 sq.w.) ==="
 live_rc=0
 docker run --rm --network "$NET_NAME" \
   -v "$REPO_ROOT:/workspace" -v "$HOME/.cache/verapdf:/verapdf-cache" -w /workspace \

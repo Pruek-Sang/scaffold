@@ -677,6 +677,7 @@ def build_multi_storey_framing_and_load_path(
     roof_supports: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
     column_sections_m: dict[tuple[str, int], tuple[float, float]] | None = None,
     beam_lateral: dict[str, dict[str, Any]] | None = None,
+    hook_room: dict[str, tuple[int, bool]] | None = None,
 ) -> dict[str, Any]:
     """Synthesize realistic multi-storey grid, column stacks, beams, and tributary load path.
 
@@ -968,6 +969,9 @@ def build_multi_storey_framing_and_load_path(
     for r in rooms:
         if str(r["id"]) in room_polys:
             room_shapes[int(floor_by_id.get(str(r.get("floor_id")), first_floor)["floor_number"])].append(room_polys[str(r["id"])])
+    bare = [int(fl["floor_number"]) for fl in sorted_floors if not beams_by_floor.get(int(fl["floor_number"]))]
+    if bare:
+        raise ValueError(f"NEEDS_ENGINEER_INPUT: floor {bare[0]} has no beam between its columns; review the room layout.")
     stairs = plan_stair_frames(architecture_geometry, beams_by_floor, columns, secondary_beam, room_shapes)
     # A half landing lies between two storeys. It carries no floor panel and no wall.
     floor_beams_of = {number: [b for b in rows if b.get("role") != "half landing"] for number, rows in beams_by_floor.items()}
@@ -1275,10 +1279,18 @@ def build_multi_storey_framing_and_load_path(
         b["depth_m"] = round(prelim_depth, 3)
         if (beam_lateral or {}).get(b["id"]):
             b["lateral_demand"] = (beam_lateral or {})[b["id"]]
+        if (hook_room or {}).get(b["id"]):
+            b["hook_room"] = (hook_room or {})[b["id"]]
         section = design_rc_beam(b, profile)
         headroom = _beam_headroom(b, floor_by_num, rooms, room_polys, framing_policy,
                                   grid.stair_polys_by_floor.get(int(b["floor_number"])) or ())
         if headroom and section["passed"]:
+            if "hook_room" in b:
+                plain = {k: v for k, v in b.items() if k != "hook_room"}
+                clear, _ = _clearer_section(plain, design_rc_beam(plain, profile), headroom, profile)
+                headroom["hook_depth_max_m"] = clear["depth_m"]
+                b["headroom"] = headroom
+                section = design_rc_beam(b, profile)
             section, tried = _clearer_section(b, section, headroom, profile)
             headroom.update(tried)
             b["width_m"] = section["width_m"]
@@ -1286,6 +1298,7 @@ def build_multi_storey_framing_and_load_path(
                 headroom["joint_note"] = "ENGINEER_VERIFY: outer bars pass beside a narrower column"
             b["headroom"] = headroom
         b.pop("lateral_demand", None)  # The design row keeps it. The model holds geometry only.
+        b.pop("hook_room", None)
         beam_designs.append(section)
         b["depth_m"] = section["depth_m"]
         b["self_weight_basis"] = "selected_section" if section["passed"] else "span_estimate_unverified"

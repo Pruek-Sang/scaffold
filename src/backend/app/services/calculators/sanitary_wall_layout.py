@@ -160,11 +160,14 @@ def kitchen_counters(room_m: Sequence[float], sink_m: Sequence[float], zones: Se
     # The return counter takes the side wall farther from the sink.
     a, b = (x0, x0 + depth) if sink_m[0] - x0 > x1 - sink_m[2] else (x1 - depth, x1)
     side = hob = None
-    if left <= a + 1e-9 and right >= b - 1e-9:
+    # A corner column may trim the back while the return remains clear.
+    # Keep the return only if the joint still spans the full width of the hob.
+    hob_x = (a + b) / 2
+    if left <= hob_x - hob_reach + 1e-9 and right >= hob_x + hob_reach - 1e-9:
         low, high = shorten(y0, front, front, 1, lambda p, q: box(a, p, b, q))
         if high - low >= 0.6:
             side = [a, low, b, high]
-            hob = [a + depth / 2, high - 0.3]
+            hob = [hob_x, high - 0.3]
     if hob is None:
         span = max((left, sink_m[0]), (sink_m[2], right), key=lambda s: s[1] - s[0])
         if span[1] - span[0] >= 2 * hob_reach + 0.2:

@@ -128,6 +128,9 @@ def opening_facade_detail(opening: Mapping[str, Any], bounds: Bounds) -> Opening
                 ax, ay = pane[0] + width * fraction, pane[1] + height * .3
                 length_here = min(length, pane[2] - ax, pane[3] - ay)
                 glazing.append(((ax, ay), (ax + length_here, ay + length_here)))
+    if opening.get("opening_subtype") == "fixed_circular_infill":
+        # The frame and glazing perimeter are circles. The only rectangle is the rough opening.
+        return OpeningFacadeDetail(profile, (), tuple(glazing), ())
     band = frame / 2
     tone = ((left, bottom, left + band, top), (left + band, top - band, right, top))
     return OpeningFacadeDetail(profile, tuple(contours), tuple(glazing), tone)

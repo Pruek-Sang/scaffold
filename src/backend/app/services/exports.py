@@ -29,7 +29,7 @@ import logging
 import math
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from copy import deepcopy
@@ -47,6 +47,7 @@ from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
 from app.models.layout_draft import LayoutDraft
 from app.models.run_results import BOQItem, CalcResult, DesignRun
+from app.services.calculators.engineering_adjudication_register import COMPARED_DOCUMENTS
 from app.services.spec_version import verified_spec_version
 from app.services.worker_lease import WORKER_LEASE, renewed
 from app.services.generators import (
@@ -81,6 +82,7 @@ from app.services.generators import (
 )
 from app.services.generators.drawing_conventions import safe_float
 from app.services.generators.bim_model_generator import BIMModelGenerator
+from app.services.generators.assumption_register_generator import AssumptionRegisterGenerator
 from app.services.generators.base import source_feature_flag
 from app.services.generators.cover_sheet_content import issued_sheets
 from app.services.generators.artifact_render import artifact_render_scope, design_run_source_time
@@ -346,6 +348,7 @@ DOCUMENT_GENERATORS: dict[str, Any] = {
     "A-11": lambda: OpeningDetailSheetGenerator(),
     "A-12": lambda: Arch3DSheetsGenerator(),
     "A-24": lambda: StandardLintelDetailGenerator(),
+    "ASSUMPTION-REGISTER": lambda: AssumptionRegisterGenerator(),
 }
 
 
@@ -2014,7 +2017,6 @@ def _document_order() -> list[str]:
         "LOAD-SCHEDULE",
         "FIXTURE-SCHEDULE",
         "PUMP-CALC",
-        "X2",
         "X3",
         "SLD",
         "FLR-PLAN-PDF",
@@ -2027,7 +2029,9 @@ def _document_order() -> list[str]:
         "A-11",
         "A-12",
         "A-24",
+        "ASSUMPTION-REGISTER",
         "BIM-MODEL",
+        "X2",  # It opens the files above and compares them.
         "FLR-PLAN-DXF",
     )
     codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
@@ -2036,6 +2040,15 @@ def _document_order() -> list[str]:
     if "A-00" in codes:
         codes.remove("A-00")
         codes.append("A-00")
+    return codes
+
+
+def _work_order(pending: Iterable[str]) -> list[str]:
+    """Waiting documents in the order that the batch asked for. X2 follows the files it compares. The index comes last."""
+    codes = sorted((str(code) for code in pending if code in DOCUMENT_GENERATORS), key=lambda code: code == "A-00")
+    if "X2" in codes and (sources := [code for code in codes if code in COMPARED_DOCUMENTS]):
+        codes.remove("X2")
+        codes.insert(codes.index(sources[-1]) + 1, "X2")
     return codes
 
 
@@ -2063,7 +2076,10 @@ def _render_export(
 def _render_document(
     source: GeneratorInput, doc_code: str, export_id: uuid.UUID,
 ) -> tuple[Any, bytes, dict[str, Any]]:
-    generator = DOCUMENT_GENERATORS[doc_code]()
+    generator_factory = DOCUMENT_GENERATORS.get(doc_code)
+    if generator_factory is None:
+        raise ValueError(f"Unknown document code: {doc_code}")
+    generator = generator_factory()
     document = replace(
         source,
         export_id=export_id,
@@ -2101,8 +2117,28 @@ def _render_document(
     return result, content, metadata
 
 
+def _new_batch(codes: Sequence[str]) -> dict[str, Any]:
+    """Columns of a batch that waits for its first worker."""
+    new_id = uuid.uuid4()
+    return {
+        "batch_id": new_id, "pending_batch_id": new_id, "status": "processing",
+        "expires_at": func.now() + _EXPORT_LEASE,
+        "failed_codes": [], "pending_codes": list(codes), "attempts": 0, "worker_id": None, "failure": None,
+    }
+
+
 class ExportService:
     """Service for generating and managing document exports."""
+
+    async def queue_documents(self, db: AsyncSession, run_id: uuid.UUID) -> None:
+        """Ask for every document of a new run in the transaction that completes it.
+
+        The caller commits. The run and its request for documents are then saved together or not at
+        all, so a server that stops right after the commit leaves a batch that recovery continues.
+        """
+        await db.execute(insert(ExportBatch).values(
+            design_run_id=run_id, **_new_batch(_document_order())).on_conflict_do_nothing(
+                index_elements=[ExportBatch.design_run_id]))
 
     async def claim_batch(
         self, db: AsyncSession, run_id: uuid.UUID, codes: Sequence[str] | None = None,
@@ -2116,12 +2152,7 @@ class ExportService:
         if unknown:
             raise ValueError(f"Unknown document code: {', '.join(unknown)}")
         wanted = _document_order() if codes is None else list(dict.fromkeys(codes))
-        new_id = uuid.uuid4()
-        fresh: dict[str, Any] = {
-            "batch_id": new_id, "pending_batch_id": new_id, "status": "processing",
-            "expires_at": func.now() + _EXPORT_LEASE,
-            "failed_codes": [], "pending_codes": wanted, "attempts": 0, "worker_id": None, "failure": None,
-        }
+        fresh = _new_batch(wanted)
         created = await db.scalar(insert(ExportBatch).values(design_run_id=run_id, **fresh).on_conflict_do_nothing(
             index_elements=[ExportBatch.design_run_id]).returning(ExportBatch.batch_id))
         if created is not None:
@@ -2145,7 +2176,7 @@ class ExportService:
             for name, value in fresh.items():
                 setattr(row, name, value)
             await db.commit()
-            return new_id, True
+            return fresh["batch_id"], True
         batch_id = row.batch_id
         if not tracked:
             # The older server that works on it makes every document.
@@ -2157,6 +2188,12 @@ class ExportService:
         if added:
             row.pending_codes = [*row.pending_codes, *added]
             row.failed_codes = [code for code in row.failed_codes if code not in added]
+        if codes is not None:
+            urgent = [code for code in wanted if code != "A-00" and code in row.pending_codes]
+            if urgent:
+                rest = [code for code in row.pending_codes if code not in urgent and code != "A-00"]
+                tail = ["A-00"] if "A-00" in row.pending_codes else []
+                row.pending_codes = [*urgent, *rest, *tail]
         if not live:
             row.attempts, row.worker_id, row.expires_at = 0, None, func.now() + _EXPORT_LEASE
         await db.commit()
@@ -2194,7 +2231,7 @@ class ExportService:
             return None
         # The first waiting document was being made each time. One more try without it shows
         # whether the others can finish.
-        waiting = [code for code in _document_order() if code in row.pending_codes]
+        waiting = _work_order(row.pending_codes)
         given_up = waiting[:1] if attempts == MAX_BATCH_ATTEMPTS + 1 else waiting
         logger.error("Export batch %s gave up %s after %d attempts", batch_id, given_up, attempts - 1)
         row.failed_codes, row.failure = [*row.failed_codes, *given_up], _STOPPED
@@ -2255,10 +2292,9 @@ class ExportService:
         if row is None:
             await db.rollback()
             raise BatchSupersededError("Export batch was superseded during rendering")
-        for code in _document_order():
-            if code in row.pending_codes:
-                await db.rollback()
-                return code
+        for code in _work_order(row.pending_codes):
+            await db.rollback()
+            return code
         row.status, row.pending_codes, row.worker_id = "failed" if row.failed_codes else "completed", [], None
         row.attempts = 0
         await db.commit()
@@ -2309,6 +2345,29 @@ class ExportService:
             for code in _document_order() if code in issued and code != "A-00")
         return files + (("A-00", "A-00.pdf"),), {code: row.sheets for code, row in issued.items()}
 
+    async def _files_for_comparison(
+        self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID | None, made: dict[str, bytes],
+    ) -> dict[str, bytes]:
+        """The issued files that X2 compares. A file that was not issued or cannot be read is left out, never replaced."""
+        from app.services.package_bundles import _load_export_index
+
+        files = dict(made)
+        if set(COMPARED_DOCUMENTS) <= set(files):
+            return files
+        issued = await _load_export_index(db, run_id, batch_id=batch_id) if batch_id is not None else {}
+        failed = set(await db.scalar(select(ExportBatch.failed_codes).where(
+            ExportBatch.batch_id == batch_id)) or ()) if batch_id is not None else set()
+        earlier = await _load_export_index(db, run_id)
+        for code in COMPARED_DOCUMENTS:
+            row = issued.get(code) or (None if code in failed else earlier.get(code))
+            if code in files or row is None:
+                continue
+            try:
+                files[code] = (await self.download(db, row.id))[0]
+            except (ExportNotFoundError, export_store.ExportStorageUnavailableError) as exc:
+                logger.warning("X2 cannot open %s of run %s: %s", code, run_id, exc)
+        return files
+
     async def _finish_batch(
         self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
         *, status: str, failed_codes: list[str],
@@ -2335,6 +2394,23 @@ class ExportService:
             failure=reason[:500] if reason else None,
         ).execution_options(synchronize_session=False))
         await db.commit()
+
+    async def current_batch(self, db: AsyncSession, run_id: uuid.UUID) -> dict[str, Any] | None:
+        """Name the batch of a run, for a reader that did not start it."""
+        row = (await db.execute(select(
+            ExportBatch.batch_id, ExportBatch.pending_codes, ExportBatch.failed_codes,
+            (ExportBatch.pending_batch_id == ExportBatch.batch_id).label("tracked"),
+        ).where(ExportBatch.design_run_id == run_id))).one_or_none()
+        if row is None:
+            return None
+        status = await self.batch_status(db, run_id, row.batch_id)
+        if status is None:  # Another request replaced the batch between the two reads.
+            return None
+        issued = set(await db.scalars(select(Export.export_metadata["document_code"].astext).where(
+            Export.design_run_id == run_id, Export.export_metadata["batch_id"].astext == str(row.batch_id))))
+        # The older server makes every document and keeps no list.
+        codes = issued.union(row.pending_codes, row.failed_codes) if row.tracked else set(DOCUMENT_GENERATORS)
+        return {**status, "document_count": len(codes)}
 
     async def batch_status(
         self, db: AsyncSession, run_id: uuid.UUID, batch_id: uuid.UUID,
@@ -2627,6 +2703,7 @@ class ExportService:
         errors: list[dict[str, Any]] = []
         exports: list[Export] = []
         issued_index_files: list[tuple[str, str]] = []
+        compared: dict[str, bytes] = {}
         export_summaries: list[dict[str, Any]] = []
         # Streaming per-file commits make the first exports usable within seconds.
         ordered_codes = _document_order()
@@ -2671,6 +2748,11 @@ class ExportService:
                 if worker_id is not None:
                     source.drawing_index_files, source.drawing_index_sheets = await self._batch_index(
                         db, design_run_id, batch_id)
+            if doc_code == "X2":
+                source.issued_files = dict(compared)
+                if worker_id is not None:
+                    source.issued_files = await self._files_for_comparison(db, design_run_id, batch_id, compared)
+                    await db.rollback()
             export_id = uuid.uuid4()
             started = loop.time()
             try:
@@ -2744,6 +2826,10 @@ class ExportService:
             if worker_id is not None:
                 await self._settle_code(db, design_run_id, batch_id, worker_id, doc_code, export=export_row)
             exports.append(export_row)
+            if doc_code in COMPARED_DOCUMENTS:
+                compared[doc_code] = content
+            elif doc_code == "X2":
+                compared, source.issued_files = {}, {}
             if doc_code != "A-00":
                 issued_index_files.append((str(export_metadata["document_code"]), file_name))
             export_summaries.append(
@@ -2858,6 +2944,8 @@ class ExportService:
             generator_input.drawing_index_sheets = {code: row.sheets for code, row in issued.items()}
 
         project_id, run_id = design_run.project_id, design_run.id
+        if doc_code == "X2":
+            generator_input.issued_files = await self._files_for_comparison(db, run_id, None, {})
         # A drawing can take minutes. The database closes a transaction that stays idle for five,
         # and the finished file would be lost.
         await db.commit()

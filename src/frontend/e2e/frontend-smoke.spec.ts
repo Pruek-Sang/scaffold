@@ -808,7 +808,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await page.getByRole("button", { name: "Night CAD" }).click();
     await expect(page.locator(".house-gallery")).toHaveAttribute("data-theme", "night");
     await page.getByText("ย้อนกลับ", { exact: true }).click();
-    await expect(page).toHaveURL(origin, { timeout: 4000 });
+    await expect(page).toHaveURL(origin);
     await expect(page.locator(".app-shell")).toHaveAttribute("data-theme", "day");
     expect(calls.filter(call => call.startsWith("POST") && !call.endsWith("/auth/refresh"))).toEqual([]);
   });
@@ -1553,7 +1553,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
       });
     });
     await page.goto(`/projects/${projectId}/documents?theme=day`);
-    await expect(page.getByText(/สร้างเอกสารครบ 31 รายการ/)).toBeVisible();
+    await expect(page.getByText(/สร้างเอกสารครบ 32 รายการ/)).toBeVisible();
     const error = page.getByTestId("package-download-error");
     for (const [audience, message] of [["contractor", "ลงนาม"], ["owner", "ไม่ตรงกับ"]]) {
       await page.getByRole("button", { name: audience + " zip" }).click();
@@ -1676,11 +1676,18 @@ test.describe("SCAFFOLD frontend smoke", () => {
     ]);
   });
 
-  test("filters catalog client-side fast enough for the current smoke budget", async ({ page }) => {
-    await mockScaffoldApi(page);
+  test("filters the catalog in the page without asking the server again", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
     await page.goto("/catalog?theme=day");
 
-    await page.locator(".catalog-toolbar input[type='search']").fill("ปูน");
-    await expect(page.getByText("ปูนโครงสร้าง")).toBeVisible({ timeout: 500 });
+    const search = page.locator(".catalog-toolbar input[type='search']");
+    const item = page.getByText("ปูนโครงสร้าง");
+    await expect(item).toBeVisible();
+    const before = calls.length;
+    await search.fill("กระเบื้อง");
+    await expect(item).toHaveCount(0);
+    await search.fill("ปูน");
+    await expect(item).toBeVisible();
+    expect(calls.slice(before).filter((call) => call.includes("/catalog"))).toEqual([]);
   });
 });

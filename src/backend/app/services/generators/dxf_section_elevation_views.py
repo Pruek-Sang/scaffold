@@ -19,6 +19,8 @@ from app.services.calculators.vehicle_opening_source import (
 )
 from app.services.generators.architectural_plan_geometry import (
     SectionOpeningProfile,
+    ELEVATION_SPAN_LANES,
+    ElevationFacade,
     elevation_dimension_sources,
     elevation_facades,
     elevation_opening_spans,
@@ -115,6 +117,14 @@ from app.services.generators.stair_presentation import (
     section_stair_body_cuts,
     section_stair_edges,
     validate_stair_surfaces,
+)
+from app.services.generators.terrace_projection import (
+    TerracePart,
+    elevation_span_policy,
+    entry_elevation,
+    terrace_elevation,
+    terrace_section,
+    visible_arcs,
 )
 from ezdxf import bbox
 from ezdxf.entities import DXFGraphic
@@ -249,7 +259,7 @@ def fit_elevation_dimension_lanes(entities: Iterable[Any], scale: float) -> None
         entity.dxf.dimstyle = style_name
         first = entity.dxf.defpoint2
         if "dimension_kind=wall_span" in values:
-            lane = 10 if 'dimension_lane_policy=readable_wall_span' in values else 8
+            lane = next((mm for name, mm in ELEVATION_SPAN_LANES.items() if f'dimension_lane_policy={name}' in values), 8)
             entity.dxf.defpoint = (first.x, first.y-lane*scale, 0)
         else:
             lane = 16 if "dimension_kind=wall_height" in values else 8
@@ -343,6 +353,41 @@ def _add_rectangle(
             (code, f"{cut_kind}_POCHE" if value == cut_kind else value)
             for code, value in xdata
         ] + [(1000, "graphic_recipe=generic_cut_poche/1")])
+
+
+def _draw_terrace_parts(
+    msp: Modelspace, patches: Iterable[tuple[TerracePart, BaseGeometry]], *, x: float, y: float,
+    layout: str, audit_tag: str, source_refs: list[str], direction: str = "",
+) -> int:
+    marker = "ELEVATION_TERRACE_GUARD" if direction else "SECTION_TERRACE_GUARD"
+    count = 0
+    for part, patch in patches:
+        if part.source_id not in source_refs:
+            source_refs.append(part.source_id)
+        for ring, _ in elevation_region_rings(patch):
+            ink = msp.add_lwpolyline([(x + u, y + v) for u, v in ring], close=True,
+                dxfattribs={"layer": "A-ELEV", "lineweight": 13 if part.style == "glass" else 25})
+            ink.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, f"sheet_layout={layout}",
+                f"direction={direction}", f"guard_code={part.code}", f"opening_id={part.source_id}",
+                f"floor_id={part.floor_id}", f"part={part.style}", "source_ref=guards_v2",
+                "source_status=derived_preliminary", audit_tag))
+            count += 1
+    return count
+
+
+def _draw_entry_parts(
+    msp: Modelspace, scene: dict[str, Any] | None, facade: ElevationFacade, *, x: float, y: float, audit_tag: str,
+) -> int:
+    count = 0
+    for code, source_id, region in entry_elevation(scene, facade):
+        for ring, _ in elevation_region_rings(region):
+            ink = msp.add_lwpolyline([(x + u, y + v) for u, v in ring], close=True,
+                                     dxfattribs={"layer": "A-ELEV", "lineweight": 25})
+            ink.set_xdata(APPID_SCAFFOLD, xdata_strings("ELEVATION_ENTRY_STAIR", f"sheet_layout=ELEV-{facade.direction}",
+                f"direction={facade.direction}", f"part_code={code}", f"model_id={source_id}",
+                "source_status=derived_preliminary", audit_tag))
+            count += 1
+    return count
 
 
 def _draw_parapet_regions(
@@ -601,6 +646,11 @@ def _draw_section_dimensions(
     return count
 
 
+def _level_text(level_mm: float) -> str:
+    """Two decimals in metres, or three where the level is not a whole 10 mm."""
+    return f"{level_mm / 1000:+.{2 if abs(level_mm / 10 - round(level_mm / 10)) < 1e-6 else 3}f}"
+
+
 def _draw_section_level_label(
     msp: Modelspace, text: str, marker: str, section: DXFSectionLineInput,
     *, x: float, y: float, level_mm: float, audit_tag: str,
@@ -851,11 +901,18 @@ def draw_section_views(
     beam_sources: list[dict[str, Any]] | None = None,
     stair_body_sources: dict[str, dict[str, Any]] | None = None,
     grid_sources: list[dict[str, Any]] | None = None,
+    outside_ground_mm: float | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
+    guards: list[TerracePart] | None = None,
     foundation_sources: dict[str, list[dict[str, Any]]] | None = None,
     dimension_grids: list[dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
-    """Project persisted section cuts through the canonical wall handoff."""
+    """Project persisted section cuts through the canonical wall handoff.
+
+    The section datum is level 0.000 of the drawing. ``outside_ground_mm`` is the draft ground of the 3D model,
+    drawn apart from the datum when it lies elsewhere.
+    """
+    outside = outside_ground_mm if outside_ground_mm is not None and abs(outside_ground_mm) >= 1 else None
 
     source_floors = [asdict(floor) for floor in floors]
     unframed_ids = (
@@ -966,6 +1023,13 @@ def draw_section_views(
         )
         ground.set_xdata(APPID_SCAFFOLD, ground_xdata)
         entity_count += 1
+        if outside is not None:
+            earth = msp.add_line((cursor_x, base_y + outside), (cursor_x + length, base_y + outside),
+                                 dxfattribs={"layer": "A-ELEV"})
+            earth.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                "SECTION_OUTSIDE_GROUND", f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+                f"level_z_mm={outside:g}", "source_status=preliminary", audit_tag))
+            entity_count += 1
         entity_count += _draw_section_grid(
             msp, grid_sources or [], section, length, start=start, unit=unit,
             offset_x=cursor_x, ground_y=base_y, bubble_y=offset_y - 450.0, audit_tag=audit_tag,
@@ -989,7 +1053,7 @@ def draw_section_views(
                 dxfattribs={"layer": "A-ELEV"},
             )
             level.set_xdata(APPID_SCAFFOLD, floor_xdata)
-            ground_suffix = " / GL" if floor.floor_number == min(levels) and abs(floor.level_z_mm) < 1e-6 else ""
+            ground_suffix = (" / GL" if outside is None else " / DATUM") if floor.floor_number == min(levels) and abs(floor.level_z_mm) < 1e-6 else ""
             label = msp.add_text(
                 f"FFL F{floor.floor_number} {floor.level_z_mm / 1000.0:+.2f}m{ground_suffix}",
                 dxfattribs={"layer": "A-ANNO", "height": 150.0},
@@ -1394,6 +1458,10 @@ def draw_section_views(
             msp, parapet_cuts, x=cursor_x, y=base_y,
             layout=f"SECTION-{section.section_id}", audit_tag=audit_tag,
         )
+        entity_count += _draw_terrace_parts(
+            msp, terrace_section(guards or [], cut_line), x=cursor_x, y=base_y,
+            layout=f"SECTION-{section.section_id}", audit_tag=audit_tag, source_refs=source_refs,
+        )
         if roof_cut_levels:
             z, station, roof_id = max(roof_cut_levels)
             datum_y = base_y + z
@@ -1433,8 +1501,15 @@ def draw_section_views(
                 # The lowest floor is not at the ground line, so the ground needs its own label.
                 above = ground_level >= LEVEL_LABEL_GAP_MM or ground_level < 0
                 entity_count += _draw_section_level_label(
-                    msp, "GL +0.00m", "SECTION_GROUND_LEVEL", section, x=cursor_x,
+                    msp, "GL +0.00m" if outside is None else "DATUM +0.00m", "SECTION_GROUND_LEVEL", section, x=cursor_x,
                     y=base_y + (120.0 if above else -420.0), level_mm=0.0, audit_tag=audit_tag)
+            if outside is not None:
+                # The label hangs below its own line. It steps down again where the datum label already does.
+                shared = 0 < ground_level < LEVEL_LABEL_GAP_MM
+                drop = min(-420.0, -750.0 - outside) if shared and outside < 0 else -420.0
+                entity_count += _draw_section_level_label(
+                    msp, f"OUTSIDE GROUND {_level_text(outside)}m (DRAFT)", "SECTION_OUTSIDE_GROUND_LEVEL", section,
+                    x=cursor_x, y=base_y + outside + drop, level_mm=outside, audit_tag=audit_tag)
 
         title = msp.add_text(
             f"SECTION {section.section_id} / {section.view_direction.replace('_', ' ')}",
@@ -1513,10 +1588,43 @@ def _building_bounds(
     )
 
 
-def _add_elevation_region(msp: Modelspace, region: BaseGeometry, *, layer: str, xdata: Any) -> int:
+def _round_infill(
+    msp: Modelspace, bounds: tuple[float, float, float, float], host: BaseGeometry,
+    *, frame_mm: float, tags: tuple[str, ...],
+) -> int:
+    """As on A2, retain the rough opening and plot the circular insert at real size."""
+    left, bottom, right, top = bounds
+    cx, cy = (left + right) / 2, (bottom + top) / 2
+    outer = min(right - left, top - bottom) / 2
+    count = 0
+    for side, radius in (("outer", outer), ("inner", outer - frame_mm)):
+        if radius <= 0 or (side == "inner" and frame_mm <= 0):
+            continue
+        attrs = {"layer": "A-WIND", "color": 7, "lineweight": 35 if side == "outer" else 18}
+        data = xdata_strings("ELEVATION_CIRCULAR_INFILL", f"edge={side}", *tags)
+        for start, end in visible_arcs(cx, cy, radius, host):
+            if (start, end) == (0., 360.):
+                edge = msp.add_circle((cx, cy), radius, dxfattribs=attrs)
+            else:
+                edge = msp.add_arc((cx, cy), radius, start, end, dxfattribs=attrs)
+            edge.set_xdata(APPID_SCAFFOLD, data)
+            count += 1
+    return count
+
+
+def _add_elevation_region(
+    msp: Modelspace, region: BaseGeometry, *, layer: str, xdata: Any, construction: bool = False,
+) -> int:
     count = 0
     for ring, hole in elevation_region_rings(region):
         entity = msp.add_lwpolyline(ring, close=True, dxfattribs={"layer": layer})
+        if construction:
+            entity.dxf.true_color = 0x888888
+            entity.dxf.lineweight = 9
+            if "DASHED" not in msp.doc.linetypes:
+                msp.doc.linetypes.add("DASHED", pattern=[12., 8., -4.], description="Construction line")
+            entity.dxf.linetype = "DASHED"
+            entity.dxf.ltscale = 6.
         entity.set_xdata(APPID_SCAFFOLD, [*xdata, (1000, f"visibility_ring={'hole' if hole else 'outer'}")])
         count += 1
     return count
@@ -1535,6 +1643,8 @@ def draw_elevation_views(
     stair_shafts: list[dict[str, Any]] | None = None,
     frame_reports: dict[str, dict[str, Any]] | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
+    guards: list[TerracePart] | None = None,
+    entry_scene: dict[str, Any] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Create four source-driven facade projections from exterior walls."""
 
@@ -1708,9 +1818,10 @@ def draw_elevation_views(
                     continue
                 statuses.append(opening_status)
                 source_refs.append(opening_id)
+                circular = opening.get("opening_subtype") == "fixed_circular_infill"
                 entity_count += _add_elevation_region(
                     msp,
-                    aperture,
+                    aperture, construction=circular,
                     layer="A-DOOR" if "door" in opening_type.casefold() else "A-WIND",
                     xdata=xdata_strings(
                         "ELEVATION_OPENING",
@@ -1723,8 +1834,15 @@ def draw_elevation_views(
                         audit_tag,
                     ),
                 )
-                detail = opening_facade_detail(opening, (
-                    aperture_left, offset_y + bottom, aperture_right, offset_y + top))
+                bounds = (aperture_left, offset_y + bottom, aperture_right, offset_y + top)
+                detail = opening_facade_detail(opening, bounds)
+                if circular:
+                    entity_count += _round_infill(
+                        msp, bounds, visible_host, frame_mm=float(detail.profile["frame_face_mm"]) if detail else 0.,
+                        tags=(f"sheet_layout=ELEV-{direction}", f"direction={direction}",
+                              f"opening_id={opening_id}", f"wall_id={wall_id}", f"floor_id={floor.floor_id}",
+                              f"source_status={opening_status}", "opening_subtype=fixed_circular_infill", audit_tag),
+                    )
                 if detail is None:
                     if opening_id not in unframed_ids:
                         statuses.append("needs_data")
@@ -1933,14 +2051,21 @@ def draw_elevation_views(
             msp, project_parapet_elevation(parapet_solids or [], facade.project),
             x=cursor_x, y=offset_y, layout=f"ELEV-{direction}", audit_tag=audit_tag, direction=direction,
         )
+        entity_count += _draw_terrace_parts(
+            msp, terrace_elevation(guards or [], facade), x=cursor_x, y=offset_y,
+            layout=f"ELEV-{direction}", audit_tag=audit_tag, direction=direction, source_refs=source_refs,
+        )
+        entity_count += _draw_entry_parts(msp, entry_scene, facade, x=cursor_x, y=offset_y, audit_tag=audit_tag)
         dimensions = elevation_dimension_sources(floors, facade)
+        span_policy = elevation_span_policy(list(entry_elevation(entry_scene, facade)),
+                                            min(floor.level_z_mm for floor in floors), facade.width_mm)
         style_name = "SCAFFOLD-DIM-ELEV-1-50"
         if style_name not in msp.doc.dimstyles:
             msp.doc.dimstyles.new(style_name,
                 dxfattribs={**elevation_dimstyle_attributes(50), "dimtxsty": "Standard"})
         for source_dimension in dimensions:
             a, b = source_dimension.first, source_dimension.second
-            distance = -10*50 if source_dimension.kind == "wall_span" else (
+            distance = -50*ELEVATION_SPAN_LANES[span_policy] if source_dimension.kind == "wall_span" else (
                 16*50 if source_dimension.kind == "wall_height" else 8*50)
             dimension = msp.add_aligned_dim((cursor_x+a[0], offset_y+a[1]),
                 (cursor_x+b[0], offset_y+b[1]), distance=distance,
@@ -1949,7 +2074,7 @@ def draw_elevation_views(
             dimension.dimension.set_xdata(APPID_SCAFFOLD, xdata_strings("DIM", "ELEVATION_DIMENSION",
                 f"dim_id={source_dimension.dim_id}", f"direction={direction}",
                 f"dimension_kind={source_dimension.kind}", f"sheet_layout=ELEV-{direction}",
-                "dimension_lane_policy=readable_wall_span" if source_dimension.kind == "wall_span" else "",
+                f"dimension_lane_policy={span_policy}" if source_dimension.kind == "wall_span" else "",
                 *(f"source_id={identity}" for identity in source_dimension.source_ids),
                 "source_status=derived_preliminary", audit_tag))
             entity_count += 1

@@ -46,6 +46,7 @@ extra=(
   tests/unit/civil/test_rc_detailing_and_supports.py
   tests/unit/test_roof_site_wind.py
   tests/unit/test_structural_basis_register.py
+  tests/unit/test_structural_pile_centres.py
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
   # Exercise the new BIM124 unit cases on Fast before they enter the main-only Full matrix.
@@ -77,6 +78,12 @@ extra=(
   tests/unit/test_section_cut_model.py
   tests/unit/test_sld_supply_sheet.py
   tests/unit/test_wall_outlet_review.py
+  tests/unit/civil/test_structural_report_basis.py
+  tests/unit/test_dense_leader_budget.py
+  tests/unit/test_finish_detail_sheets.py
+  tests/unit/test_phase28i_semantic_failure_reasons.py
+  tests/unit/test_power_plan_door_clearance.py
+  tests/unit/test_sanitary_suction.py
   tests/unit/bim_lapin/test_bim_quantity_readback.py
   tests/unit/civil/test_column_readback.py
   tests/unit/test_wet_room_details.py
@@ -137,6 +144,8 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_mechanical_sheet.py \
   tests/unit/test_communication_layout.py \
   tests/unit/test_electrical_choices.py \
+  tests/unit/test_agy_quantities.py \
+  tests/unit/test_estimate_assumption_document.py \
   tests/unit/test_wall_device_readback.py \
   tests/unit/test_solar_reserve.py \
   tests/unit/test_entry_light.py \

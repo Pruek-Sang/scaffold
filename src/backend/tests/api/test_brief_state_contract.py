@@ -127,7 +127,6 @@ async def test_driveway_choice_commits_the_same_brief_to_the_spec(async_client, 
     access, = [point for v in vertices for point in v["properties"].get("access_points", [])]
     assert (access["requested_side_from_road"], access["x_m"], access["y_m"]) == ("left", 3., 0.)
     from io import BytesIO
-    import json
 
     import pymupdf
     from openpyxl import load_workbook
@@ -415,3 +414,33 @@ async def test_bare_yes_with_multiple_unresolved_fields_does_not_guess_target(
     assert _value(turn2, "engineering.engineer_confirmation_status") is None
     assert turn2["spec_generated"] is False, turn2
     assert "หลายข้อมูล" in turn2["response_text"], turn2["response_text"]
+
+
+@pytest.mark.parametrize(("width", "depth"), [(12, 20), (20, 30)])
+async def test_three_storeys_stack_their_stairs_and_name_what_the_frame_lacks(
+    async_client, auth_headers_fixture, project_factory, test_session, width: int, depth: int,
+) -> None:
+    """The stair above starts where the lower one ends. A frame that cannot be solved names the floor."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.models.geometry_runtime import StairShaft
+
+    project_id = (await project_factory())["id"]
+    text = (f"บ้าน 3 ชั้น 4 ห้องนอน 3 ห้องน้ำ จอดรถ 1 คัน ที่ดินกว้าง {width} เมตร ลึก {depth} เมตร "
+            "ถนนทิศใต้ งบ 5 ล้าน อยู่ 5 คน")
+    turn = await async_client.post(f"/api/v1/brief/projects/{project_id}/turns", headers=auth_headers_fixture,
+                                   json={"input": {"content": text}, "preliminary": True})
+    assert turn.status_code == 201, turn.text
+    rows = (await test_session.execute(select(StairShaft).where(StairShaft.project_id == UUID(project_id)))).scalars()
+    lower, upper = sorted(rows, key=lambda row: row.bottom_floor_number)
+    assert (lower.x_m, lower.y_m, lower.width_m, lower.length_m) == (upper.x_m, upper.y_m, upper.width_m, upper.length_m)
+    turns = [row.properties["stair_geometry"]["rotation_deg"] for row in (lower, upper)]
+    assert (turns[1] - turns[0]) % 360 == 180
+
+    run = await async_client.post(f"/api/v1/projects/{project_id}/design-runs", headers=auth_headers_fixture,
+                                  json={"spec_id": turn.json()["spec_id"]})
+    if run.status_code != 201:
+        detail = run.json()["detail"]
+        assert (run.status_code, detail["code"]) == (409, "NEEDS_ENGINEER_INPUT") and "floor" in detail["message"], detail

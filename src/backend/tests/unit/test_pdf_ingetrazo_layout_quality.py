@@ -14,13 +14,22 @@ import dataclasses
 import re
 import statistics
 import uuid
+from datetime import datetime, timezone
+from io import BytesIO
 from typing import Any
 
+import numpy as np
 import pymupdf
 import pytest
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
 
+from app.services.bim_lapin.preview_renderer import PILE_STUB_M, _pile_triangles
 from app.services.calculators.orchestrator import calculate_house
 from app.services.calculators.structural_document import resolve_structural_document_source
+from app.services.generators.arch_3d_sheets_generator import Arch3DSheetsGenerator
+from app.services.generators.artifact_render import artifact_render_scope
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFDeviceInput,
@@ -34,6 +43,7 @@ from app.services.generators.foundation_plan_generator import FoundationPlanGene
 from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
 from app.services.generators.load_combination_generator import LoadCombinationGenerator
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
+from app.services.generators.pdf_design_system import draw_go_eng_hybrid_sheet_chrome, draw_ingetrazo_sheet_frame
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.pump_calc_generator import PumpCalcGenerator
 from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
@@ -42,6 +52,7 @@ from app.services.generators.section_generator import SectionGenerator
 from app.services.generators.site_plan_generator import SitePlanGenerator
 from app.services.generators.structural_calc_generator import StructuralCalcGenerator
 from app.services.generators.validation_report_generator import ValidationReportGenerator
+from tests.unit.test_phase3_4_bim_and_sheets import _sample_snapshot
 
 A4_PORTRAIT_PT = (595.28, 841.89)
 A3_PORTRAIT_PT = (841.89, 1190.55)
@@ -259,7 +270,23 @@ async def test_a4_reports_meet_ingetrazo_layout_and_font_standards(generator_cls
 )
 async def test_a3_drawing_sheets_meet_ingetrazo_layout_and_font_standards(generator_cls: type) -> None:
     inp = await _sample_generator_input()
-    result = await generator_cls().generate(inp)
+    export_id = uuid.uuid4()
+    inp = dataclasses.replace(inp, export_id=export_id)
+    with artifact_render_scope(datetime(2030, 11, 1, tzinfo=timezone.utc), export_id):
+        result = await generator_cls().generate(inp)
+    if generator_cls in (ElevationGenerator, SectionGenerator):
+        with pymupdf.open(stream=result.content, filetype="pdf") as doc:
+            for page in doc:
+                footer = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                          for span in line["spans"] if span["origin"][1] > page.rect.height - 10 * mm]
+                notice, fields = sorted(footer, key=lambda span: span["origin"][0])
+                assert "Design source 01 NOV 2030" in notice["text"]
+                assert str(inp.design_run_id)[:8].upper() in notice["text"]
+                assert "NOT FOR CONSTRUCTION" in notice["text"]
+                for key in ("รุ่น", "ผู้เขียน", "ผู้ตรวจ", "ผู้รับรอง", "เลขใบอนุญาต"):
+                    assert key + " ____" in fields["text"]
+                assert notice["bbox"][2] + 3 * mm < fields["bbox"][0]
+                assert all(page.rect.contains(pymupdf.Rect(span["bbox"])) for span in footer)
     stats = _inspect_pdf(result.content)
 
     assert stats["page_count"] >= 1
@@ -380,3 +407,59 @@ async def test_narrow_north_house_uses_a3_portrait_true_scale_and_extra_large_ty
                 assert abs(measured_w_mm - 5400.0 / 50.0) < 0.05
                 assert abs(measured_h_mm - 14500.0 / 50.0) < 0.05
                 assert re.search(r"R-C-01-R-KIT\s*/\s*RCBO\s*/\s*C-P1", stats["text"])
+
+
+@pytest.mark.parametrize("size", [A3, landscape(A3)])
+@pytest.mark.parametrize("chrome", [draw_go_eng_hybrid_sheet_chrome, draw_ingetrazo_sheet_frame])
+def test_responsibility_fields_are_blank_and_clear_of_the_warning(size, chrome):
+    raw = BytesIO()
+    c = Canvas(raw, pagesize=size)
+    chrome(c, *size, project_name="MUJI", project_code="R13", drawing_title_th="ผังพื้น",
+           drawing_title_en="FLOOR PLAN", scale_text="1:75", sheet_no="A-01",
+           short_ref="REF-" + "R" * 140, date_str="2030-11-01")
+    c.save()
+    with pymupdf.open(stream=raw.getvalue(), filetype="pdf") as pdf:
+        page = pdf[0]
+        assert "2030-11-01" in page.get_text()
+        footer = [s for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                  for s in line["spans"] if s["origin"][1] > page.rect.height - 10 * mm]
+        notice, fields = sorted(footer, key=lambda s: s["origin"][0])
+        assert "NOT FOR CONSTRUCTION" in notice["text"]
+        for key in ("รุ่น", "ผู้เขียน", "ผู้ตรวจ", "ผู้รับรอง", "เลขใบอนุญาต"):
+            assert key + " ____" in fields["text"]
+        assert notice["bbox"][2] + 3 * mm < fields["bbox"][0]
+        assert page.rect.contains(pymupdf.Rect(fields["bbox"]))
+
+
+@pytest.mark.parametrize("shape", ["circular", "square"])
+@pytest.mark.parametrize("stub", [True, False])
+def test_pile_geometry_uses_issued_length_or_the_declared_stub(shape, stub):
+    pile = dict(x_m=2.0, y_m=3.0, top_z_m=-0.65, diameter_m=0.3, length_m=13.0,
+                length_requires_geotechnical_input=stub, shape=shape)
+    points = np.array(_pile_triangles(pile)).reshape(-1, 3)
+    assert points[:, 2].min() == pytest.approx(-0.65 - (PILE_STUB_M if stub else 13.0))
+    assert points[:, 2].max() == pytest.approx(-0.65)
+    radii = np.linalg.norm(points[:, :2] - [2.0, 3.0], axis=1)
+    assert radii.max() == pytest.approx(0.15 if shape == "circular" else 0.15 * np.sqrt(2))
+
+
+@pytest.mark.asyncio
+async def test_a12_prints_every_frozen_pile_and_the_stub_limitation():
+    snap = _sample_snapshot()
+    snap["architecture_geometry"]["ancillary_geometry"]["foundations_v2"] = [
+        {"footing_code": "PF1", "foundation_type": "pile_cap", "width_m": 1.6, "length_m": 1.6,
+         "center_x_m": 0.0, "center_y_m": 0.0, "depth_m": 0.55, "pile_diameter_mm": 220,
+         "pile_coordinates_local_m": [[-0.4, -0.4], [-0.4, 0.4], [0.4, -0.4], [0.4, 0.4]]}]
+    source = GeneratorInput(
+        project_id=uuid.uuid5(uuid.NAMESPACE_DNS, "p34-proj"), project_name="Pile review", project_code="P-BIM01",
+        design_run_id=uuid.uuid5(uuid.NAMESPACE_DNS, "p34-run-2"), spec_version=1, spec_json=snap,
+        calc_results={}, boq_items=[], export_id=uuid.uuid5(uuid.NAMESPACE_DNS, "p34-exp-1"),
+    )
+    result = await Arch3DSheetsGenerator().generate(source)
+    assert result.metadata["coordination_counts"]["piles"] == 4
+    with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+        page = pdf[result.metadata["sheet_ids"].index("A-12/3")]
+        text = " ".join(page.get_text().split())
+        assert "เสาเข็ม 4" in text
+        assert "ห้ามวัดความยาวจากภาพ" in text
+        assert len(page.get_images()) >= 2

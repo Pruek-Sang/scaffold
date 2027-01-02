@@ -791,6 +791,52 @@ def _pilot_turn(hip, mirror):
     return payload
 
 
+def _check_pile_house(model):
+    """The web stores the regional price book, so its houses take the regional soil and stand on piles.
+
+    Follow one count from the soil through the caps, the takeoff and the budget to the printed sheets.
+    """
+    from io import BytesIO
+    from uuid import uuid4
+
+    import pymupdf
+    from openpyxl import load_workbook
+
+    from app.services.exports import _render_export
+
+    spec, civil = model.spec_json, model.calc_results["civil"]["civil_v2"]
+    region, soil, caps = spec["preliminary_basis"]["region"], civil["profile"]["soil"], civil["foundations"]
+    assert region["region_code"] == "central_bkk" and region["foundation_mode"] == "pile_preliminary_required"
+    assert (soil["allowable_bearing_kpa"], soil["source_status"], soil["soil_test_required"]) == (
+        50, "profile_assumed", True)
+    assert caps and all(c["foundation_type"] == "pile_cap" and c["passed"] for c in caps)
+    assert all(len(c["pile_coordinates_local_m"]) == c["pile_count"] and c["pile_safe_load_kn"] == 152.2
+               and max(c["pile_reactions_service_kn"]) <= c["pile_safe_load_kn"] for c in caps)
+    count = sum(c["pile_count"] for c in caps)
+    footing, = [r for r in model.calc_results["boq"]["items"]
+                if r["quantity_evidence_id"] == "boq.civil_v2.concrete.footing"]
+    assert footing["quantity"] == pytest.approx(sum(c["concrete_volume_m3"] for c in caps), abs=.001)
+
+    budget = spec["boq_budget"]
+    pile, = [r for r in budget["items"] if "pile" in r["ref"]]
+    # 21 m of I-22, then one driving charge for the site with its minimum and its ceiling.
+    assert (pile["ref"], pile["quantity"], pile["unit"]) == ("unbilled.pile", count, "pile")
+    assert pile["total_price_thb"] == 4410 * count + min(80500, max(28800, 1920 * count))
+    summary = budget["pricing_summary"]["pile_reconciliation"]
+    assert (summary["foundations_pile_count"], summary["unbilled_priced_count"], summary["excess_count"]) == (count, count, 0)
+    assert summary["project_billed_count"] == 0 and summary["safe_load_kn_values"] == [152.2]
+
+    for code, wanted in (("C4", ("50 kPa", f"เสาเข็ม {count} ต้น")), ("STR-CALC", ("50 kPa", "152.2"))):
+        with pymupdf.open(stream=_render_export(model, code, uuid4())[1], filetype="pdf") as sheets:
+            text = " ".join(" ".join(page.get_text().split()) for page in sheets)
+        assert all(word in text for word in (*wanted, *(c["footing_code"] for c in caps))), code
+        assert "80 kPa" not in text, code
+    book = load_workbook(BytesIO(_render_export(model, "BOQ-ARCH", uuid4())[1]), read_only=True)
+    row, = [r for r in book["งบประมาณทั้งหลัง"].values if r[0] == "เสาเข็ม"]
+    assert count in row and pile["total_price_thb"] in row
+    book.close()
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
 @pytest.mark.parametrize("hip", [True, False], ids=["hip", "muji"])
@@ -831,6 +877,10 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
         assert frozen["auto_panel"] is True
         assert frozen["preliminary_price_origin"] == "database"
         assert len(frozen["preliminary_price_rows"]) == 45
+        from app.services.exports import ExportService, _build_generator_input
+
+        house = _build_generator_input(*await ExportService()._load_generation_data(db, source.id))
+        await asyncio.to_thread(_check_pile_house, house)
         if hip:
             # With a price table the house keeps the DIN rail panel that its sheets draw. The plug-on load center
             # has no 6 A RCBO, and choosing it left all 23 branches without a price.
@@ -840,7 +890,7 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
 
             from openpyxl import load_workbook
 
-            from app.services.exports import ExportService, _build_generator_input, _render_export
+            from app.services.exports import _render_export
             from app.services.generators.thai_boq_forms import PR4, PR5
 
             budget = frozen["boq_budget"]
@@ -869,9 +919,13 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
                 if code == "BOQ-ELEC":
                     printed = {row[12]: row for row in book[PR4].values if len(row) > 12 and row[12] in breakers}
                     assert printed.keys() == breakers
-                    # The project price stays open. The provisional rate is printed beside it.
-                    assert all(row[4] is None and row[6] is None and row[10] == priced[key]["unit_price_thb"]
+                    # A complete set of comparable rates fills the editable material and labour columns.
+                    # The frozen rate stays beside them, and the sheet names both as an estimate.
+                    assert budget["pricing_summary"]["unmatched_count"] == 0
+                    assert all((row[4], row[6], row[10]) == tuple(
+                        priced[key][field] for field in ("material_thb", "labor_thb", "unit_price_thb"))
                                for key, row in printed.items())
+                    assert "ราคาเทียบ" in book[PR4]["A6"].value and "ห้ามบวกซ้ำหรือใช้เรียกเก็บ" in book[PR4]["A6"].value
                 book.close()
 
             # A Run from before the breaker prices chose the plug-on load center and left all 23 branches open.
@@ -881,12 +935,14 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
 
             from app.services.calculators.boq_budget import build_budget
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-            from app.services.calculators.public_price_reference import panel_price_snapshot
+            from app.services.calculators.public_price_reference import panel_price_snapshot, unbilled_price_snapshot
             from app.services.generators.estimate_review import estimate_review
 
             older = deepcopy(model.spec_json)
-            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate"):
+            for key in ("breaker_price_reference", "boq_budget", "boq_budget_review_version", "preliminary_estimate",
+                        "comparable_pricing_version", "ceiling_price_reference"):
                 older.pop(key)
+            older["unbilled_price_reference"] = unbilled_price_snapshot(2)
             older["panel_price_reference"] = panel_price_snapshot(1)
             older["preliminary_basis"] = preliminary_basis(
                 older["preliminary_basis"]["region"]["region_code"], THREE_PHASE_PANEL)
@@ -1589,8 +1645,24 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 91  # Four rows are the fan circuit. No beam needs DB20 since every column stands on a wall line.
-            assert run["result_summary"]["boq_pending_rate_count"] == 38 + len(held)  # The fans and their breaker are the last two.
+            # Four rows are the fan circuit. A column needs DB20 only where four DB16 give less than 1% of its section.
+            # Its bars run from the cap to the head, and their length and weight are measured here again.
+            civil = results["civil"]["civil_v2"]
+            large = [d for d in civil["column_designs"] if d["width_mm"] * d["depth_mm"] * 0.01 > 4 * 201.06]
+            steel = {r["catalog_code"]: r["quantity"] for r in boq_measured if str(r["catalog_code"]).startswith("CIV-REBAR-")}
+            assert steel.keys() == {"CIV-REBAR-SR24-RB9", "CIV-REBAR-SD40-DB12", "CIV-REBAR-SD40-DB16"} | (
+                {"CIV-REBAR-SD40-DB20"} if large else set())
+            if large:
+                assert all((d["bar_count"], d["bar_diameter_mm"]) == (4, 20) for d in large)
+                starters = {p["column_label"]: p["cut_length_m"] for f in civil["foundations"] for p in f["pedestals"]}
+                main = {b["member_id"]: b["length_m"] for b in civil["rebar_takeoff"]["rebar_rows"]
+                        if b["category"] == "column" and b["size_mm"] == 20}
+                assert main.keys() == {d["column_label"] for d in large}
+                assert float(steel["CIV-REBAR-SD40-DB20"]) == pytest.approx(
+                    sum(4 * (starters[key] + length) * 20 ** 2 / 162 for key, length in main.items()), abs=0.05)
+            assert run["result_summary"]["boq_item_count"] == 91 + bool(large)
+            # The fans and their breaker are the last two. DB20 has no rate yet.
+            assert run["result_summary"]["boq_pending_rate_count"] == 38 + len(held) + bool(large)
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
@@ -2672,8 +2744,11 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert not [r["ref"] for r in budget["scope_resolution"] if r["budget_state"] == "UNPRICED"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
+    # The foundation decides which bar sizes are bought, so the sizes are named and the other rows are counted.
+    steel = {ref.partition(".rebar.")[2] for ref, row in lines.items() if row["group"] == "measured" and ".rebar." in ref}
+    assert {"SR24.9", "SD40.12", "SD40.16"} <= steel <= {"SR24.9", *(f"SD40.{size}" for size in (12, 16, 20, 25))}
     assert sum(row["group"] == "measured" for row in lines.values()) == (
-        len(held) + (67 if case.startswith("hip") else 42))
+        len(held) + (63 if case.startswith("hip") else 39) + len(steel))
     # Each fan row carries the shop price of the model that its circuit names.
     fans = [r for r in lines.values() if r["code"] == "ELEC-VENT-FAN"]
     assert sorted(r["quantity"] for r in fans) == ([2, 2] if case.startswith("hip") else [3])

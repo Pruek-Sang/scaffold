@@ -134,10 +134,13 @@ def _heater_beside_shower(
 
     Outside the spray it is the nearest one. Where a door, a window or a pipe takes the rest of that wall, it is the
     place in the shower farthest from the tap. That place is marked, because it needs a splash-proof unit.
+    Of two such places, the one whose whole kept width is free of pipes comes before one where only the conduit is.
     """
     from shapely.geometry import LineString, Point
 
-    rows = []
+    from app.services.device_fronts import SPACES_M
+
+    half, rows = SPACES_M["water_heater"][0], []
     for point, props in candidates:
         wall = walls_by_id[props["host_wall_segment_id"]]
         axis = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])),
@@ -151,9 +154,11 @@ def _heater_beside_shower(
             continue
         dry = all(spray.distance(Point(point)) >= _HEATER_DRY_M for spray in sprays)
         reach = round(min(near), 4)
-        rows.append((not dry, reach if dry else -reach, point, {
+        # The zones already hold the pipe with its clearance, so this asks for a little more than the kept width.
+        tight = any(zone.distance(Point(point)) < half for zone in zones)
+        rows.append((not dry, tight, reach if dry else -reach, point, {
             **props, "shower_wall_review": {"tap_distance_m": reach, "in_spray_zone": not dry}}))
-    return min(rows, key=lambda row: row[:3])[2:] if rows else None
+    return min(rows, key=lambda row: row[:4])[3:] if rows else None
 
 
 def _fans_off_the_tap_wall(
@@ -746,6 +751,8 @@ def locate_main_panel(
     # The symbol can miss a swing while the cabinet or its working space still intersects it.
     # Keep the original candidate visible for review if every alternative is obstructed.
     fallback = None
+    # Free of every known obstacle, while the column register of the floor is still missing.
+    unconfirmed = None
     # HIP can run before a cabinet is chosen. Reflect its wall ranking even then,
     # so LP-1 and the downstream circuit lengths share the same handedness.
     mirror = bool(pilot.get("mirror_x") and (panel_choice or pilot.get("archetype_id") == "SC-2F-HIP"))
@@ -803,7 +810,9 @@ def locate_main_panel(
                         return shifted
             if fallback is None:
                 fallback = candidate
-    return fallback
+            if unconfirmed is None and review.get("obstacles") == []:
+                unconfirmed = candidate
+    return unconfirmed or fallback
 
 
 def _room_counts(circuit: dict[str, Any]) -> dict[str, int]:

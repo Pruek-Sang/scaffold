@@ -80,7 +80,11 @@ def gable_rows(structure: Row) -> list[Cells]:
                      f"ทับหลังเอียง {'×'.join(str(v) for v in g['raked_beam_mm'])} {g['raked_beam_bars']} ยาว {g['raked_beam_m']:.2f} ม.",
                      "ยึดแปทุกตัวด้วยฉาก M12", "ผ่าน" if g["passed"] else "ไม่ผ่าน"))
     for b in structure["bracing"]:
-        rows.append((f"ค้ำยัน {b['plane']}", f"{b['count']} เส้น", b["rod"], f"ยาวเส้นละ {b['length_mm'] / 1000:.2f} ม. ช่วง {b['bay_mm']} มม.",
+        br_codes = b.get("code_range") or f"BR-01–BR-{int(b['count']):02d}"
+        rod_desc = str(b["rod"]).replace("RB12", "เหล็กกลม Ø12")
+        rows.append((f"ค้ำยัน {b['plane']} ({br_codes})", f"{b['count']} เส้น",
+                     f"{rod_desc} (รหัส BR แยกจากคาน ค.ส.ล. RB)",
+                     f"ยาวเส้นละ {b['length_mm'] / 1000:.2f} ม. ช่วง {b['bay_mm']} มม.",
                      f"ดึง {b['tension_kn']:.2f} / {b['capacity_kn']:.2f} kN", _share(b)))
     return rows
 
@@ -140,6 +144,6 @@ def structure_notes(roof: Row) -> list[str]:
     if structure["gaps"] or not structure["passed"]:
         notes.append("ยังมีรายการไม่ผ่านหรือไม่มีจุดรับ ดูตารางออกแบบ ห้ามใช้ก่อสร้าง")
     if roof["openings"]:
-        low = min(roof["openings"], key=lambda o: o["clear_mm"])
-        notes.append(f"หัวช่องเปิดห่างท้องคาน RB น้อยสุด {low['clear_mm']:.0f} มม. ที่ {low['code']} ใต้ {low['beam']}")
+        tight = min(roof["openings"], key=lambda o: o["clear_mm"])
+        notes.append(f"หัวช่องเปิดห่างท้องคาน RB น้อยสุด {tight['clear_mm']:.0f} มม. ที่ {tight['code']} ใต้ {tight['beam']}")
     return notes

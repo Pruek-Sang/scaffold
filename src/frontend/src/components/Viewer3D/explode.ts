@@ -108,6 +108,8 @@ export interface PartMesh extends THREE.Mesh<
     layer: string;
     group: PartGroup;
     floor: string;
+    /** Place of a stair part from the foot up. Rails come last. */
+    rank: number;
     tint?: string;
     isMergedSurface: true;
     elementRanges: ElementRange[];
@@ -138,10 +140,37 @@ interface Piece {
   floor: string;
   style: string;
   tint?: string;
+  rank?: number;
   id?: string;
   category: string;
   position: ArrayLike<number>;
   normal: ArrayLike<number>;
+}
+
+/** Order the parts of each stair by their top: lower flight, landing, upper flight, rails. */
+function rankStairs(pieces: Piece[]) {
+  const stairs = new Map<string, Map<string, { top: number; rail: boolean }>>();
+  const parts = pieces.filter((p) => p.category === "stair" && p.id);
+  for (const p of parts) {
+    // A part is "<stair>:<part>". Older scenes hold the stair as one part.
+    const key = p.id!.split(":")[0]!;
+    const rows = stairs.get(key) ?? new Map();
+    stairs.set(key, rows);
+    const row = rows.get(p.id!) ?? { top: -Infinity, rail: true };
+    for (let i = 2; i < p.position.length; i += 3)
+      row.top = Math.max(row.top, p.position[i]!);
+    row.rail &&= p.style === "frame";
+    rows.set(p.id!, row);
+  }
+  for (const rows of stairs.values()) {
+    const solid = [...rows]
+      .filter(([, row]) => !row.rail)
+      .sort((a, b) => a[1].top - b[1].top)
+      .map(([id]) => id);
+    for (const p of parts)
+      if (rows.has(p.id!))
+        p.rank = rows.get(p.id!)!.rail ? solid.length : solid.indexOf(p.id!);
+  }
 }
 
 /** A pile without a surveyed length is a short stub, as in the measured section. */
@@ -347,9 +376,10 @@ export function buildExploded(s: Scene, source: THREE.Group): ExplodedModel {
     );
   }
 
+  rankStairs(pieces);
   const buckets = new Map<string, Piece[]>();
   for (const p of pieces) {
-    const key = [p.group, p.floor, p.style, p.tint].join("|");
+    const key = [p.group, p.floor, p.style, p.tint, p.rank].join("|");
     const row = buckets.get(key);
     if (row) row.push(p);
     else buckets.set(key, [p]);
@@ -376,6 +406,7 @@ export function buildExploded(s: Scene, source: THREE.Group): ExplodedModel {
       layer: first.style,
       group: first.group,
       floor: first.floor,
+      rank: first.rank ?? 0,
       ...(first.tint ? { tint: first.tint } : {}),
       isMergedSurface: true,
       elementRanges: ranges,
@@ -465,18 +496,21 @@ const lifts: Record<ExplodeMode, Partial<Record<PartGroup, number>>> = {
   },
   systems: {},
 };
+/** Between two parts of one stair, in wall heights. */
+const stairGap = 0.15;
 const floorGap: Record<ExplodeMode, number> = {
   floor: 1.7,
   element: 4,
   systems: 0,
 };
 
-/** The full shift of one group on one storey. It never depends on the house name. */
+/** The full shift of one group on one storey, or of one stair part. It never depends on the house name. */
 export function explodeOffset(
   model: ExplodedModel,
   state: Pick<ExplodeState, "mode" | "groups">,
   group: PartGroup,
   floor: string,
+  rank = 0,
 ) {
   const { mode } = state;
   const level = Math.max(
@@ -486,7 +520,10 @@ export function explodeOffset(
   const shift = new THREE.Vector3(
     0,
     0,
-    (level * floorGap[mode] + (lifts[mode][group] ?? 0)) * model.unit,
+    (level * floorGap[mode] +
+      (lifts[mode][group] ?? 0) +
+      (mode === "element" ? rank * stairGap : 0)) *
+      model.unit,
   );
   if (mode === "element" && group === "outside")
     shift.y = -0.35 * (model.house.max.y - model.house.min.y);
@@ -505,13 +542,14 @@ export function explodeOffset(
 const shifted = (
   model: ExplodedModel,
   state: ExplodeState,
-  group: PartGroup,
-  floor: string,
+  { group, floor, rank }: PartMesh["userData"],
 ) =>
   // Exactly zero at 0 percent, so nothing can drift after reassembly.
   state.amount === 0
     ? new THREE.Vector3()
-    : explodeOffset(model, state, group, floor).multiplyScalar(state.amount);
+    : explodeOffset(model, state, group, floor, rank).multiplyScalar(
+        state.amount,
+      );
 
 export function isShown(
   state: ExplodeState,
@@ -540,7 +578,7 @@ export function explodedBox(model: ExplodedModel, state: ExplodeState) {
     box.union(
       m.geometry
         .boundingBox!.clone()
-        .translate(shifted(model, state, group, floor)),
+        .translate(shifted(model, state, m.userData)),
     );
   }
   return box.isEmpty() ? model.house.clone() : box;
@@ -552,7 +590,7 @@ export function applyExplode(model: ExplodedModel, state: ExplodeState) {
     const { group, floor, layer, tint } = m.userData;
     const system = isSystem(group);
     m.visible = isShown(state, m.userData);
-    m.position.copy(shifted(model, state, group, floor));
+    m.position.copy(shifted(model, state, m.userData));
     // A cut stays at its true coordinate, so its plane travels with the part.
     const planes: THREE.Plane[] = [];
     const clip = (normal: THREE.Vector3, constant: number) =>

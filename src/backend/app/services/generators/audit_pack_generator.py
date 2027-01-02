@@ -8,9 +8,16 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import StyleSheet1, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from app.services.generators.artifact_render import render_source_date_label, render_source_time
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_date_label, render_source_time
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_fonts import get_pdf_font_name
+
+
+def _notice(canvas: Any, document: Any) -> None:
+    canvas.saveState()
+    canvas.setFont(get_pdf_font_name(bold=True), 8)
+    canvas.drawCentredString(document.pagesize[0] / 2, 18, CONSTRUCTION_NOTICE)
+    canvas.restoreState()
 
 
 def _review_styles() -> StyleSheet1:
@@ -76,7 +83,7 @@ class AuditPackPDFGenerator:
         story.extend(self._summary_table("Validation Summary", input_data.validation_summary))
         story.extend(self._section_table("Export List", input_data.export_list))
 
-        document.build(story)
+        document.build(story, onFirstPage=_notice, onLaterPages=_notice)
         return finalize_archival_pdf(buffer.getvalue())
 
     def _section_table(self, title: str, rows: list[dict[str, Any]]) -> list[Any]:
@@ -145,5 +152,5 @@ class SimpleReviewPDFGenerator:
             Spacer(1, 16),
         ]
         story.extend(AuditPackPDFGenerator()._section_table(title, rows))
-        document.build(story)
+        document.build(story, onFirstPage=_notice, onLaterPages=_notice)
         return finalize_archival_pdf(buffer.getvalue())

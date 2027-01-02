@@ -17,6 +17,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.cross_artifact_trace import build_electrical_artifact_trace
+from app.services.generators.artifact_render import CONSTRUCTION_NOTICE, render_source_date_label, render_source_time
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.document_labels import short_ids
 from app.services.generators.electrical_models import (
@@ -164,8 +165,7 @@ class SLDGenerator(BaseGenerator):
                 sheet_count=len(diagram_chunks),
                 row_capacity=per_row,
             )
-            if is_prelim:
-                self._draw_preliminary(c, w, h)
+            self._draw_issue_footer(c, w, is_prelim)
 
         for page_index, circuits in enumerate(schedule_chunks, start=1):
             c.showPage()
@@ -182,8 +182,7 @@ class SLDGenerator(BaseGenerator):
                 title_sheet_index=len(diagram_chunks) + page_index,
                 total_circuit_count=len(topology.circuits),
             )
-            if is_prelim:
-                self._draw_preliminary(c, w, h)
+            self._draw_issue_footer(c, w, is_prelim)
         for page_index, lines in enumerate(grounding_chunks, start=1):
             c.showPage()
             c.setFillColor(TEXT_COLOR)
@@ -195,16 +194,14 @@ class SLDGenerator(BaseGenerator):
                 c.drawString(26 * mm, h - 55 * mm - index * SLD_TEXT_LEADING, line)
             self._draw_title_block(c, w, h, input_data, topology,
                                    sheet_index=len(diagram_chunks) + len(schedule_chunks) + page_index)
-            if is_prelim:
-                self._draw_preliminary(c, w, h)
+            self._draw_issue_footer(c, w, is_prelim)
         checks = supply_pages(self, c, w, h, input_data, topology)
         issued = len(diagram_chunks) + len(schedule_chunks) + len(grounding_chunks)
         for page_index, tables in enumerate(checks, start=1):
             c.showPage()
             draw_supply_page(self, c, w, h, input_data, topology, tables,
                              index=page_index, count=len(checks), sheet_index=issued + page_index)
-            if is_prelim:
-                self._draw_preliminary(c, w, h)
+            self._draw_issue_footer(c, w, is_prelim)
         c.save()
 
         buf.seek(0)
@@ -1109,13 +1106,18 @@ class SLDGenerator(BaseGenerator):
         )
         return float((count - 1) * SCHEDULE_LEADING + 11.4 * mm)
 
-    def _draw_preliminary(self, c: pdf_canvas.Canvas, w: float, h: float) -> None:
+    @staticmethod
+    def _draw_issue_footer(c: pdf_canvas.Canvas, w: float, is_prelim: bool) -> None:
+        notice = "PRELIMINARY ENGINEER HANDOFF - VERIFY BEFORE CONSTRUCTION · NOT FOR CONSTRUCTION · " if is_prelim else (
+            f"{CONSTRUCTION_NOTICE} · ")
+        date = render_source_time().strftime("%d %b %Y").upper()
+        fields = "รุ่น ____   ผู้เขียน __________   ผู้ตรวจ __________   ผู้รับรอง __________   เลขใบอนุญาต __________"
         c.saveState()
         c.setFillColor(TEXT_SOFT)
         c.setFont(get_pdf_font_name(bold=True), 12)
         c.drawRightString(
             w - 18 * mm,
             7 * mm,
-            "PRELIMINARY ENGINEER HANDOFF - VERIFY BEFORE CONSTRUCTION",
+            f"{notice}{render_source_date_label()} {date}    ·    {fields}",
         )
         c.restoreState()

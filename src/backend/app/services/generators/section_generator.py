@@ -29,6 +29,7 @@ from app.services.generators.geometry_loader import (
     WallSegment,
     load_geometry,
 )
+from app.services.generators.pdf_design_system import draw_dated_issue_footer
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.section_pdf_projection import draw_canonical_section_pdf
@@ -601,6 +602,7 @@ class SectionGenerator(BaseGenerator):
         source_status: str = "verified",
     ) -> None:
         page_w, _page_h = page_size
+        draw_dated_issue_footer(c, page_w, SHEET_MARGIN_MM * mm, audit_tag)
         tb_w = TITLE_BLOCK_WIDTH_MM * mm
         tb_h = TITLE_BLOCK_HEIGHT_MM * mm
         tb_x = page_w - (SHEET_MARGIN_MM * mm) - tb_w

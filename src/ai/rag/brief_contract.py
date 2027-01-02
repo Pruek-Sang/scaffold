@@ -227,6 +227,44 @@ def _stair_side(text: str) -> str | None:
     return {"ซ้าย": "left", "ขวา": "right"}.get(thai, english.lower())
 
 
+# Requests that the house generator cannot draw yet. Each one waits for a supported choice, because a plan that
+# quietly drops the request would show the customer another house.
+_STAIR_WORD = r"บันได[^\S\r\n]*(?:แบบ|ทรง|รูป|ตัว)*[^\S\r\n]*"
+_REFUSED = r"(?<!ไม่เอา)(?<!ไม่ใช้)(?<!ไม่ต้องการ)(?<!ไม่ทำ)(?<!ไม่มี)(?<!ยกเลิก)"
+_OTHER_STAIR = re.compile(
+    _REFUSED + _STAIR_WORD + r"(?:แอล|L(?![A-Za-z])|ตรง(?:ช่วงเดียว|ยาว)?(?=[\s,.;]|$)|ช่วงเดียว|วน|เวียน|เกลียว|โค้ง)"
+    r"|\b(?:L[- ]?shaped?|straight|spiral|curved|winder)[ \t]+stair(?:s|case)?\b", re.I,
+)
+_LEVEL_WORD = r"(?:ชั้นลอย|เล่นระดับ|บ้านต่างระดับ|\bmezzanine\b|\bsplit[- ]level\b)"
+_OTHER_LEVEL = re.compile(_REFUSED + _LEVEL_WORD, re.I)
+_GROUND_WORD = (r"(?:ยก(?:พื้น|บ้าน|ระดับ)(?:บ้าน|ชั้นล่าง)?[^\S\r\n]*(?:สูง|ขึ้น)?[^\S\r\n]*(?:จากดิน)?[^\S\r\n]*"
+                r"\d+(?:\.\d+)?[^\S\r\n]*(?:ซม|เซน|ม\.|เมตร|cm\b|m\b)|ใต้ถุน|ทางลาด|\b(?:wheelchair|access)[ \t]+ramp\b)")
+_OTHER_GROUND = re.compile(_REFUSED + _GROUND_WORD, re.I)
+STAIR_SHAPE_CHOICE = "ใช้บันไดสองช่วงมีชานพัก"
+HOUSE_LEVEL_CHOICE = "ใช้พื้นระดับเดียวในแต่ละชั้น"
+GROUND_LEVEL_CHOICE = "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐาน"
+_UNSUPPORTED_REQUESTS = {
+    "supported_stair_shape": (_OTHER_STAIR, STAIR_SHAPE_CHOICE,
+                              "ระบบวางได้เฉพาะบันไดสองช่วงมีชานพักค่ะ ใช้แบบนี้แทนบันไดที่ระบุได้ไหมคะ?"),
+    "supported_house_level": (_OTHER_LEVEL, HOUSE_LEVEL_CHOICE,
+                              "ระบบยังวางชั้นลอยหรือพื้นเล่นระดับไม่ได้ค่ะ ใช้พื้นระดับเดียวในแต่ละชั้นได้ไหมคะ?"),
+    "supported_ground_level": (_OTHER_GROUND, GROUND_LEVEL_CHOICE,
+                               "ระบบยังออกแบบใต้ถุน ทางลาด หรือยกพื้นตามความสูงที่ระบุไม่ได้ค่ะ "
+                               "ใช้ระดับพื้นและขั้นทางเข้าตามมาตรฐานของระบบก่อนได้ไหมคะ?"),
+}
+
+
+def _unsupported_requests(text: str) -> dict[str, bool]:
+    """True keeps a request open. False records that the customer took the supported choice."""
+    found: dict[str, bool] = {}
+    for name, (pattern, choice, _question) in _UNSUPPORTED_REQUESTS.items():
+        if choice in text:
+            found[name] = False
+        elif pattern.search(text):
+            found[name] = True
+    return found
+
+
 def _layout_variant(text: str) -> str | None:
     """Extract an explicit preliminary room-layout intent.
 
@@ -287,6 +325,7 @@ def _parse_program_wide(text: str) -> dict[str, Any]:
 
     text = _normalize_house_counts(text)
     program = _parse_program(text)
+    program.update(_unsupported_requests(text))
     program["floor_count"] = program.get("floor_count") or _first_int(text, [
         rf"{_NUMBER_TOKEN}\s*[- ]?(?:story|stories|storey|storeys|floor|floors)\b",
         rf"(?:house|home)\s*(?:with|of)?\s*{_NUMBER_TOKEN}\s*[- ]?(?:story|stories|storey|storeys)\b",
@@ -981,6 +1020,9 @@ def _unresolved_fields(mapping: dict[str, Any], *, include_optional: bool = Fals
     roof = mapping.get("roof", {})
     if program.get("ev_conflict"):
         unresolved.append("ev_conflict")
+    # A house of one storey has entry steps only, and those are straight.
+    unresolved += [name for name in _UNSUPPORTED_REQUESTS
+                   if program.get(name) and not (name == "supported_stair_shape" and program.get("floor_count") == 1)]
     roof_inputs = roof_input_fields(roof)
     if roof.get("carport_roof_style") == "flat_deck":
         unresolved.append("carport_roof_style")
@@ -1092,6 +1134,9 @@ def _follow_up_choices(unresolved: list[str], mapping: dict[str, Any]) -> dict[s
         choices[_CARPORT_STYLE_QUESTION] = ["ยกเลิกหลังคาโรงรถแบน"]
     if "vehicle_access_side" in unresolved:
         choices[VEHICLE_ACCESS_QUESTION] = ["เว้นทางรถเข้าฝั่งซ้าย", "เว้นทางรถเข้าฝั่งขวา"]
+    for name, (_pattern, choice, question) in _UNSUPPORTED_REQUESTS.items():
+        if name in unresolved:
+            choices[question] = [choice]
     if "supported_roof_type" in unresolved:
         choices[ROOF_TYPE_QUESTION] = [
             "หลังคาทรงจั่ว",
@@ -1108,6 +1153,7 @@ def _follow_up_questions(unresolved: list[str], mapping: dict[str, Any] | None =
     templates = {
         "vehicle_access_side": VEHICLE_ACCESS_QUESTION,
         "supported_roof_type": ROOF_TYPE_QUESTION,
+        **{name: question for name, (_pattern, _choice, question) in _UNSUPPORTED_REQUESTS.items()},
         "solar_target_load": _SOLAR_TARGET_QUESTION,
         "solar_input_ac_hours_per_day": "เปิดแอร์วันละกี่ชั่วโมง (0 ถึง 24) โปรดระบุพร้อมคำว่าโซลาร์ค่ะ",
         "solar_input_ev_kwh_per_day": "โปรดระบุพลังงานชาร์จรถไฟฟ้าต่อวันสำหรับโซลาร์ เป็น kWh ตั้งแต่ 0 ขึ้นไปค่ะ",
